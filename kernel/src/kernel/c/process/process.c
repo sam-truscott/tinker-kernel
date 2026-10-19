@@ -593,7 +593,7 @@ mem_t process_virt_to_real(
 			const mem_t vsize = mem_sec_get_size(current);
 			const mem_t vend = vstart + vsize;
 			debug_print(PROCESS, "Process: Checking for %x between %x and %x\n", virt, vstart, vend);
-			if (virt >= vstart && virt <= vend)
+			if (virt >= vstart && virt < vend)
 			{
 				const mem_t offset = virt - vstart;
 				const mem_t vreal = mem_sec_get_real_addr(current);
