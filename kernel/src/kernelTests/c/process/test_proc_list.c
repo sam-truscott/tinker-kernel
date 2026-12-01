@@ -19,6 +19,8 @@
 #include "scheduler/scheduler_private.h"
 #include "process/process_private.h"
 #include "process/thread_private.h"
+#include "objects/object_table.h"
+#include "objects/obj_process.h"
 #include "utils/util_memset.h"
 
 #define SIZE (1024 * 128)
@@ -74,6 +76,23 @@ void test_proc_list(void)
 	kernel_assert("should be equal", item == proc);
 	kernel_assert("should be false", !list_it_next(it, &item));
 	list_it_delete(it);
+
+	// a second process must get its own process id
+	process_t * proc2 = NULL;
+	err = proc_create_process(list, "proc2", "task2", NULL, 2, &kp_mem_info, 0, &proc2);
+	kernel_assert("should be no error", err == NO_ERROR);
+	kernel_assert("should be non null", proc2 != NULL);
+	kernel_assert("should be two", list_size(list->process_list) == 2);
+	kernel_assert("pid should be valid", process_get_pid(proc2) != 0);
+	kernel_assert("pids should be unique", process_get_pid(proc) != process_get_pid(proc2));
+
+	// exiting via the process object must remove it from the list
+	object_process_t * const proc2_obj = obj_cast_process(
+			obj_get_object(process_get_object_table(proc2), process_get_oid(proc2)));
+	kernel_assert("should be non null", proc2_obj != NULL);
+	obj_process_exit(proc2_obj);
+	kernel_assert("should be one", list_size(list->process_list) == 1);
+	kernel_assert("should be removed", !list_contains(list->process_list, proc2));
 
 	thread_t * const task = process_get_main_thread(proc);
 	process_thread_exit(proc, task);
