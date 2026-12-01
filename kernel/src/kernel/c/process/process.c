@@ -194,7 +194,7 @@ return_t process_create(
 								mem_sec_get_virt_addr(ksection),
 								mem_sec_get_size(ksection),
 								mem_sec_get_mem_type(ksection),
-								mem_sec_get_priv(ksection),
+								MMU_KERNEL_ACCESS,
 								mem_sec_get_access(ksection),
 								mem_sec_get_name(ksection)));
 			}
@@ -616,6 +616,28 @@ mem_t process_virt_to_real(
 		}
 	}
 	return real;
+}
+
+mem_t process_real_to_virt(
+		const process_t * const process,
+		const mem_t real)
+{
+	mem_t virt = 0;
+	if (process)
+	{
+		const mem_section_t * current = process->first_section;
+		while (current)
+		{
+			const mem_t rstart = mem_sec_get_real_addr(current);
+			if (real >= rstart && (real - rstart) < mem_sec_get_size(current))
+			{
+				virt = mem_sec_get_virt_addr(current) + (real - rstart);
+				break;
+			}
+			current = mem_sec_get_next(current);
+		}
+	}
+	return virt;
 }
 
 return_t process_allocate_vmem(

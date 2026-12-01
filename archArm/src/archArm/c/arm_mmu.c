@@ -172,6 +172,46 @@ static inline uint32_t arm_generate_lvl2(
 	return lvl2;
 }
 
+static l2_tbl_t * arm_alloc_lvl2_table(mem_pool_info_t * const pool)
+{
+	l2_tbl_t * const entry = mem_alloc_aligned(pool, sizeof(l2_tbl_t), PAGE_ENTRY_ALIGNMENT);
+	if (!entry)
+	{
+		kernel_panic();
+	}
+	util_memset(entry, 0, sizeof(l2_tbl_t));
+	return entry;
+}
+
+/* replace a 1MB section with a coarse table of equivalent 4K pages so part of it can be remapped */
+static l2_tbl_t * arm_split_section(
+		const uint16_t virt_section,
+		mem_pool_info_t * const pool,
+		tgt_pg_tbl_t * const table)
+{
+	const uint32_t section = table->lvl1_entry[virt_section];
+	l2_tbl_t * const entry = arm_alloc_lvl2_table(pool);
+	const uint32_t real = section & 0xFFF00000u;
+	for (uint32_t page = 0 ; page < NUM_L2_ENTRIES ; page++)
+	{
+		entry->l2_tbl[page] = arm_generate_lvl2(
+				real + (page * MMU_PAGE_SIZE),
+				(arm_pg_tbl_lvl1_ng_t)((section >> 17) & 1u),
+				(arm_pg_tbl_lvl1_shared_t)((section >> 16) & 1u),
+				(arm_pg_tbl_lvl1_apx_t)((section >> 15) & 1u),
+				(uint8_t)((section >> 12) & 7u),
+				(uint8_t)((section >> 10) & 3u),
+				(section >> 3) & 1u,
+				(section >> 2) & 1u);
+	}
+	table->lvl1_entry[virt_section] = arm_generate_lvl1_course(
+			entry,
+			(uint8_t)((section >> 9) & 1u),
+			(uint8_t)((section >> 5) & 0xFu),
+			arm_pg_tbl_not_trust_zone);
+	return entry;
+}
+
 static l2_tbl_t * arm_get_lvl2_table(
 		const uint32_t virtual,
 		const bool_t create_if_missing,
@@ -182,28 +222,26 @@ static l2_tbl_t * arm_get_lvl2_table(
 	if (table)
 	{
 		const uint16_t virt_section = ARM_GET_LVL1_SECTION_INDEX(virtual);
-		if (table->lvl1_entry[virt_section] == 0 && create_if_missing)
+		const uint32_t lvl1 = table->lvl1_entry[virt_section];
+		if ((lvl1 & 3u) == arm_pg_tbl_section)
 		{
-			entry = mem_alloc_aligned(pool, sizeof(l2_tbl_t), PAGE_ENTRY_ALIGNMENT);
-			if (entry)
+			if (create_if_missing)
 			{
-				util_memset(entry, 0, sizeof(l2_tbl_t));
-				table->lvl1_entry[virt_section] = arm_generate_lvl1_course(
-						entry,
-						ECC_OFF,
-						DEFAULT_DOMAIN,
-						arm_pg_tbl_not_trust_zone);
-			}
-			else
-			{
-				kernel_panic();
+				entry = arm_split_section(virt_section, pool, table);
 			}
 		}
-		entry = (l2_tbl_t*)(ARM_GET_LVL2_VIRT_ADDR(table->lvl1_entry[virt_section]));
-		// if it's a section entry rather than a course entry return null
-		if (((uint32_t)entry & arm_pg_tbl_section) == arm_pg_tbl_section)
+		else if ((lvl1 & 3u) == arm_pg_tbl_second_level)
 		{
-			entry = NULL;
+			entry = (l2_tbl_t*)(lvl1 & 0xFFFFFC00u);
+		}
+		else if (create_if_missing)
+		{
+			entry = arm_alloc_lvl2_table(pool);
+			table->lvl1_entry[virt_section] = arm_generate_lvl1_course(
+					entry,
+					ECC_OFF,
+					DEFAULT_DOMAIN,
+					arm_pg_tbl_not_trust_zone);
 		}
 	}
 	return entry;
@@ -464,17 +502,16 @@ void arm_disable_mmu(void)
 
 void arm_enable_mmu(const bool_t cache)
 {
-	// domain
-	asm volatile("mov r0, #0x3");
-	asm volatile("mcr p15, 0, r0, c3, c0, 0");
+	// the domain access register is set by the caller (client mode, so AP bits apply)
 	asm volatile("mrc p15, 0, r0, c1, c0, 0");
+	// XP (bit 23) selects the ARMv6 extended page table format used by this file
 	if (cache)
 	{
-		asm volatile("ldr r1, =0x1005");
+		asm volatile("ldr r1, =0x801005");
 	}
 	else
 	{
-		asm volatile("ldr r1, =0x0001");
+		asm volatile("ldr r1, =0x800001");
 	}
 	asm volatile("orr r0, r0, r1");			// enable Instruction & Data cache, enable MMU
 	asm volatile("mcr p15, 0, r0, c1, c0, 0");
@@ -488,8 +525,7 @@ static inline void arm_set_translation_control(const uint32_t ctl)
 
 void arm_set_domain_access_register(const uint32_t dar)
 {
-	(void)dar;
-	asm volatile("mcr p15, 0, r0, c3, c0, 0"); 	// TTBCR, r0 -> dar
+	asm volatile("mcr p15, 0, %[dar], c3, c0, 0" :: [dar]"r" (dar) : "memory");
 }
 
 void arm_set_translation_table_base(tgt_pg_tbl_t * const base)
