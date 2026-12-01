@@ -602,17 +602,65 @@ mem_t process_virt_to_real(
 			}
 			current = mem_sec_get_next(current);
 		}
-		if (!found)
+	}
+	return real;
+}
+
+/* bytes from virt to the end of the section containing it, if the process may access them */
+static mem_t process_user_bytes(
+		const process_t * const process,
+		const mem_t virt,
+		const bool_t write,
+		mem_t * const real)
+{
+	if (process->kernel_process && virt < VIRTUAL_ADDRESS_SPACE(true))
+	{
+		*real = virt;
+		return 0u - virt;
+	}
+	const mem_section_t * section = process->first_section;
+	while (section)
+	{
+		const mem_t start = mem_sec_get_virt_addr(section);
+		if (virt >= start && (virt - start) < mem_sec_get_size(section))
 		{
-			const mem_t pool_start = mem_get_start_addr(process->memory_pool);
-			const mem_t base = VIRTUAL_ADDRESS_SPACE(process->kernel_process);
-			debug_print(PROCESS, "Process: Unable to find a mem section, falling back: %x. Pool start %x, Base: %x\n", virt, pool_start, base);
-			if (real >= base)
+			const mmu_privilege_t priv = mem_sec_get_priv(section);
+			if ((priv != MMU_USER_ACCESS && priv != MMU_ALL_ACCESS)
+					|| (write && mem_sec_get_access(section) != MMU_READ_WRITE))
 			{
-				real -= base;
+				return 0;
 			}
-			real += pool_start;
+			*real = mem_sec_get_real_addr(section) + (virt - start);
+			return mem_sec_get_size(section) - (virt - start);
 		}
+		section = mem_sec_get_next(section);
+	}
+	return 0;
+}
+
+mem_t process_user_range(
+		const process_t * const process,
+		const mem_t virt,
+		const mem_t size,
+		const bool_t write)
+{
+	mem_t real = 0;
+	const mem_t available = process ? process_user_bytes(process, virt, write, &real) : 0;
+	return (available && size <= available) ? real : 0;
+}
+
+mem_t process_user_string(
+		const process_t * const process,
+		const mem_t virt,
+		const uint32_t max_length)
+{
+	mem_t real = 0;
+	const mem_t available = process ? process_user_bytes(process, virt, false, &real) : 0;
+	/* callers never read more than max_length, otherwise the string must end in the section */
+	if (available == 0
+			|| (max_length > available && util_strlen((const char*)real, available) == available))
+	{
+		real = 0;
 	}
 	return real;
 }

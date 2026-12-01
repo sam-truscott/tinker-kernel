@@ -78,6 +78,19 @@ mem_t process_virt_to_real(
 		const process_t * const process,
 		const mem_t virt);
 
+/* real address of [virt, virt + size) if the process may access it (write: read-write), else 0 */
+mem_t process_user_range(
+		const process_t * const process,
+		const mem_t virt,
+		const mem_t size,
+		const bool_t write);
+
+/* real address of a string the process may read, else 0; callers read at most max_length chars */
+mem_t process_user_string(
+		const process_t * const process,
+		const mem_t virt,
+		const uint32_t max_length);
+
 /* returns 0 if the real address isn't within any of the process's sections */
 mem_t process_real_to_virt(
 		const process_t * const process,
