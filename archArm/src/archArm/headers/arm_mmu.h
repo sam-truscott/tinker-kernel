@@ -14,6 +14,8 @@
 #include "memory/mem_section.h"
 #include "tinker_api_errors.h"
 
+#define ARM_DACR_CLIENT(domain) (1u << ((domain) * 2))
+
 void arm_print_page_table(tgt_pg_tbl_t * const base);
 
 void arm_invalidate_all_tlbs(void);

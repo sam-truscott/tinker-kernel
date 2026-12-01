@@ -17,6 +17,7 @@
 #include "memory/mem_pool.h"
 #include "console/print_out.h"
 #include "config.h"
+#include "board_support.h"
 
 #pragma GCC diagnostic ignored "-Wunused-variable"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
@@ -36,6 +37,13 @@ static bool fpread(el_ctx *ctx, void *dest, size_t nb, size_t offset)
 	debug_print(ELF_LOADER, "Loader: Reading %d bytes to %d with offset %x\n", nb, dest, offset);
 	util_memcpy(dest, ((uint8_t*)((loader_t*)ctx->user_param)->current_data) + offset, nb);
 	return true;
+}
+
+static bool_t loader_segment_allowed(const mem_t vaddr, const mem_t size)
+{
+	return vaddr > bsp_get_usable_memory_end()
+			&& vaddr < KERNEL_ADDRESS_SPACE
+			&& size <= (KERNEL_ADDRESS_SPACE - vaddr);
 }
 
 static void *alloccb(
@@ -83,12 +91,41 @@ return_t load_elf(
 		return INVALID_ELF;
 	}
 
-	void * buffer = mem_alloc_aligned(loader->pool, ctx.memsz, ctx.align);
+	/* segments must sit between the kernel's identity mapped RAM and the kernel address space */
+	mem_t min_vaddr = 0xFFFFFFFFu;
+	{
+		Elf_Phdr ph;
+		unsigned i = 0;
+		while (el_findphdr(&ctx, &ph, PT_LOAD, &i) == EL_OK && i != (unsigned)-1)
+		{
+			if (!loader_segment_allowed(ph.p_vaddr, ph.p_memsz) || ph.p_filesz > ph.p_memsz)
+			{
+				debug_print(ELF_LOADER, "Loader: Rejecting segment at %x size %x\n", ph.p_vaddr, ph.p_memsz);
+				return INVALID_ELF;
+			}
+			if (ph.p_vaddr < min_vaddr)
+			{
+				min_vaddr = ph.p_vaddr;
+			}
+			i++;
+		}
+	}
+	if (min_vaddr == 0xFFFFFFFFu
+			|| ctx.ehdr.e_entry < min_vaddr
+			|| ctx.ehdr.e_entry >= ctx.memsz)
+	{
+		return INVALID_ELF;
+	}
+
+	const mem_t load_size = ctx.memsz - min_vaddr;
+	const mem_t load_align = (ctx.align < MMU_PAGE_SIZE) ? MMU_PAGE_SIZE : ctx.align;
+	void * buffer = mem_alloc_aligned(loader->pool, load_size, load_align);
 	if (!buffer)
 	{
 		return OUT_OF_MEMORY;
 	}
-	ctx.base_load_vaddr = ctx.base_load_paddr = (uintptr_t) buffer;
+	/* libelf loads each segment at base + p_vaddr */
+	ctx.base_load_vaddr = ctx.base_load_paddr = (uintptr_t) buffer - min_vaddr;
 	debug_print(ELF_LOADER, "Loader: Allocating %d bytes with %x alignment: %x\n", ctx.memsz, ctx.align, buffer);
 	status = el_load(&ctx, alloccb);
 	if (EL_OK != status)
@@ -155,7 +192,7 @@ return_t load_elf(
 						current_part->next = new_part;
 					}
 					current_part = new_part;
-					current_part->real = ((mem_t)buffer + addr.p_offset);
+					current_part->real = ((mem_t)buffer + (addr.p_vaddr - min_vaddr));
 					current_part->virt = addr.p_vaddr;
 					current_part->size = addr.p_memsz;
 					current_part->mem_type = MEM_RANDOM_ACCESS_MEMORY;

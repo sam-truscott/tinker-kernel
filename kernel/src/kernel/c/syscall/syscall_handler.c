@@ -143,7 +143,7 @@ static return_t syscall_create_process(
 			handler->process_list,
 			(const char*) virtual_to_real(parent, tgt_get_syscall_param(context, 1)),
 			MAIN_THREAD_NAME,
-			(thread_entry_point*) (virtual_to_real(parent, tgt_get_syscall_param(context, 2))),
+			(thread_entry_point*) tgt_get_syscall_param(context, 2),
 			(const uint8_t) tgt_get_syscall_param(context, 3),
 			(tinker_meminfo_t* const ) virtual_to_real(parent, tgt_get_syscall_param(context, 4)),
 			(uint32_t) tgt_get_syscall_param(context, 5),
@@ -159,7 +159,7 @@ static return_t syscall_create_thread(
 	return_t ret = proc_create_thread(
 			process,
 			(const char*) virtual_to_real(process, tgt_get_syscall_param(context, 1)),
-			(thread_entry_point*) (virtual_to_real(process, tgt_get_syscall_param(context, 2))),
+			(thread_entry_point*) tgt_get_syscall_param(context, 2),
 			(const uint8_t) tgt_get_syscall_param(context, 3),
 			(const uint32_t) tgt_get_syscall_param(context, 4),
 			(uint32_t) tgt_get_syscall_param(context, 5),
@@ -197,18 +197,32 @@ static return_t syscall_sbrk(
 		thread_t* const this_thread) {
 	process_t* const process = thread_get_parent(this_thread);
 	void** base = (void**)virtual_to_real(process, tgt_get_syscall_param(context, 1));
-	*base = mem_realloc(
-			process_get_user_mem_pool(process),
-			*base,
-			tgt_get_syscall_param(context, 2));
-	return_t ret;
-	if (*base)
+	mem_pool_info_t * const pool = process_get_user_mem_pool(process);
+	const bool_t is_kernel = process_is_kernel(process);
+	mem_t current = (mem_t)*base;
+	if (current && !is_kernel)
 	{
-		ret = NO_ERROR;
+		current = process_virt_to_real(process, current);
+	}
+	const mem_t pool_start = mem_get_start_addr(pool);
+	return_t ret;
+	if (current && (current < pool_start || (current - pool_start) >= mem_get_alloc_size(pool)))
+	{
+		ret = PARAMETERS_INVALID;
 	}
 	else
 	{
-		ret = OUT_OF_MEMORY;
+		void * const updated = mem_realloc(pool, (void*)current, tgt_get_syscall_param(context, 2));
+		if (updated)
+		{
+			*base = is_kernel ? updated : (void*)process_real_to_virt(process, (mem_t)updated);
+			ret = NO_ERROR;
+		}
+		else
+		{
+			*base = NULL;
+			ret = OUT_OF_MEMORY;
+		}
 	}
 	return ret;
 }
@@ -559,9 +573,8 @@ static return_t syscall_create_timer(
 			(const priority_t) tgt_get_syscall_param(context, 2),
 			(const uint32_t) tgt_get_syscall_param(context, 3),
 			(const uint32_t) tgt_get_syscall_param(context, 4),
-			(tinker_timer_callback_t*) virtual_to_real(process,
-					tgt_get_syscall_param(context, 5)),
-			(void*) virtual_to_real(process, tgt_get_syscall_param(context, 6)));
+			(tinker_timer_callback_t*) tgt_get_syscall_param(context, 5),
+			(void*) tgt_get_syscall_param(context, 6));
 }
 
 static return_t syscall_destroy_shm(

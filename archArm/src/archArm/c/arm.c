@@ -118,7 +118,7 @@ static void __attribute__((naked)) arm_bootstrap(
 void tgt_initialise_context(
         const thread_t * thread,
         tgt_context_t ** const context,
-        const uint32_t exit_function)
+        const mem_t exit_function)
 {
     if (context)
     {
@@ -181,7 +181,7 @@ void tgt_destroy_context(
     }
 }
 
-uint32_t tgt_get_syscall_param(
+mem_t tgt_get_syscall_param(
         tgt_context_t * const context,
         const uint8_t param)
 {
@@ -196,7 +196,7 @@ void tgt_set_syscall_return(tgt_context_t * const context, const uint32_t value)
 void tgt_set_context_param(
         tgt_context_t * const context,
         const uint8_t index,
-        const uint32_t parameter)
+        const mem_t parameter)
 {
     switch (index)
     {
@@ -261,7 +261,7 @@ void tgt_enter_usermode(void)
 	}
 }
 
-uint32_t tgt_get_context_stack_pointer(const tgt_context_t * const context)
+mem_t tgt_get_context_stack_pointer(const tgt_context_t * const context)
 {
     uint32_t sp = 0;
     if (context)
@@ -271,7 +271,7 @@ uint32_t tgt_get_context_stack_pointer(const tgt_context_t * const context)
     return sp;
 }
 
-uint32_t tgt_get_pc(const tgt_context_t * const context)
+mem_t tgt_get_pc(const tgt_context_t * const context)
 {
 	uint32_t pc = 0;
 	if (context)
@@ -281,14 +281,14 @@ uint32_t tgt_get_pc(const tgt_context_t * const context)
 	return pc;
 }
 
-uint32_t tgt_get_frame_pointer(void)
+mem_t tgt_get_frame_pointer(void)
 {
 	uint32_t sp;
 	asm volatile("mov %[ps], fp" : [ps]"=r" (sp));
 	return sp;
 }
 
-uint32_t tgt_get_stack_pointer(void)
+mem_t tgt_get_stack_pointer(void)
 {
 	uint32_t sp;
 	asm volatile("mov %[ps], sp" : [ps]"=r" (sp));

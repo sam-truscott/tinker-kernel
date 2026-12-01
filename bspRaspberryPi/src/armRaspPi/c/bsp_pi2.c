@@ -118,7 +118,7 @@ void bsp_initialise(void)
 			debug_print(TARGET, "Setting MMU On, pgtbl @ 0x%8x, cpsr is 0x%8x, sctrl = 0x%8x\n", pg_table, arm_get_cpsr(), arm_get_cp15_c1());
 		}
 		arm_print_page_table(pg_table);
-		arm_set_domain_access_register(0);
+		arm_set_domain_access_register(ARM_DACR_CLIENT(0));
 		arm_set_translation_table_base(pg_table);
 		arm_enable_mmu(false);
 		arm_invalidate_all_tlbs();

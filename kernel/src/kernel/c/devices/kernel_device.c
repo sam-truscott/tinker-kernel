@@ -36,7 +36,8 @@ return_t kernel_device_map_memory
 			addr,
 			size,
 			type,
-			MMU_KERNEL_ACCESS,
+			/* kernel process threads (e.g. the shell) run in user mode and print directly */
+			MMU_ALL_ACCESS,
 			MMU_READ_WRITE,
 			virt,
 			"DEVICE");

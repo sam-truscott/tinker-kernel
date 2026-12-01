@@ -10,7 +10,7 @@ ENTRY (main)
 
 SECTIONS{
 
-    . = 0x8000;
+    . = 0x10000000; /* outside the kernel's identity mapped RAM */
 
     /* code */
     .text ALIGN (0x1000) : {
@@ -48,4 +48,4 @@ SECTIONS{
         *(.got2)
         *(.fixup)
     }
-}
+}
