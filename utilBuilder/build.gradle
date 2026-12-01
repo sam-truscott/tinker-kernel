@@ -1,8 +1,13 @@
-apply plugin: 'java'
+plugins {
+    id 'java'
+}
 
 version = '1.0.0'
-sourceCompatibility = 1.8
-targetCompatibility = 1.8
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
 
 repositories {
     mavenLocal()
@@ -13,22 +18,22 @@ dependencies {
     implementation group: 'org.slf4j', name: 'slf4j-api', version: '1.7.25'
     implementation group: 'org.slf4j', name: 'slf4j-simple', version: '1.7.25'
     implementation group: 'com.google.code.findbugs', name: 'jsr305', version: '3.0.2'
-    testImplementation group: 'junit', name: 'junit', version: '4.12'
-    testImplementation group: 'org.mockito', name: 'mockito-core', version: '3.11.2'
-    testImplementation group: 'org.powermock', name: 'powermock-api-mockito2', version: '2.0.9'
-    testImplementation group: 'org.powermock', name: 'powermock-module-junit4', version: '2.0.9'
+    testImplementation group: 'junit', name: 'junit', version: '4.13.2'
+    testImplementation group: 'org.mockito', name: 'mockito-core', version: '5.14.2'
 }
 
-task packageJar(type: Jar) {
+tasks.register('packageJar', Jar) {
+    dependsOn tasks.named('build')
     manifest {
-        attributes 'Implementation-Title': 'Tinker Builder Utility',  
-            'Implementation-Version': version,
+        attributes 'Implementation-Title': 'Tinker Builder Utility',
+            'Implementation-Version': project.version,
             'Main-Class': 'uk.co.wumpus.tinker.builder.TinkerBuilder'
     }
-    baseName = project.name + '-bin'
-    from { configurations.compileClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
+    archiveBaseName = project.name + '-bin'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
     with jar
 }
 
-packageJar.dependsOn build
-build.finalizedBy packageJar
+tasks.named('build') { finalizedBy tasks.named('packageJar') }

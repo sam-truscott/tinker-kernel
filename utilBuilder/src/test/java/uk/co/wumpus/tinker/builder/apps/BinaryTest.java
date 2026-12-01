@@ -4,7 +4,7 @@ import java.io.File;
 import java.util.Arrays;
 
 import org.junit.Test;
-import org.mockito.Matchers;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
 import org.junit.Assert;
 
@@ -23,7 +23,7 @@ public class BinaryTest {
 			b.validate();
 			Payload p = Mockito.mock(Payload.class);
 			b.copyTo(p);
-			Mockito.verify(p, Mockito.times(1)).write(Matchers.eq(new byte[]{}));
+			Mockito.verify(p, Mockito.times(1)).write(ArgumentMatchers.eq(new byte[]{}));
 		} finally {
 			f.delete();
 		}

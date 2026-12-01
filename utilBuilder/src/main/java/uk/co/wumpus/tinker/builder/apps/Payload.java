@@ -4,11 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.LinkedList;
 import java.util.List;
-import java.util.Map;
 
 import javax.annotation.Nonnull;
 
@@ -19,19 +15,27 @@ import uk.co.wumpus.tinker.builder.util.ByteToHex;
 import uk.co.wumpus.tinker.builder.util.Endian;
 import uk.co.wumpus.tinker.builder.util.IntToByte;
 
+/**
+ * Writes the kernel binary followed by the application table and the applications.
+ * The table starts at the word aligned end of the kernel binary (__text_end):
+ * <ul>
+ * <li>word 0: bytes from the start of the table to the end of the last application (0 if none)</li>
+ * <li>words 1..n: offset of each application from the start of the table</li>
+ * <li>word n+1: 0</li>
+ * </ul>
+ * Applications are page aligned within the image. The kernel reads the table in
+ * kernel_initialise.c and starts its memory pool after the last application.
+ */
 public class Payload implements AutoCloseable {
 
 	private static final Logger LOG = LoggerFactory.getLogger(Payload.class);
-	@Nonnull private static final byte[] HEADER = new byte[128];
+	static final int WORD_SIZE = 4;
+	static final int PAGE_SIZE = 4096;
 	@Nonnull private final RandomAccessFile fileWriter;
 	@Nonnull private final Application kernel;
 	@Nonnull private final Endian endian;
-	@Nonnull private final List<Application> apps = new LinkedList<>();
-	
-	static {
-		Arrays.fill(HEADER, (byte)0);
-	}
-	
+	@Nonnull private final List<Application> apps = new ArrayList<>();
+
 	public Payload(
 			@Nonnull final Endian endian,
 			@Nonnull final File payload,
@@ -45,11 +49,11 @@ public class Payload implements AutoCloseable {
 			throw new ApplicationException("Failed to open the payload file for writing", e);
 		}
 	}
-	
+
 	public void addApplication(@Nonnull final Application app) {
 		this.apps.add(app);
 	}
-	
+
 	void write(@Nonnull final byte[] b) throws IOException {
 		LOG.debug("Writing {} bytes to buffer at {}", b.length, this.length());
 		if (LOG.isTraceEnabled()) {
@@ -57,65 +61,61 @@ public class Payload implements AutoCloseable {
 		}
 		this.fileWriter.write(b);
 	}
-	
+
 	public void writeToDisk() throws IOException, ApplicationException {
 		LOG.debug("Writing buffer to disk");
 		this.kernel.validate();
 		LOG.info("Writing kernel to 0x{}", Integer.toString(length(), 16));
 		this.kernel.copyTo(this);
-		final int kernelLength = this.length();
-		final int afterLengths = kernelLength + (4 * (this.apps.size() + 1));
-		int aligned = align(afterLengths);
-		LOG.info("Kernel finishes at 0x{}, offsets to 0x{}, aligning to 0x{}", 
-				Integer.toString(kernelLength, 16), 
-				Integer.toString(afterLengths, 16), 
-				Integer.toString(aligned, 16)); 
-		final Map<Application, Integer> offsets = new HashMap<>();
-		final List<Integer> alignedOffsets = new ArrayList<>(this.apps.size());
-		// calculate the aligned offsets of all the apps
+		padTo(align(length(), WORD_SIZE));
+
+		final int tableStart = length();
+		final int tableEnd = tableStart + (WORD_SIZE * (this.apps.size() + 2));
+		LOG.info("Application table at 0x{} to 0x{}",
+				Integer.toString(tableStart, 16),
+				Integer.toString(tableEnd, 16));
+		final List<Integer> appStarts = new ArrayList<>(this.apps.size());
+		int next = tableEnd;
 		for (final Application app : this.apps) {
 			app.validate();
-			final int alignedOffset = aligned - kernelLength;
-			LOG.info("Process {} starts at 0x{} ({}/0x{})", app.toString(), 
-					Integer.toString(aligned, 16), 
-					alignedOffset,
-					Integer.toString(alignedOffset, 16));
-			alignedOffsets.add(alignedOffset);
-			offsets.put(app, aligned);
-			aligned += align(aligned + app.length());
+			final int appStart = align(next, PAGE_SIZE);
+			LOG.info("Process {} starts at 0x{} (table offset 0x{})", app,
+					Integer.toString(appStart, 16),
+					Integer.toString(appStart - tableStart, 16));
+			appStarts.add(Integer.valueOf(appStart));
+			next = appStart + app.length();
 		}
-		// write the length of the whole package
-		final int endOfApps = aligned - kernelLength;
-		LOG.info("Applications end at offset 0x{}", Integer.toString(endOfApps, 16));
-		write(IntToByte.intToByteArray(endOfApps, this.endian));
-		// write the lengths of all the apps
-		for (final int offset : alignedOffsets) {
-			LOG.info("Writing Offset: {} to 0x{}", offset, Integer.toString(length(), 16));
-			write(IntToByte.intToByteArray(offset, this.endian));
+		final int payloadSize = this.apps.isEmpty() ? 0 : next - tableStart;
+		LOG.info("Applications end at 0x{} (table offset 0x{})",
+				Integer.toString(next, 16),
+				Integer.toString(payloadSize, 16));
+
+		write(IntToByte.intToByteArray(payloadSize, this.endian));
+		for (final Integer appStart : appStarts) {
+			write(IntToByte.intToByteArray(appStart.intValue() - tableStart, this.endian));
 		}
-		// end of apps
-		LOG.info("Writing offset terminator to 0x{}", Integer.toString(length(), 16));
-		write(new byte[]{0,0,0,0});
-		
+		write(IntToByte.intToByteArray(0, this.endian));
+
 		LOG.debug("Writing apps to payload");
-		// write each app to the package
-		for (final Application app : this.apps) {
-			final int appAligned = offsets.get(app);
-			byte[] fill = new byte[appAligned - length()];
-			Arrays.fill(fill, (byte)0);
-			write(fill);
+		for (int i = 0; i < this.apps.size(); i++) {
+			final Application app = this.apps.get(i);
+			padTo(appStarts.get(i).intValue());
 			LOG.info("Writing {} to 0x{}", app, Integer.toString(length(), 16));
 			app.copyTo(this);
 		}
-		this.write(HEADER);
 	}
-	
-	private static int align(final int value) {
-		final int whole = value / 4096;
-		final int up = whole * 4096;
-		return (up >= value) ? up : up + 4096;
+
+	private void padTo(final int offset) throws IOException {
+		final int padding = offset - length();
+		if (padding > 0) {
+			write(new byte[padding]);
+		}
 	}
-	
+
+	static int align(final int value, final int alignment) {
+		return ((value + alignment - 1) / alignment) * alignment;
+	}
+
 	@Override
 	public void close() {
 		try {
@@ -124,7 +124,7 @@ public class Payload implements AutoCloseable {
 			LOG.error("Failed to close the file writing buffer", e);
 		}
 	}
-	
+
 	public int length() throws IOException {
 		return (int)this.fileWriter.length();
 	}
