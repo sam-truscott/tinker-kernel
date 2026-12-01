@@ -3,7 +3,14 @@ apply plugin: 'c'
 model {
     components {
         elfNewlibTest(NativeExecutableSpec) {
-            targetPlatform "tinkerArm"
+            targetPlatform "tinkerArm4Soft"
+            binaries.all {
+                /* the platform links with -nostdlib, so add newlib's crt0 and libraries back */
+                linker.args "-l:crt0.o",
+                     "-Wl,--start-group", "-lc", "-lgcc", "-Wl,--end-group",
+                     "-T",
+                     projectDir.path + "/src/elfNewlibTest/resources/linker.ld"
+            }
         }
     }
 }

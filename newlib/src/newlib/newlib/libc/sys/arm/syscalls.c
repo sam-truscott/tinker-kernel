@@ -79,7 +79,7 @@ _write (int    file,
 	if (file == 1 || file == 2)
 	{
 		tinker_debug(ptr, len);
-		return 0;
+		return len;
 	}
 	else
 	{

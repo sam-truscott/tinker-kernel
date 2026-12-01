@@ -160,11 +160,12 @@ To load the elf it needs to be packaged into the kernel image with utilBuilder (
 
 # Hello World (newlib C library)
 
-As I write newlib support I've also written hello world which uses printf
+A hello world that uses newlib's printf, then checks malloc, realloc and free work on the kernel's sbrk:
 
     ./gradlew elfNewlibTestDebugExecutable
-	
-This is still work in progress.
+
+Package `elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest` with utilBuilder (see above) to run it.
+It needs the toolchain's newlib built against the current Tinker API (`makeInstallNewlibArm weaveApiArm`).
 
 # Issues / TODO
 
