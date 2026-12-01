@@ -9,6 +9,7 @@
 #ifndef THREAD_H_
 #define THREAD_H_
 
+#include "memory/mem_pages.h"
 #include "tinker_api_process.h"
 #include "memory/mem_pool.h"
 
@@ -20,7 +21,7 @@ typedef struct fwd_process_t fwd_process_t;
 
 thread_t * thread_create(
 		mem_pool_info_t * const pool,
-		mem_pool_info_t * const user_pool,
+		mem_pages_t * const pages,
 		const fwd_process_t * const parent,
 		const priority_t priority,
 		thread_entry_point * entry_point,

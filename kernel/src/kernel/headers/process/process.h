@@ -12,6 +12,7 @@
 #include "tgt_types.h"
 #include "process/thread.h"
 #include "memory/mem_section.h"
+#include "memory/mem_pages.h"
 #include "objects/object_table.h"
 #include "scheduler/scheduler.h"
 #include "time/alarm_manager.h"
@@ -31,7 +32,6 @@ return_t process_create(
 		const char * const name,
 		const bool_t is_kernel,
 		tinker_meminfo_t * const meminfo,
-		mem_pool_info_t * pool,
 		const mem_section_t * ksection,
 		process_t ** process);
 
@@ -49,7 +49,34 @@ void process_set_oid(
 
 mem_pool_info_t * process_get_mem_pool(const process_t * const process);
 
-mem_pool_info_t * process_get_user_mem_pool(const process_t * const process);
+/* pages mapped into the process: heap, thread stacks and shared memory */
+mem_pages_t * process_get_user_pages(const process_t * const process);
+
+/* pages only the kernel can access: pipe buffers */
+mem_pages_t * process_get_kernel_pages(const process_t * const process);
+
+/* default pool memory a process with this meminfo uses, excluding its ELF image */
+mem_t process_memory_needed(const tinker_meminfo_t * const meminfo);
+
+/* takes size from the process's budget for children, if it and the kernel's reserve allow */
+bool_t process_reserve_memory(process_t * const process, const mem_t size);
+
+void process_release_memory(process_t * const process, const mem_t size);
+
+/* parent (NULL if started by the kernel) is refunded charged bytes when the process exits */
+void process_set_creator(
+		process_t * const process,
+		process_t * const parent,
+		const mem_t charged,
+		void * const image_memory);
+
+void process_forget_parent(process_t * const process, const process_t * const parent);
+
+/* moves the heap break by increment, returning the old break's virtual address */
+return_t process_sbrk(
+		process_t * const process,
+		const int32_t increment,
+		mem_t * const previous);
 
 object_table_t * process_get_object_table(const process_t * const process);
 

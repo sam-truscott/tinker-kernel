@@ -26,15 +26,6 @@ bool_t 	mem_init_memory_pool(
 		mem_pool_info_t ** const pool);
 
 /**
- * initialise a process with a memory pool and a stack
- * for the initialise thread
- */
-bool_t	mem_init_process_memory(
-		mem_pool_info_t * const pool,
-		mem_pool_info_t ** const proc_memory_block,
-		const uint32_t size);
-
-/**
  * dynamically allocate memory from the heap
  */
 void *	mem_alloc(

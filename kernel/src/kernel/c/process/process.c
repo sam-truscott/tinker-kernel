@@ -24,6 +24,61 @@
 #include "console/print_out.h"
 #include "utils/util_memset.h"
 #include "utils/util_memcpy.h"
+#include "memory/memory_manager.h"
+
+static mem_t page_round_up(const mem_t address)
+{
+	return (address + (MMU_PAGE_SIZE - 1)) & ~(MMU_PAGE_SIZE - 1);
+}
+
+static mem_t process_user_size(const tinker_meminfo_t * const meminfo)
+{
+	return page_round_up(meminfo->heap_size) + page_round_up(meminfo->stack_size) + PROCESS_EXTRA_MEMORY;
+}
+
+mem_t process_memory_needed(const tinker_meminfo_t * const meminfo)
+{
+	return PRIVATE_POOL_SIZE + process_user_size(meminfo) + PROCESS_PIPE_MEMORY;
+}
+
+bool_t process_reserve_memory(process_t * const process, const mem_t size)
+{
+	mem_pool_info_t * const pool = mem_get_default_pool();
+	const mem_t available = mem_get_alloc_size(pool) - mem_get_allocd_size(pool);
+	if (size > process->budget
+			|| available < KERNEL_RESERVED_MEMORY
+			|| size > available - KERNEL_RESERVED_MEMORY)
+	{
+		return false;
+	}
+	process->budget -= size;
+	return true;
+}
+
+void process_release_memory(process_t * const process, const mem_t size)
+{
+	process->budget += size;
+}
+
+void process_set_creator(
+		process_t * const process,
+		process_t * const parent,
+		const mem_t charged,
+		void * const image_memory)
+{
+	process->parent = parent;
+	process->charged = charged;
+	process->image_memory = image_memory;
+	process->budget = parent ? 0 : USER_PROCESS_BUDGET;
+}
+
+void process_forget_parent(process_t * const process, const process_t * const parent)
+{
+	if (process->parent == parent)
+	{
+		process->parent = NULL;
+	}
+}
 
 static void process_add_mem_sec(
 		process_t * const process,
@@ -118,13 +173,16 @@ return_t process_create(
 		const char * const name,
 		const bool_t is_kernel,
 		tinker_meminfo_t * const meminfo,
-		mem_pool_info_t * pool,
 		const mem_section_t * ksection,
 		process_t ** process)
 {
+	const mem_t heap_size = page_round_up(meminfo->heap_size);
+	const mem_t user_size = process_user_size(meminfo);
 	process_t * new_proc = (process_t*)mem_alloc(mempool, sizeof(process_t));
+	void * const private_memory = mem_alloc_aligned(mempool, PRIVATE_POOL_SIZE, MMU_PAGE_SIZE);
+	void * const region = mem_alloc_aligned(mempool, user_size + PROCESS_PIPE_MEMORY, MMU_PAGE_SIZE);
 	return_t ret = NO_ERROR;
-	if (new_proc)
+	if (new_proc && private_memory && region)
 	{
 		util_memset(new_proc, 0, sizeof(process_t));
 		new_proc->process_id = pid;
@@ -132,15 +190,15 @@ return_t process_create(
 		new_proc->parent_pool = mempool;
 		new_proc->scheduler = scheduler;
 		new_proc->alarm_manager = alarm_manager;
-		new_proc->memory_pool = pool;
+		new_proc->region = (mem_t)region;
 
-		/* allocate a private (kernel) pool for page tables etc */
-		kernel_assert(
-				"private process pool created ok",
-				mem_init_memory_pool(
-						(mem_t)mem_alloc_aligned(new_proc->parent_pool, PRIVATE_POOL_SIZE, MMU_PAGE_SIZE),
-						PRIVATE_POOL_SIZE,
-						&new_proc->private_pool));
+		/* a private (kernel) pool for page tables, objects and page bookkeeping */
+		mem_init_memory_pool((mem_t)private_memory, PRIVATE_POOL_SIZE, &new_proc->private_pool);
+		new_proc->user_pages = mem_pages_create(new_proc->private_pool, new_proc->region, user_size);
+		new_proc->kernel_pages = mem_pages_create(new_proc->private_pool, new_proc->region + user_size, PROCESS_PIPE_MEMORY);
+		new_proc->heap_start = mem_pages_alloc(new_proc->user_pages, heap_size);
+		new_proc->heap_break = new_proc->heap_start;
+		new_proc->heap_end = new_proc->heap_start ? new_proc->heap_start + heap_size : 0;
 		if (is_debug_enabled(PROCESS))
 		{
 			debug_print(PROCESS, "Private pool allocated space is %d before page table\n", mem_get_allocd_size(new_proc->private_pool));
@@ -213,14 +271,14 @@ return_t process_create(
 					MMU_READ_WRITE,
 					"POOL (PRIVATE)"));
 
-		/* create a section for the heap - allocated from the private pool */
+		/* the user part of the region: heap, stacks and shared memory (pipe buffers aren't mapped) */
 		process_add_mem_sec(
 				new_proc,
 				mem_sec_create(
 					new_proc->private_pool,
-					mem_get_start_addr(new_proc->memory_pool),
+					new_proc->region,
 					VIRTUAL_ADDRESS_SPACE(is_kernel) + PRIVATE_POOL_SIZE,
-					mem_get_alloc_size(new_proc->memory_pool),
+					user_size,
 					MMU_RANDOM_ACCESS_MEMORY,
 					MMU_ALL_ACCESS,
 					MMU_READ_WRITE,
@@ -270,6 +328,9 @@ return_t process_create(
 	}
 	else
 	{
+		mem_free(mempool, region);
+		mem_free(mempool, private_memory);
+		mem_free(mempool, new_proc);
 		ret = OUT_OF_MEMORY;
 	}
 	return ret;
@@ -328,9 +389,31 @@ mem_pool_info_t * process_get_mem_pool(const process_t * const process)
 	return pool;
 }
 
-mem_pool_info_t * process_get_user_mem_pool(const process_t * const process)
+mem_pages_t * process_get_user_pages(const process_t * const process)
 {
-	return process == NULL ? NULL : process->memory_pool;
+	return process == NULL ? NULL : process->user_pages;
+}
+
+mem_pages_t * process_get_kernel_pages(const process_t * const process)
+{
+	return process == NULL ? NULL : process->kernel_pages;
+}
+
+return_t process_sbrk(
+		process_t * const process,
+		const int32_t increment,
+		mem_t * const previous)
+{
+	const mem_t current = process->heap_break;
+	const mem_t change = (increment < 0) ? (0u - (mem_t)increment) : (mem_t)increment;
+	if ((increment < 0 && change > current - process->heap_start)
+			|| (increment > 0 && change > process->heap_end - current))
+	{
+		return OUT_OF_MEMORY;
+	}
+	*previous = process_real_to_virt(process, current);
+	process->heap_break = (increment < 0) ? current - change : current + change;
+	return NO_ERROR;
 }
 
 object_table_t * process_get_object_table(const process_t * const process)
@@ -572,7 +655,12 @@ void process_exit(process_t * const process)
 
 	mem_free(process->private_pool, process->page_table);
 	mem_free(process->parent_pool, process->private_pool);
-	mem_free(process->parent_pool, process->memory_pool);
+	mem_free(process->parent_pool, (void*)process->region);
+	mem_free(process->parent_pool, process->image_memory);
+	if (process->parent)
+	{
+		process_release_memory(process->parent, process->charged);
+	}
 	mem_free(process->parent_pool, process);
 }
 
@@ -663,11 +751,6 @@ mem_t process_user_string(
 		real = 0;
 	}
 	return real;
-}
-
-static mem_t page_round_up(const mem_t address)
-{
-	return (address + (MMU_PAGE_SIZE - 1)) & ~(MMU_PAGE_SIZE - 1);
 }
 
 mem_t process_real_to_virt(

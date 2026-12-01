@@ -176,6 +176,8 @@ void kernel_initialise(void)
 			KERNEL_IDLE_PRIORITY,
 			&meminfo,
 			THREAD_FLAG_NONE,
+			NULL,
+			0,
 			&kernel_process);
 
 	kernel_device_init(kernel_process, registry, proc_list);

@@ -65,7 +65,7 @@ void test_proc_list(void)
 	tinker_meminfo_t kp_mem_info;
 	kp_mem_info.heap_size = 1024;
 	kp_mem_info.stack_size = 1024;
-	return_t err = proc_create_process(list, "proc", "task", NULL, 2, &kp_mem_info, 0, &proc);
+	return_t err = proc_create_process(list, "proc", "task", NULL, 2, &kp_mem_info, 0, NULL, 0, &proc);
 	kernel_assert("should be non null", err == NO_ERROR);
 	kernel_assert("should be non null", proc != NULL);
 	kernel_assert("should be one", list_size(list->process_list) == 1);
@@ -79,7 +79,7 @@ void test_proc_list(void)
 
 	// a second process must get its own process id
 	process_t * proc2 = NULL;
-	err = proc_create_process(list, "proc2", "task2", NULL, 2, &kp_mem_info, 0, &proc2);
+	err = proc_create_process(list, "proc2", "task2", NULL, 2, &kp_mem_info, 0, NULL, 0, &proc2);
 	kernel_assert("should be no error", err == NO_ERROR);
 	kernel_assert("should be non null", proc2 != NULL);
 	kernel_assert("should be two", list_size(list->process_list) == 2);

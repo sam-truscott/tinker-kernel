@@ -260,6 +260,8 @@ return_t load_elf(
 				priority,
 				&memory,
 				flags,
+				buffer,
+				load_size,
 				&proc);
 		current_part = first_part;
 		while (current_part)

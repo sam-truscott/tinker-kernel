@@ -54,43 +54,6 @@ process_t * proc_get_kernel_process(proc_list_t * const list)
 	return list == NULL ? NULL : list->kernel_process;
 }
 
-static inline mem_pool_info_t * get_parent_pool(
-		proc_list_t * const list,
-		const char * const image,
-		const thread_t * const curr_thread)
-{
-	/*
-	 * If the current thread is null we're in initialisation and
-	 * it means we're creating the kernels process so we can
-	 * use the default pool.
-	 *
-	 * Otherwise we need to use the current processes pool.
-	 */
-	mem_pool_info_t * parent_pool;
-	if (curr_thread == NULL)
-	{
-		debug_prints(PROCESS, "Process: Create process from default pool\n");
-		parent_pool = mem_get_default_pool();
-	}
-	else
-	{
-		(void)image;
-		debug_print(PROCESS, "Process: Create process for %s from parent\n", image);
-		// if the parent is the kernel, use the default pool instead
-		// of the kernel's
-		const process_t * const parent = thread_get_parent(curr_thread);
-		if (list->kernel_process == NULL || parent == list->kernel_process)
-		{
-			parent_pool = mem_get_default_pool();
-		}
-		else
-		{
-			parent_pool = process_get_mem_pool(parent);
-		}
-	}
-	return parent_pool;
-}
-
 static bool_t is_proc_id_in_use(const proc_list_t * const list, const uint32_t pid)
 {
 	bool_t in_use = false;
@@ -132,28 +95,6 @@ static inline uint32_t get_proc_id(proc_list_t * const list)
 	return proc_id;
 }
 
-static inline bool_t initialise_mem_pool(
-		const char * const image,
-		mem_pool_info_t * const parent_pool,
-		tinker_meminfo_t * const meminfo,
-		mem_pool_info_t ** new_mem_pool)
-{
-	(void)image;
-	debug_print(PROCESS,
-			"Process: Initialising pool for %s, heap=%x, stack=%x, parent=%x\n",
-			image,
-			meminfo->heap_size,
-			meminfo->stack_size,
-			parent_pool);
-	return mem_init_process_memory(
-			parent_pool,
-			new_mem_pool,
-			meminfo->heap_size
-				+ meminfo->stack_size
-				+ PAGE_TABLE_SIZE
-				+ PRIVATE_POOL_SIZE);
-}
-
 static inline return_t create_process(
 		proc_list_t * const list,
 		mem_pool_info_t * const parent_pool,
@@ -161,7 +102,6 @@ static inline return_t create_process(
 		const char * const image,
 		const bool_t is_kernel,
 		tinker_meminfo_t * const meminfo,
-		mem_pool_info_t * const new_mem_pool,
 		const mem_section_t * const ksection,
 		process_t ** proc)
 {
@@ -174,7 +114,6 @@ static inline return_t create_process(
 			image,
 			is_kernel,
 			meminfo,
-			new_mem_pool,
 			ksection,
 			proc);
 }
@@ -241,6 +180,8 @@ return_t proc_create_process(
 		const uint8_t priority,
 		tinker_meminfo_t * const meminfo,
 		const uint32_t flags,
+		void * const image_memory,
+		const mem_t image_size,
 		process_t ** process)
 {
 	return_t ret = NO_ERROR;
@@ -259,81 +200,79 @@ return_t proc_create_process(
 	{
 		ret = OUT_OF_PROCESS_IDS;
 	}
-	bool_t pool_allocated = false;
-	mem_pool_info_t * new_mem_pool = NULL;
-	mem_pool_info_t * parent_pool = NULL;
+	const thread_t * const curr_thread = sch_get_current_thread(list->scheduler);
+	process_t * const creator = curr_thread ? thread_get_parent(curr_thread) : NULL;
+	/* processes started by the kernel are trusted, others pay from their creator's budget */
+	process_t * const parent = (creator && !process_is_kernel(creator)) ? creator : NULL;
+	const mem_t cost = process_memory_needed(meminfo) + image_size;
+	if (ret == NO_ERROR && parent && !process_reserve_memory(parent, cost))
+	{
+		ret = OUT_OF_MEMORY;
+	}
 	object_t * thread_obj = NULL;
 	if (ret == NO_ERROR)
 	{
-		const thread_t * const curr_thread = sch_get_current_thread(list->scheduler);
-		parent_pool = get_parent_pool(list, image, curr_thread);
+		ret = create_process(
+				list,
+				mem_get_default_pool(),
+				proc_id,
+				image,
+				(curr_thread == NULL),
+				meminfo,
+				process_get_first_section(list->kernel_process),
+				&proc);
+		if (ret == NO_ERROR)
+		{
+			object_t * process_obj = NULL;
+			ret = create_process_object(image, list, proc, process_obj);
 
-		pool_allocated = initialise_mem_pool(image, parent_pool, meminfo, &new_mem_pool);
-		if (!pool_allocated)
-		{
-			ret = OUT_OF_MEMORY;
-		}
-		else
-		{
-			ret = create_process(
-					list,
-					parent_pool,
-					proc_id,
-					image,
-					(curr_thread == NULL),
-					meminfo,
-					new_mem_pool,
-					process_get_first_section(list->kernel_process),
-					&proc);
 			if (ret == NO_ERROR)
 			{
-				object_t * process_obj = NULL;
-				ret = create_process_object(image, list, proc, process_obj);
-
+				ret = create_thread_object(
+						image,
+						proc,
+						initial_task_name,
+						entry_point,
+						priority,
+						meminfo->stack_size,
+						flags,
+						&thread_obj);
 				if (ret == NO_ERROR)
 				{
-					ret = create_thread_object(
-							image,
-							proc,
-							initial_task_name,
-							entry_point,
-							priority,
-							meminfo->stack_size,
-							flags,
-							&thread_obj);
-					if (ret == NO_ERROR)
+					if (add_process_to_list(image, list, proc))
 					{
-						if (add_process_to_list(image, list, proc))
+						if (process)
 						{
-							if (process)
-							{
-								(*process) = proc;
-							}
-						}
-						else
-						{
-							ret = OUT_OF_MEMORY;
+							(*process) = proc;
 						}
 					}
 					else
 					{
-						ret = OBJECT_ADD_FAILED;
+						ret = OUT_OF_MEMORY;
 					}
+				}
+				else
+				{
+					ret = OBJECT_ADD_FAILED;
 				}
 			}
 		}
 	}
 
-	if (ret != NO_ERROR)
+	if (ret == NO_ERROR)
 	{
-		// will delete any objects remaining in the table
+		process_set_creator(proc, parent, cost, image_memory);
+	}
+	else
+	{
+		// will delete any objects remaining in the table and free the process's memory
 		if (proc)
 		{
 			process_exit(proc);
 		}
-		if (pool_allocated)
+		if (parent)
 		{
-			mem_free(parent_pool, new_mem_pool);
+			process_release_memory(parent, cost);
 		}
 	}
 
@@ -357,7 +296,7 @@ return_t proc_create_thread(
 	debug_print(PROCESS, "Process: Creating thread %s stack %8x\n", name, stack);
 	thread = thread_create(
 			process_get_mem_pool(process),
-			process_get_user_mem_pool(process),
+			process_get_user_pages(process),
 			(const fwd_process_t*)process,
 			priority,
 			entry_point,
@@ -413,6 +352,15 @@ void proc_delete_proc(
 	if (list)
 	{
 		list_remove_item(list->process_list, process);
+		list_it_t * const it = list_it_create(list->process_list);
+		process_t * other = NULL;
+		bool_t more = it && list_it_get(it, &other);
+		while (more)
+		{
+			process_forget_parent(other, process);
+			more = list_it_next(it, &other);
+		}
+		list_it_delete(it);
 	}
 }
 

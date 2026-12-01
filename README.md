@@ -175,8 +175,6 @@ These are the things I need to address in a rough order:
 * Caching on at startup causes BSP init failures - Device mappings shouldn't be cached
 * Timer not firing - cache disabled? Or WORD alignment issue due to caching again - can't be if caching disabled
   * Target time is too small, even when increased, didn't fire
-* User processes can't create processes: `get_parent_pool` takes a child's memory from the parent's 256KB private pool, but a child needs that much again plus its process pool, so `tinker_load_elf` from userland always fails with "Failed to allocate memory"
-* Double free when process creation fails: `process_exit` frees the process memory pool and `proc_create_process` then frees it again; any user process can trigger this through `tinker_load_elf` (see above)
 
 ## Longer term
 

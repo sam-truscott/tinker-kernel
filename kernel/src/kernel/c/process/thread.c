@@ -20,41 +20,15 @@ static void thread_end(void) __attribute__((section(".api")));
 
 static void thread_setup_stack(thread_t * const thread)
 {
-	const mem_t stack_size = thread->stack_size;
-	const mem_t rsp = ((uint32_t)thread->stack) + (stack_size - 12);
-	mem_t vsp = 0;
-#if defined (KERNEL_DEBUGGING)
-	bool_t is_kernel = process_is_kernel(thread->parent);
-#endif
-	const mem_section_t * mem = process_get_first_section(thread->parent);
-	while (mem)
-	{
-		if (mem_sec_get_real_addr(mem) == mem_get_start_addr(process_get_user_mem_pool(thread->parent)))
-		{
-			vsp = mem_sec_get_virt_addr(mem)
-					+ (((uint32_t)thread->stack
-							- mem_get_start_addr(process_get_user_mem_pool(thread->parent)))
-							+ (stack_size - 12));
-			if (is_debug_enabled(PROCESS))
-			{
-				debug_print(PROCESS, "Process: Base %8x, Stack: %8x, Pool: %8x, Sz: %8x = [%8x]\n",
-						VIRTUAL_ADDRESS_SPACE(is_kernel),
-						thread->stack,
-						mem_get_start_addr(process_get_user_mem_pool(thread->parent)),
-						stack_size,
-						vsp);
-			}
-			break;
-		}
-		mem = mem_sec_get_next(mem);
-	}
+	const mem_t rsp = ((uint32_t)thread->stack) + (thread->stack_size - 12);
 	thread->r_stack_base = rsp;
-	thread->v_stack_base = vsp;
+	thread->v_stack_base = process_real_to_virt(thread->parent, rsp);
+	debug_print(PROCESS, "Process: Stack: %8x, Sz: %8x = [%8x]\n", thread->stack, thread->stack_size, thread->v_stack_base);
 }
 
 thread_t * thread_create(
 		mem_pool_info_t * const pool,
-		mem_pool_info_t * const user_pool,
+		mem_pages_t * const pages,
 		const fwd_process_t * const parent,
 		const priority_t priority,
 		thread_entry_point * entry_point,
@@ -71,7 +45,7 @@ thread_t * thread_create(
 		thread->priority = priority;
 		thread->entry_point = entry_point;
 		thread->flags = flags;
-		thread->stack = mem_alloc_aligned(user_pool, stack, MMU_PAGE_SIZE);
+		thread->stack = (void*)mem_pages_alloc(pages, stack);
 		if (thread->stack)
 		{
 			util_memset(thread->stack, 0, stack);
@@ -301,10 +275,8 @@ void thread_exit(thread_t * const thread)
 	if (thread)
 	{
 		mem_pool_info_t * const pool = process_get_mem_pool(thread->parent);
-		mem_pool_info_t * const user_pool = process_get_user_mem_pool(thread->parent);
-
 		// stack
-		mem_free(user_pool, thread->stack);
+		mem_pages_free(process_get_user_pages(thread->parent), (mem_t)thread->stack);
 		thread->stack = NULL;
 		// contact
 		tgt_destroy_context(pool, thread->context);

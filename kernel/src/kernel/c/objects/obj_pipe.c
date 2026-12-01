@@ -48,6 +48,7 @@ typedef struct object_pipe_t
 	object_internal_t object;
 	tinker_pipe_direction_t direction;
 	mem_pool_info_t * pool;
+	mem_pages_t * pages;
 	uint8_t * memory;
 	rx_data_t rx_data;
 	tx_data_t tx_data;
@@ -244,8 +245,7 @@ return_t obj_create_pipe(
 					{
 						total_size++;
 					}
-					memory = (uint8_t*)mem_alloc_aligned(
-							process_get_user_mem_pool(process), total_size, MMU_PAGE_SIZE);
+					memory = (uint8_t*)mem_pages_alloc(process_get_kernel_pages(process), total_size);
 					if (!memory)
 					{
 						result = OUT_OF_MEMORY;
@@ -290,6 +290,7 @@ return_t obj_create_pipe(
 					obj_initialise_object(&no->object, objno, PIPE_OBJ);
 					no->direction = direction;
 					no->pool = pool;
+					no->pages = process_get_kernel_pages(process);
 					no->memory = memory;
 					no->reg = reg;
 					no->tx_data.readers = rx_queue;
@@ -442,8 +443,7 @@ return_t obj_open_pipe(
 					{
 						total_size++;
 					}
-					memory = (uint8_t*)mem_alloc_aligned(
-							process_get_user_mem_pool(process), total_size, MMU_PAGE_SIZE);
+					memory = (uint8_t*)mem_pages_alloc(process_get_kernel_pages(process), total_size);
 					if (memory)
 					{
 						util_memset(memory, 0, total_size);
@@ -480,6 +480,7 @@ return_t obj_open_pipe(
 						obj_initialise_object(&no->object, objno, PIPE_OBJ);
 						no->direction = direction;
 						no->pool = pool;
+						no->pages = process_get_kernel_pages(process);
 						no->memory = memory;
 						util_memset(no->name, 0, MAX_SHARED_OBJECT_NAME_LENGTH);
 						util_memcpy(no->name, name, util_strlen(name, MAX_SHARED_OBJECT_NAME_LENGTH));
@@ -551,7 +552,7 @@ return_t obj_delete_pipe(object_pipe_t * const pipe)
 	if (pipe)
 	{
 		registry_remove(pipe->reg, pipe->name);
-		mem_free(pipe->pool, pipe->memory);
+		mem_pages_free(pipe->pages, (mem_t)pipe->memory);
 		mem_free(pipe->pool, pipe);
 	}
 	else

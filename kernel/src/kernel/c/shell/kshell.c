@@ -471,17 +471,17 @@ static void kshell_memory_info(void)
 	process_t * proc = NULL;
 	list_it_get(list, &proc);
 
-	print_out("Proc\tPool Sz    Pool Usd   P.Pool Sz  P.Pool Usd\n");
+	print_out("Proc\tPages      Pages Usd  P.Pool Sz  P.Pool Usd\n");
 	print_out("----\t---------- ---------- ---------- ----------\n");
 
 	while (proc)
 	{
 		printp_out("%s\t", process_get_image(proc));
-		mem_pool_info_t * const pool = process_get_user_mem_pool(proc);
+		const mem_pages_t * const pages = process_get_user_pages(proc);
 		mem_pool_info_t * const prv_pool = process_get_mem_pool(proc);
 		printp_out("0x%8x 0x%8x 0x%8x 0x%8x\n",
-				mem_get_alloc_size(pool),
-				mem_get_allocd_size(pool),
+				mem_pages_total(pages),
+				mem_pages_used(pages),
 				mem_get_alloc_size(prv_pool),
 				mem_get_allocd_size(prv_pool));
 

@@ -65,6 +65,30 @@
 #define PRIVATE_POOL_SIZE (256 * 1024)
 
 /**
+ * Memory each process gets, on top of its heap and initial stack, for
+ * extra thread stacks and shared memory. Mapped into the process.
+ */
+#define PROCESS_EXTRA_MEMORY (256 * 1024)
+
+/**
+ * Memory each process gets for the buffers of the pipes it receives on.
+ * Not mapped into the process.
+ */
+#define PROCESS_PIPE_MEMORY (64 * 1024)
+
+/**
+ * Memory a process started by the kernel may give to the processes it
+ * creates (they can't create any themselves). Returned when they exit.
+ */
+#define USER_PROCESS_BUDGET (2 * 1024 * 1024)
+
+/**
+ * Memory in the kernel's pool that processes created by user processes
+ * can never use.
+ */
+#define KERNEL_RESERVED_MEMORY (1024 * 1024)
+
+/**
  * The maximum number of processes allowed in the system
  */
 #define MAX_PROCESSES 1024
