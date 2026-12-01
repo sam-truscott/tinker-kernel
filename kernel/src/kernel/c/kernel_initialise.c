@@ -44,9 +44,10 @@ static void load_processes(const mem_t app_table, loader_t* const loader)
 	const mem_t * app_offset = ((const mem_t*)app_table) + 1;
 	while (*app_offset)
 	{
-		kernel_assert("App outside of the payload", *app_offset < payload_size);
+		const mem_t app_end = app_offset[1] ? app_offset[1] : payload_size;
+		kernel_assert("App outside of the payload", *app_offset < app_end && app_end <= payload_size);
 		debug_print(ELF_LOADER, "Loader: Loading app at %8x\n", app_table + *app_offset);
-		const return_t elf_error = load_elf(loader, (void*) (app_table + *app_offset), "app", 128, 0);
+		const return_t elf_error = load_elf(loader, (void*) (app_table + *app_offset), app_end - *app_offset, "app", 128, 0);
 		debug_print(ELF_LOADER, "Loader: Loading result: %d\n", elf_error);
 		kernel_assert("Failed to load ELF", elf_error == NO_ERROR);
 		app_offset++;

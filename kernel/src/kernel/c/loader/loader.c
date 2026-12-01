@@ -26,7 +26,8 @@ typedef struct loader_t
 {
 	mem_pool_info_t * pool;
 	proc_list_t * list;
-	void * current_data;
+	const void * current_data;
+	mem_t current_length;
 } loader_internal_t;
 
 /**
@@ -34,8 +35,13 @@ typedef struct loader_t
  */
 static bool fpread(el_ctx *ctx, void *dest, size_t nb, size_t offset)
 {
+	const loader_t * const loader = (const loader_t*)ctx->user_param;
 	debug_print(ELF_LOADER, "Loader: Reading %d bytes to %d with offset %x\n", nb, dest, offset);
-	util_memcpy(dest, ((uint8_t*)((loader_t*)ctx->user_param)->current_data) + offset, nb);
+	if (offset > loader->current_length || nb > loader->current_length - offset)
+	{
+		return false;
+	}
+	util_memcpy(dest, (const uint8_t*)loader->current_data + offset, nb);
 	return true;
 }
 
@@ -74,6 +80,7 @@ loader_t * loader_create(
 return_t load_elf(
 		loader_t * const loader,
 		const void * const data,
+		const mem_t length,
 		const char * const image,
 		const priority_t priority,
 		const uint32_t flags)
@@ -81,7 +88,8 @@ return_t load_elf(
 	el_ctx ctx;
 	el_status status;
 	ctx.user_param = (void*)loader;
-	loader->current_data = (void*)data;
+	loader->current_data = data;
+	loader->current_length = length;
 	ctx.pread = fpread;
 
 	status = el_init(&ctx);
@@ -133,6 +141,7 @@ return_t load_elf(
 	if (EL_OK != status)
 	{
 		debug_print(ELF_LOADER, "Loader: Failed to load ELF: %d\n", status);
+		mem_free(loader->pool, buffer);
 		return INVALID_ELF;
 	}
 
@@ -263,6 +272,10 @@ return_t load_elf(
 	else
 	{
 		ret = INVALID_ELF;
+	}
+	if (ret != NO_ERROR)
+	{
+		mem_free(loader->pool, buffer);
 	}
 	return ret;
 }

@@ -116,11 +116,12 @@ void * tinker_sbrk(void * memory, uint32_t size)
 
 return_t tinker_load_elf(
 		void * elf_data,
+		uint32_t elf_length,
 		char * const image,
 		uint8_t priority,
 		uint32_t flags)
 {
-	return TINKER_API_CALL_4(SYSCALL_LOAD_ELF, (uint32_t)elf_data, (uint32_t)image, priority, flags);
+	return TINKER_API_CALL_5(SYSCALL_LOAD_ELF, (uint32_t)elf_data, elf_length, (uint32_t)image, priority, flags);
 }
 
 int32_t tinker_get_pid(void)

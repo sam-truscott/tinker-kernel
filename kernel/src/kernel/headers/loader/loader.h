@@ -22,6 +22,7 @@ loader_t * loader_create(
 return_t load_elf(
 		loader_t * const loader,
 		const void * const data,
+		const mem_t length,
 		const char * const image,
 		const priority_t priority,
 		const uint32_t flags);
