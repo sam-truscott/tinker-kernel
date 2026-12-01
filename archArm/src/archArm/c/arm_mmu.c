@@ -234,7 +234,7 @@ static l2_tbl_t * arm_get_lvl2_table(
 		{
 			entry = (l2_tbl_t*)(lvl1 & 0xFFFFFC00u);
 		}
-		else if (create_if_missing)
+		else if (lvl1 == 0 && create_if_missing)
 		{
 			entry = arm_alloc_lvl2_table(pool);
 			table->lvl1_entry[virt_section] = arm_generate_lvl1_course(
@@ -248,21 +248,14 @@ static l2_tbl_t * arm_get_lvl2_table(
 }
 
 static bool_t arm_is_1mb_section(
-		const uint32_t start,
-		const uint32_t end)
+		const uint32_t virt,
+		const uint32_t real,
+		const uint64_t end)
 {
-	// do we start on a 1mb boundary
-	if ((start % ARM_MMU_SECTION_SIZE) != 0)
-	{
-		return false;
-	}
-	// is the end more than 1Mb away from the start?
-	if ((end < (start + ARM_MMU_SECTION_SIZE)))
-	{
-		return false;
-	}
-	// size is at least 1mb
-	return true;
+	// a section maps the real address rounded down to 1MB, so both must be aligned
+	return ((virt % ARM_MMU_SECTION_SIZE) == 0)
+			&& ((real % ARM_MMU_SECTION_SIZE) == 0)
+			&& ((end - virt) >= ARM_MMU_SECTION_SIZE);
 }
 
 tgt_pg_tbl_t * tgt_initialise_page_table(mem_pool_info_t * const pool)
@@ -354,49 +347,38 @@ return_t arm_map_memory(
 		tgt_pg_tbl_t * const table,
 		const mem_section_t * const section)
 {
-	if (table && section)
-	{
-		const uint32_t size = mem_sec_get_size(section);
-		uint32_t pages = size / MMU_PAGE_SIZE;
-		if ((size % MMU_PAGE_SIZE) !=0)
-		{
-			pages++;
-		}
-		for (uint32_t page = 0 ; page < pages ; page++)
-		{
-			const uint32_t virt = mem_sec_get_virt_addr(section) + (page * MMU_PAGE_SIZE);
-			const uint32_t end = virt + ((pages - page) * MMU_PAGE_SIZE);
-			const uint32_t real = mem_sec_get_real_addr(section) + (page * MMU_PAGE_SIZE);
-			if (arm_is_1mb_section(virt, end))
-			{
-				arm_map_section(
-						section,
-						virt,
-						real,
-						table);
-				page += ARM_MMU_SECTION_PAGES;
-			}
-			else
-			{
-				const return_t ret = arm_map_page(
-						section,
-						pool,
-						table,
-						virt,
-						real);
-				if (ret != NO_ERROR)
-				{
-					return ret;
-				}
-			}
-		}
-		arm_invalidate_all_tlbs();
-	}
-	else
+	if (!table || !section)
 	{
 		return PARAMETERS_NULL;
 	}
-	return NO_ERROR;
+	const uint32_t vstart = mem_sec_get_virt_addr(section);
+	const uint32_t rstart = mem_sec_get_real_addr(section);
+	// a page maps virt -> real with the same offset within the page
+	if (((vstart ^ rstart) & (MMU_PAGE_SIZE - 1)) != 0)
+	{
+		return PARAMETERS_INVALID;
+	}
+	const uint64_t end = (uint64_t)vstart + mem_sec_get_size(section);
+	uint64_t virt = vstart & ~(MMU_PAGE_SIZE - 1);
+	uint32_t real = rstart & ~(MMU_PAGE_SIZE - 1);
+	return_t ret = NO_ERROR;
+	while (virt < end && ret == NO_ERROR)
+	{
+		if (arm_is_1mb_section((uint32_t)virt, real, end))
+		{
+			arm_map_section(section, (uint32_t)virt, real, table);
+			virt += ARM_MMU_SECTION_SIZE;
+			real += ARM_MMU_SECTION_SIZE;
+		}
+		else
+		{
+			ret = arm_map_page(section, pool, table, (uint32_t)virt, real);
+			virt += MMU_PAGE_SIZE;
+			real += MMU_PAGE_SIZE;
+		}
+	}
+	arm_invalidate_all_tlbs();
+	return ret;
 }
 
 void arm_unmap_memory(
@@ -406,29 +388,36 @@ void arm_unmap_memory(
 {
 	if (table && section)
 	{
-		const uint32_t virt = mem_sec_get_virt_addr(section);
-		l2_tbl_t * const lvl2_tbl = arm_get_lvl2_table(virt, true, pool, table);
-		if (lvl2_tbl)
+		const uint32_t vstart = mem_sec_get_virt_addr(section);
+		const uint64_t end = (uint64_t)vstart + mem_sec_get_size(section);
+		uint64_t virt = vstart & ~(MMU_PAGE_SIZE - 1);
+		while (virt < end)
 		{
-			uint32_t * const lvl2_entry = ARM_GET_LVL2_ENTRY(virt, lvl2_tbl);
-			if (lvl2_entry)
+			const uint16_t virt_section = ARM_GET_LVL1_SECTION_INDEX((uint32_t)virt);
+			const uint32_t lvl1 = table->lvl1_entry[virt_section];
+			const uint64_t next_section = (virt & ~(uint64_t)(ARM_MMU_SECTION_SIZE - 1)) + ARM_MMU_SECTION_SIZE;
+			if (lvl1 == 0)
 			{
-				*lvl2_entry = 0;
+				virt = next_section;
+			}
+			else if (((lvl1 & 3u) == arm_pg_tbl_section) && (next_section - virt) == ARM_MMU_SECTION_SIZE && next_section <= end)
+			{
+				// the whole section is in the region
+				table->lvl1_entry[virt_section] = 0;
+				virt = next_section;
 			}
 			else
 			{
-				// TODO error
+				// splits a section that is only partly in the region
+				l2_tbl_t * const lvl2_tbl = arm_get_lvl2_table((uint32_t)virt, true, pool, table);
+				if (lvl2_tbl)
+				{
+					lvl2_tbl->l2_tbl[ARM_GET_LVL2_PAGE_INDEX((uint32_t)virt)] = 0;
+				}
+				virt += MMU_PAGE_SIZE;
 			}
 		}
-		else
-		{
-			// TODO error
-		}
 		arm_invalidate_all_tlbs();
-	}
-	else
-	{
-		// TODO error
 	}
 }
 

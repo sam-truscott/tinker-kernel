@@ -48,7 +48,7 @@ bool_t 	mem_init_memory_pool(
 	{
 		debug_prints(MEMORY, "mem: creating mspace\n");
 	}
-	pool_info->space = create_mspace_with_base(pool_info + sizeof(mem_pool_info_t), pool_size - sizeof(mem_pool_info_t), 0);
+	pool_info->space = create_mspace_with_base((void*)(base_addr + sizeof(mem_pool_info_t)), pool_size - sizeof(mem_pool_info_t), 0);
 
 	if (is_debug_enabled(MEMORY))
 	{

@@ -138,7 +138,7 @@ return_t process_create(
 		kernel_assert(
 				"private process pool created ok",
 				mem_init_memory_pool(
-						(mem_t)mem_alloc(new_proc->parent_pool, PRIVATE_POOL_SIZE),
+						(mem_t)mem_alloc_aligned(new_proc->parent_pool, PRIVATE_POOL_SIZE, MMU_PAGE_SIZE),
 						PRIVATE_POOL_SIZE,
 						&new_proc->private_pool));
 		if (is_debug_enabled(PROCESS))
@@ -165,13 +165,12 @@ return_t process_create(
 		new_proc->first_section = NULL;
 
 		mem_t end_of_ram = bsp_get_usable_memory_end();
-		// FIXME this doesn't look right - should be doing kernel mapping
-		// for the code but into the wrong place
+		/* identity map of RAM so the kernel can use real addresses under this page table */
 		mem_section_t * const kernel_ram_sec = mem_sec_create(
 				new_proc->private_pool,
-				4096, 		/* real (exclude first page) */
-				0,    		/* virtual ( #### this will hit the apps #### ) */
-				end_of_ram, /* size */
+				0,
+				0,
+				end_of_ram + 1,
 				MMU_RANDOM_ACCESS_MEMORY,
 				MMU_KERNEL_ACCESS,
 				MMU_READ_WRITE,
@@ -618,6 +617,11 @@ mem_t process_virt_to_real(
 	return real;
 }
 
+static mem_t page_round_up(const mem_t address)
+{
+	return (address + (MMU_PAGE_SIZE - 1)) & ~(MMU_PAGE_SIZE - 1);
+}
+
 mem_t process_real_to_virt(
 		const process_t * const process,
 		const mem_t real)
@@ -664,7 +668,7 @@ return_t process_allocate_vmem(
 		while (current)
 		{
 			const mem_t svt = mem_sec_get_virt_addr(current);
-			if (svt > VIRTUAL_ADDRESS_SPACE(process->kernel_process) && svt > (vmem_start + size))
+			if (svt > VIRTUAL_ADDRESS_SPACE(process->kernel_process) && svt > ((uint64_t)vmem_start + size))
 			{
 				// there's room
 				mem_section_t * const new_section =
@@ -688,23 +692,32 @@ return_t process_allocate_vmem(
 			}
 			else
 			{
-				vmem_start = mem_sec_get_virt_addr(current) + mem_sec_get_size(current);
-
-				// pad each region out by mmu page size
-				// FIXME test for 4k alignment
-				vmem_start += (vmem_start % MMU_PAGE_SIZE);
+				vmem_start = page_round_up(mem_sec_get_virt_addr(current) + mem_sec_get_size(current));
 			}
 			prev = current;
 			current = mem_sec_get_next(current);
 		}
 		if (!current && prev && !(*virt_address))
 		{
-			vmem_start += (vmem_start % MMU_PAGE_SIZE);
-			mem_section_t * const new_section =
-					mem_sec_create(process->private_pool, real_address, vmem_start, size, type, priv, access, name);
-			mem_sec_set_next(prev, new_section);
-			*virt_address = vmem_start;
-			result = tgt_map_memory(process, new_section);
+			if (((uint64_t)vmem_start + size) > 0xFFFFFFFFu)
+			{
+				result = OUT_OF_MEMORY;
+			}
+			else
+			{
+				mem_section_t * const new_section =
+						mem_sec_create(process->private_pool, real_address, vmem_start, size, type, priv, access, name);
+				if (new_section)
+				{
+					mem_sec_set_next(prev, new_section);
+					*virt_address = vmem_start;
+					result = tgt_map_memory(process, new_section);
+				}
+				else
+				{
+					result = OUT_OF_MEMORY;
+				}
+			}
 		}
 	}
 	else
@@ -715,7 +728,7 @@ return_t process_allocate_vmem(
 }
 
 void process_free_vmem(
-		const process_t * const process,
+		process_t * const process,
 		const mem_t virt_address)
 {
 	if (process)
@@ -726,10 +739,13 @@ void process_free_vmem(
 		{
 			if (mem_sec_get_virt_addr(current) == virt_address)
 			{
-				// insert into list
 				if (prev)
 				{
 					mem_sec_set_next(prev, mem_sec_get_next(current));
+				}
+				else
+				{
+					process->first_section = mem_sec_get_next(current);
 				}
 				tgt_unmap_memory(process, current);
 				mem_sec_delete(current);
