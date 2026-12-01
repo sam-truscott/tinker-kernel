@@ -105,22 +105,23 @@ syscall_handler_t * create_handler(
 	return sys;
 }
 
-static mem_t virtual_to_real(
-		process_t * process,
-		mem_t address)
+static void * user_ptr(
+		const process_t * const process,
+		tgt_context_t * const context,
+		const uint8_t param,
+		const mem_t size,
+		const bool_t write)
 {
-	/* TODO the below code needs fixing */
-	const bool_t is_kernel = process_is_kernel(process);
-	mem_t result;
-	if (is_kernel)
-	{
-		result = ((address >= VIRTUAL_ADDRESS_SPACE(is_kernel)) ? process_virt_to_real(process, address) : address);
-	}
-	else
-	{
-		result = process_virt_to_real(process, address);
-	}
-	return result;
+	return (void*)process_user_range(process, tgt_get_syscall_param(context, param), size, write);
+}
+
+static const char * user_str(
+		const process_t * const process,
+		tgt_context_t * const context,
+		const uint8_t param,
+		const uint32_t max_length)
+{
+	return (const char*)process_user_string(process, tgt_get_syscall_param(context, param), max_length);
 }
 
 static return_t syscall_tst(tgt_context_t * const context) {
@@ -134,113 +135,133 @@ static return_t syscall_tst(tgt_context_t * const context) {
 	return NO_ERROR;
 }
 
+/* user processes start other processes with load_elf; this one maps caller-chosen memory */
 static return_t syscall_create_process(
 		syscall_handler_t* const handler,
 		tgt_context_t * const context,
 		process_t * const parent) {
+	if (!process_is_kernel(parent))
+	{
+		return NOT_PERMITTED;
+	}
+	const char * const image = user_str(parent, context, 1, MAX_PROCESS_IMAGE_LEN);
+	tinker_meminfo_t * const meminfo = user_ptr(parent, context, 4, sizeof(tinker_meminfo_t), false);
+	object_number_t * const oid = user_ptr(parent, context, 6, sizeof(object_number_t), true);
+	if (!image || !meminfo || !oid)
+	{
+		return PARAMETERS_INVALID;
+	}
 	process_t * process = NULL;
-	return_t ret = proc_create_process(
+	const return_t ret = proc_create_process(
 			handler->process_list,
-			(const char*) virtual_to_real(parent, tgt_get_syscall_param(context, 1)),
+			image,
 			MAIN_THREAD_NAME,
 			(thread_entry_point*) tgt_get_syscall_param(context, 2),
 			(const uint8_t) tgt_get_syscall_param(context, 3),
-			(tinker_meminfo_t* const ) virtual_to_real(parent, tgt_get_syscall_param(context, 4)),
+			meminfo,
 			(uint32_t) tgt_get_syscall_param(context, 5),
-			(process_t**) &process);
-	*((object_number_t*) virtual_to_real(parent, tgt_get_syscall_param(context, 6))) = process_get_oid(process);
+			&process);
+	if (ret == NO_ERROR)
+	{
+		*oid = process_get_oid(process);
+	}
 	return ret;
 }
 
 static return_t syscall_create_thread(
 		tgt_context_t * const context,
 		process_t * const process) {
+	const char * const name = user_str(process, context, 1, MAX_THREAD_NAME_LEN);
+	object_number_t * const oid = user_ptr(process, context, 6, sizeof(object_number_t), true);
+	if (!name || !oid)
+	{
+		return PARAMETERS_INVALID;
+	}
 	thread_t * thread = NULL;
-	return_t ret = proc_create_thread(
+	const return_t ret = proc_create_thread(
 			process,
-			(const char*) virtual_to_real(process, tgt_get_syscall_param(context, 1)),
+			name,
 			(thread_entry_point*) tgt_get_syscall_param(context, 2),
 			(const uint8_t) tgt_get_syscall_param(context, 3),
 			(const uint32_t) tgt_get_syscall_param(context, 4),
 			(uint32_t) tgt_get_syscall_param(context, 5),
 			NULL,
-			(thread_t**) &thread);
-	*((object_number_t*) virtual_to_real(process, tgt_get_syscall_param(context, 6))) = thread_get_object_no(thread);
+			&thread);
+	if (ret == NO_ERROR)
+	{
+		*oid = thread_get_object_no(thread);
+	}
 	return ret;
 }
 
+/* maps a caller-chosen real address with caller-chosen privilege: drivers only */
 static return_t syscall_mmap(tgt_context_t* const context, process_t* const process) {
-	mem_t virtual = 0;
-	const mem_t real = virtual_to_real(process, tgt_get_syscall_param(context, 1));
-	return_t ret;
+	if (!process_is_kernel(process))
+	{
+		return NOT_PERMITTED;
+	}
+	mem_t * const virt = user_ptr(process, context, 5, sizeof(mem_t), true);
+	const mem_t real = tgt_get_syscall_param(context, 1);
+	if (!virt)
+	{
+		return PARAMETERS_INVALID;
+	}
 	if (real == 0)
 	{
-		ret = MMAP_NOT_ALLOWED_AT_ZERO;
+		return MMAP_NOT_ALLOWED_AT_ZERO;
 	}
-	else
-	{
-		ret = process_allocate_vmem(process,
-				real,
-				(mem_t) (tgt_get_syscall_param(context, 2)),
-				(mmu_memory_t) (tgt_get_syscall_param(context, 3)),
-				(mmu_privilege_t) (tgt_get_syscall_param(context, 4)),
-				MMU_READ_WRITE,
-				&virtual,
-				"MMAP");
-	}
-	*((mem_t*) virtual_to_real(process, tgt_get_syscall_param(context, 5))) = virtual;
-	return ret;
+	return process_allocate_vmem(process,
+			real,
+			(mem_t) (tgt_get_syscall_param(context, 2)),
+			(mmu_memory_t) (tgt_get_syscall_param(context, 3)),
+			(mmu_privilege_t) (tgt_get_syscall_param(context, 4)),
+			MMU_READ_WRITE,
+			virt,
+			"MMAP");
 }
 
 static return_t syscall_sbrk(
 		tgt_context_t* const context,
 		thread_t* const this_thread) {
 	process_t* const process = thread_get_parent(this_thread);
-	void** base = (void**)virtual_to_real(process, tgt_get_syscall_param(context, 1));
+	void ** const base = user_ptr(process, context, 1, sizeof(void*), true);
+	if (!base)
+	{
+		return PARAMETERS_INVALID;
+	}
 	mem_pool_info_t * const pool = process_get_user_mem_pool(process);
 	const bool_t is_kernel = process_is_kernel(process);
 	mem_t current = (mem_t)*base;
 	if (current && !is_kernel)
 	{
-		current = process_virt_to_real(process, current);
+		current = process_user_range(process, current, 1, true);
 	}
 	const mem_t pool_start = mem_get_start_addr(pool);
-	return_t ret;
-	if (current && (current < pool_start || (current - pool_start) >= mem_get_alloc_size(pool)))
+	if ((mem_t)*base && (current < pool_start || (current - pool_start) >= mem_get_alloc_size(pool)))
 	{
-		ret = PARAMETERS_INVALID;
+		return PARAMETERS_INVALID;
 	}
-	else
+	void * const updated = mem_realloc(pool, (void*)current, tgt_get_syscall_param(context, 2));
+	if (!updated)
 	{
-		void * const updated = mem_realloc(pool, (void*)current, tgt_get_syscall_param(context, 2));
-		if (updated)
-		{
-			*base = is_kernel ? updated : (void*)process_real_to_virt(process, (mem_t)updated);
-			ret = NO_ERROR;
-		}
-		else
-		{
-			*base = NULL;
-			ret = OUT_OF_MEMORY;
-		}
+		*base = NULL;
+		return OUT_OF_MEMORY;
 	}
-	return ret;
+	*base = is_kernel ? updated : (void*)process_real_to_virt(process, (mem_t)updated);
+	return NO_ERROR;
 }
 
 static return_t syscall_debug(
 		tgt_context_t* const context,
 		thread_t* const this_thread) {
-	mem_t loc = virtual_to_real(thread_get_parent(this_thread), tgt_get_syscall_param(context, 1));
-	const char * const msg = (const char*const )loc;
-	if (is_debug_enabled(SYSCALL))
+	const mem_t length = tgt_get_syscall_param(context, 2);
+	const char * const msg = user_ptr(thread_get_parent(this_thread), context, 1, length, false);
+	if (!msg)
 	{
-		debug_print(SYSCALL, "Syscall: Debug of message at %x from %x [%s]\n", msg, tgt_get_syscall_param(context, 1), msg);
+		return PARAMETERS_INVALID;
 	}
-	if (msg)
-	{
-		print_time();
-		print_out_len(msg, tgt_get_syscall_param(context, 2));
-	}
+	print_time();
+	print_out_len(msg, (int)length);
 	return NO_ERROR;
 }
 
@@ -248,45 +269,28 @@ static return_t syscall_thread_priority(
 		tgt_context_t* const context,
 		thread_t* const this_thread) {
 	process_t* const process = thread_get_parent(this_thread);
-	object_number_t thread_no = (object_number_t) tgt_get_syscall_param(context, 1);
-	priority_t* priority = (priority_t*) virtual_to_real(process, tgt_get_syscall_param(context, 2));
-	return_t ret;
-	if (thread_no && priority) {
-		object_table_t* const table = process_get_object_table(process);
-		object_t* const obj = obj_get_object(table, thread_no);
-		object_thread_t* thread_obj = NULL;
-		if (obj)
-		{
-			thread_obj = obj_cast_thread(obj);
-		}
-		if (thread_obj)
-		{
-			ret = obj_get_thread_priority(thread_obj, priority);
-		}
-		else
-		{
-			ret = INVALID_OBJECT;
-		}
-	}
-	else
+	priority_t * const priority = user_ptr(process, context, 2, sizeof(priority_t), true);
+	object_thread_t * const thread_obj = obj_cast_thread(
+			obj_get_object(
+					process_get_object_table(process),
+					(object_number_t) tgt_get_syscall_param(context, 1)));
+	if (!priority)
 	{
-		ret = INVALID_OBJECT;
+		return PARAMETERS_INVALID;
 	}
-	return ret;
+	return thread_obj ? obj_get_thread_priority(thread_obj, priority) : INVALID_OBJECT;
 }
 
 static return_t syscall_get_thread_id(
 		tgt_context_t* const context,
 		thread_t* const this_thread)
 {
-	const object_number_t objno = syscall_get_thread_oid(this_thread);
-	object_number_t * oid = (object_number_t*) virtual_to_real(
-			thread_get_parent(this_thread),
-			tgt_get_syscall_param(context, 1));
-	if (oid)
+	object_number_t * const oid = user_ptr(thread_get_parent(this_thread), context, 1, sizeof(object_number_t), true);
+	if (!oid)
 	{
-		*oid = objno;
+		return PARAMETERS_INVALID;
 	}
+	*oid = syscall_get_thread_oid(this_thread);
 	return NO_ERROR;
 }
 
@@ -333,21 +337,18 @@ static return_t syscall_create_sema(
 		thread_t* const this_thread)
 {
 	process_t * const proc = thread_get_parent(this_thread);
-	object_number_t * const obj = (object_number_t*)virtual_to_real(thread_get_parent(this_thread), tgt_get_syscall_param(context, 1));
-	return_t ret;
-	if (obj)
+	object_number_t * const oid = user_ptr(proc, context, 1, sizeof(object_number_t), true);
+	const char * const name = user_str(proc, context, 2, MAX_SHARED_OBJECT_NAME_LENGTH);
+	if (!oid || !name)
 	{
-		ret = obj_create_semaphore(
-				handler->reg, proc,
-				obj,
-				(char*) virtual_to_real(proc, tgt_get_syscall_param(context, 2)),
-				(const uint32_t) tgt_get_syscall_param(context, 3));
+		return PARAMETERS_INVALID;
 	}
-	else
-	{
-		ret = PARAMETERS_INVALID;
-	}
-	return ret;
+	return obj_create_semaphore(
+			handler->reg,
+			proc,
+			oid,
+			name,
+			(const uint32_t) tgt_get_syscall_param(context, 3));
 }
 
 static return_t syscall_open_sema(
@@ -356,11 +357,13 @@ static return_t syscall_open_sema(
 		thread_t* const this_thread)
 {
 	process_t * const proc = thread_get_parent(this_thread);
-	return obj_open_semaphore(
-			handler->reg,
-			proc,
-			(object_number_t*) virtual_to_real(proc, tgt_get_syscall_param(context, 1)),
-			(char*) virtual_to_real(proc, tgt_get_syscall_param(context, 2)));
+	object_number_t * const oid = user_ptr(proc, context, 1, sizeof(object_number_t), true);
+	const char * const name = user_str(proc, context, 2, MAX_SHARED_OBJECT_NAME_LENGTH);
+	if (!oid || !name)
+	{
+		return PARAMETERS_INVALID;
+	}
+	return obj_open_semaphore(handler->reg, proc, oid, name);
 }
 
 static return_t syscall_get_sema(
@@ -432,11 +435,17 @@ static return_t syscall_create_pipe(
 		thread_t* const this_thread)
 {
 	process_t* const process = thread_get_parent(this_thread);
+	object_number_t * const oid = user_ptr(process, context, 1, sizeof(object_number_t), true);
+	const char * const name = user_str(process, context, 2, MAX_SHARED_OBJECT_NAME_LENGTH);
+	if (!oid || !name)
+	{
+		return PARAMETERS_INVALID;
+	}
 	return obj_create_pipe(
 			handler->reg,
 			process,
-			(object_number_t*) virtual_to_real(process, tgt_get_syscall_param(context, 1)),
-			(const char*) virtual_to_real(process, tgt_get_syscall_param(context, 2)),
+			oid,
+			name,
 			(const tinker_pipe_direction_t) tgt_get_syscall_param(context, 3),
 			(const uint32_t) tgt_get_syscall_param(context, 4),
 			(const uint32_t) tgt_get_syscall_param(context, 5));
@@ -464,12 +473,18 @@ static return_t syscall_open_pipe(
 		thread_t* const this_thread)
 {
 	process_t* const process = thread_get_parent(this_thread);
+	object_number_t * const oid = user_ptr(process, context, 1, sizeof(object_number_t), true);
+	const char * const name = user_str(process, context, 2, MAX_SHARED_OBJECT_NAME_LENGTH);
+	if (!oid || !name)
+	{
+		return PARAMETERS_INVALID;
+	}
 	return obj_open_pipe(
 			handler->reg,
 			process,
 			syscall_get_thread_object(process, this_thread),
-			(object_number_t*) virtual_to_real(process, tgt_get_syscall_param(context, 1)),
-			(const char*) virtual_to_real(process, tgt_get_syscall_param(context, 2)),
+			oid,
+			name,
 			(const tinker_pipe_direction_t) tgt_get_syscall_param(context, 3),
 			(const uint32_t) tgt_get_syscall_param(context, 4),
 			(const uint32_t) tgt_get_syscall_param(context, 5));
@@ -501,14 +516,20 @@ static return_t syscall_send_message(
 		thread_t* const this_thread)
 {
 	process_t* const process = thread_get_parent(this_thread);
+	const uint32_t size = tgt_get_syscall_param(context, 4);
+	void * const message = user_ptr(process, context, 3, size, false);
+	if (!message)
+	{
+		return PARAMETERS_INVALID;
+	}
 	object_pipe_t* const pipe = obj_cast_pipe(
 			obj_get_object(process_get_object_table(process),
 					(object_number_t) tgt_get_syscall_param(context, 1)));
 	return obj_pipe_send_message(pipe,
 			syscall_get_thread_object(process, this_thread),
 			(tinker_pipe_send_kind_t) tgt_get_syscall_param(context, 2),
-			(void*) virtual_to_real(process, tgt_get_syscall_param(context, 3)),
-			(const uint32_t) tgt_get_syscall_param(context, 4),
+			message,
+			size,
 			(const bool_t) tgt_get_syscall_param(context, 5));
 }
 
@@ -517,22 +538,23 @@ static return_t syscall_receive_message(
 		thread_t* const this_thread)
 {
 	process_t* const process = thread_get_parent(this_thread);
-	object_table_t* const table = process_get_object_table(process);
+	const uint32_t max_size = tgt_get_syscall_param(context, 4);
+	void * const message = user_ptr(process, context, 2, max_size, true);
+	uint32_t * const message_size = user_ptr(process, context, 3, sizeof(uint32_t), true);
+	if (!message || !message_size)
+	{
+		return PARAMETERS_INVALID;
+	}
 	object_pipe_t* const pipe = obj_cast_pipe(
-			obj_get_object(table, (object_number_t) tgt_get_syscall_param(context, 1)));
-	void* msg = (void*) virtual_to_real(process, tgt_get_syscall_param(context, 2));
-	uint32_t* msg_size = (uint32_t*) virtual_to_real(process, tgt_get_syscall_param(context, 3));
-	uint32_t max_size = tgt_get_syscall_param(context, 4);
-
-	const return_t ret = obj_pipe_receive_message(
+			obj_get_object(process_get_object_table(process),
+					(object_number_t) tgt_get_syscall_param(context, 1)));
+	return obj_pipe_receive_message(
 			pipe,
 			syscall_get_thread_object(process, this_thread),
-			(void**) msg,
-			msg_size,
+			message,
+			message_size,
 			max_size,
 			(const bool_t) tgt_get_syscall_param(context, 5));
-
-	return ret;
 }
 
 static return_t syscall_create_shm(
@@ -541,11 +563,16 @@ static return_t syscall_create_shm(
 		thread_t* const this_thread)
 {
 	process_t* const process = thread_get_parent(this_thread);
-	return obj_create_shm(handler->reg, process,
-			(object_number_t*) virtual_to_real(process, tgt_get_syscall_param(context, 1)),
-			(char*) virtual_to_real(process, tgt_get_syscall_param(context, 2)),
+	object_number_t * const oid = user_ptr(process, context, 1, sizeof(object_number_t), true);
+	const char * const name = user_str(process, context, 2, MAX_SHARED_OBJECT_NAME_LENGTH);
+	void ** const address = user_ptr(process, context, 4, sizeof(void*), true);
+	if (!oid || !name || !address)
+	{
+		return PARAMETERS_INVALID;
+	}
+	return obj_create_shm(handler->reg, process, oid, name,
 			(uint32_t) tgt_get_syscall_param(context, 3),
-			(void**) virtual_to_real(process, tgt_get_syscall_param(context, 4)));
+			address);
 }
 
 static return_t syscall_open_shm(
@@ -554,11 +581,16 @@ static return_t syscall_open_shm(
 		thread_t* const this_thread)
 {
 	process_t* const process = thread_get_parent(this_thread);
-	return obj_open_shm(handler->reg, thread_get_parent(this_thread),
-			(object_number_t*) virtual_to_real(process, tgt_get_syscall_param(context, 1)),
-			(char*) virtual_to_real(process, tgt_get_syscall_param(context, 2)),
+	object_number_t * const oid = user_ptr(process, context, 1, sizeof(object_number_t), true);
+	const char * const name = user_str(process, context, 2, MAX_SHARED_OBJECT_NAME_LENGTH);
+	void ** const address = user_ptr(process, context, 4, sizeof(void*), true);
+	if (!oid || !name || !address)
+	{
+		return PARAMETERS_INVALID;
+	}
+	return obj_open_shm(handler->reg, process, oid, name,
 			(uint32_t) tgt_get_syscall_param(context, 3),
-			(void**) virtual_to_real(process, tgt_get_syscall_param(context, 4)));
+			address);
 }
 
 static return_t syscall_create_timer(
@@ -567,9 +599,14 @@ static return_t syscall_create_timer(
 		thread_t* const this_thread)
 {
 	process_t* const process = thread_get_parent(this_thread);
+	object_number_t * const oid = user_ptr(process, context, 1, sizeof(object_number_t), true);
+	if (!oid)
+	{
+		return PARAMETERS_INVALID;
+	}
 	return obj_create_timer(handler->scheduler, handler->alarm_manager,
-			thread_get_parent(this_thread),
-			(object_number_t*) virtual_to_real(process, tgt_get_syscall_param(context, 1)),
+			process,
+			oid,
 			(const priority_t) tgt_get_syscall_param(context, 2),
 			(const uint32_t) tgt_get_syscall_param(context, 3),
 			(const uint32_t) tgt_get_syscall_param(context, 4),
@@ -628,20 +665,13 @@ static return_t syscall_get_time(
 		tgt_context_t * const context,
 		thread_t* const this_thread)
 {
-	process_t* const process = thread_get_parent(this_thread);
-	tinker_time_t* time = (tinker_time_t*) virtual_to_real(process,
-			tgt_get_syscall_param(context, 1));
-	return_t ret;
-	if (time)
+	tinker_time_t * const time = user_ptr(thread_get_parent(this_thread), context, 1, sizeof(tinker_time_t), true);
+	if (!time)
 	{
-		time_get_system_time(handler->time_manager, time);
-		ret = NO_ERROR;
+		return PARAMETERS_INVALID;
 	}
-	else
-	{
-		ret = PARAMETERS_NULL;
-	}
-	return ret;
+	time_get_system_time(handler->time_manager, time);
+	return NO_ERROR;
 }
 
 static return_t syscall_sleep(
@@ -649,11 +679,12 @@ static return_t syscall_sleep(
 		thread_t* const this_thread)
 {
 	process_t* const process = thread_get_parent(this_thread);
-	const tinker_time_t* const duration = (const tinker_time_t*) virtual_to_real(
-			process, tgt_get_syscall_param(context, 1));
-	object_thread_t* const thread_obj = syscall_get_thread_object(
-			thread_get_parent(this_thread), this_thread);
-	return obj_thread_sleep(thread_obj, duration);
+	const tinker_time_t * const duration = user_ptr(process, context, 1, sizeof(tinker_time_t), false);
+	if (!duration)
+	{
+		return PARAMETERS_INVALID;
+	}
+	return obj_thread_sleep(syscall_get_thread_object(process, this_thread), duration);
 }
 
 static return_t syscall_wfi(void)
@@ -677,10 +708,17 @@ static return_t syscall_load_elf(
 		thread_t* const this_thread)
 {
 	process_t* const process = thread_get_parent(this_thread);
+	/* the ELF's length isn't passed in, so only its start can be checked here */
+	const void * const data = user_ptr(process, context, 1, 1, false);
+	const char * const image = user_str(process, context, 2, MAX_PROCESS_IMAGE_LEN);
+	if (!data || !image)
+	{
+		return PARAMETERS_INVALID;
+	}
 	return load_elf(
 		handler->loader,
-		(void*) virtual_to_real(process, tgt_get_syscall_param(context, 1)),
-		(const char*) virtual_to_real(process, tgt_get_syscall_param(context, 2)),
+		data,
+		image,
 		tgt_get_syscall_param(context, 3),
 		tgt_get_syscall_param(context, 4));
 }
@@ -690,7 +728,11 @@ return_t syscall_get_pid(
 		thread_t* const this_thread)
 {
 	process_t* const process = thread_get_parent(this_thread);
-	uint32_t* pid = (uint32_t*) virtual_to_real(process, tgt_get_syscall_param(context, 1));
+	uint32_t * const pid = user_ptr(process, context, 1, sizeof(uint32_t), true);
+	if (!pid)
+	{
+		return PARAMETERS_INVALID;
+	}
 	*pid = process_get_pid(process);
 	return NO_ERROR;
 }
