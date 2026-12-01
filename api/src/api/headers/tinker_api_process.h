@@ -113,6 +113,7 @@ int32_t tinker_get_pid(void);
 
 return_t tinker_load_elf(
 		void * elf_data,
+		uint32_t elf_length,
 		char * const image,
 		uint8_t priority,
 		uint32_t flags);

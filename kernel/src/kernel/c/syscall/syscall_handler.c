@@ -708,9 +708,9 @@ static return_t syscall_load_elf(
 		thread_t* const this_thread)
 {
 	process_t* const process = thread_get_parent(this_thread);
-	/* the ELF's length isn't passed in, so only its start can be checked here */
-	const void * const data = user_ptr(process, context, 1, 1, false);
-	const char * const image = user_str(process, context, 2, MAX_PROCESS_IMAGE_LEN);
+	const mem_t length = tgt_get_syscall_param(context, 2);
+	const void * const data = user_ptr(process, context, 1, length, false);
+	const char * const image = user_str(process, context, 3, MAX_PROCESS_IMAGE_LEN);
 	if (!data || !image)
 	{
 		return PARAMETERS_INVALID;
@@ -718,9 +718,10 @@ static return_t syscall_load_elf(
 	return load_elf(
 		handler->loader,
 		data,
+		length,
 		image,
-		tgt_get_syscall_param(context, 3),
-		tgt_get_syscall_param(context, 4));
+		tgt_get_syscall_param(context, 4),
+		tgt_get_syscall_param(context, 5));
 }
 
 return_t syscall_get_pid(
