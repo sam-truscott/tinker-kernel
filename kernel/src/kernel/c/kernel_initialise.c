@@ -26,56 +26,42 @@
 #include "tgt.h"
 #include "loader/loader.h"
 
-static void load_processes(const mem_t end_of_bin, loader_t* const loader)
+/*
+ * utilBuilder appends an app table at the word aligned end of the kernel image:
+ *   word 0:      bytes from the table start to the end of the last app (0 if none)
+ *   word 1..n:   offset of each app ELF from the table start
+ *   word n + 1:  0
+ * The apps stay below the memory pool so they survive it being zeroed.
+ */
+static mem_t app_table_start(void)
 {
-	uint32_t* app_start = (uint32_t*)(end_of_bin + 4);
-	debug_print(ELF_LOADER, "Loader: Loading first app at %8x\n", end_of_bin + (*app_start));
-	while (*app_start)
-	{
-		const return_t elf_error = load_elf(loader, (void*) (end_of_bin + *app_start), "app", 128, 0);
-		if (is_debug_enabled(ELF_LOADER))
-		{
-			debug_print(ELF_LOADER, "Loader: Loading result: %d\n", elf_error);
-		}
-		kernel_assert("Failed to load ELF", elf_error == NO_ERROR);
-		app_start++;
-		if (is_debug_enabled(ELF_LOADER))
-		{
-			debug_print(ELF_LOADER, "Loader: Loading next app at %8x\n", end_of_bin + *app_start);
-		}
-	}
+	return (bsp_get_usable_memory_start() + (sizeof(mem_t) - 1)) & ~(mem_t)(sizeof(mem_t) - 1);
 }
 
-static mem_t calculate_start_of_pool(const mem_t end_of_bin)
+static void load_processes(const mem_t app_table, loader_t* const loader)
 {
-	mem_t sizes = sizeof(mem_t);
-	mem_t size_ptr = end_of_bin + sizeof(mem_t);
-	debug_prints(INITIALISATION, "Determining app sizes\n");
-	while (1)
+	const mem_t payload_size = *(const mem_t*)app_table;
+	const mem_t * app_offset = ((const mem_t*)app_table) + 1;
+	while (*app_offset)
 	{
-		const mem_t size = *(mem_t*)size_ptr;
-		if (size == 0)
-		{
-			debug_prints(INITIALISATION, "No more apps\n");
-			break;
-		}
-		else
-		{
-			debug_print(INITIALISATION, "Size of payload ay 0x%8x is 0%8x\n", size_ptr, size);
-			sizes += size;
-		}
-		size_ptr += sizeof(mem_t);
+		kernel_assert("App outside of the payload", *app_offset < payload_size);
+		debug_print(ELF_LOADER, "Loader: Loading app at %8x\n", app_table + *app_offset);
+		const return_t elf_error = load_elf(loader, (void*) (app_table + *app_offset), "app", 128, 0);
+		debug_print(ELF_LOADER, "Loader: Loading result: %d\n", elf_error);
+		kernel_assert("Failed to load ELF", elf_error == NO_ERROR);
+		app_offset++;
 	}
-	return end_of_bin + sizes;
 }
 
 void kernel_initialise(void)
 {
-	const mem_t end_of_bin = bsp_get_usable_memory_start();
-	mem_t memory_start = calculate_start_of_pool(end_of_bin);
+	const mem_t app_table = app_table_start();
+	const mem_t memory_start = app_table + *(const mem_t*)app_table;
 	const mem_t memory_end = bsp_get_usable_memory_end() - (MMU_PAGE_SIZE);
 
-	debug_print(INITIALISATION, "Loader: Apps start at %x, mem at %x. Size of %x\n", end_of_bin, memory_start, memory_start - end_of_bin);
+	debug_print(INITIALISATION, "Loader: Apps start at %x, mem at %x. Size of %x\n", app_table, memory_start, memory_start - app_table);
+
+	kernel_assert("App payload past the end of memory", memory_start >= app_table && memory_start < memory_end);
 
 	mem_t aligned_start = memory_start;
 	while ((aligned_start % MMU_PAGE_SIZE) != 0)
@@ -253,5 +239,5 @@ void kernel_initialise(void)
 			NULL);
 #endif /* KERNEL_SHELL */
 
-	load_processes(end_of_bin, loader);
+	load_processes(app_table, loader);
 }

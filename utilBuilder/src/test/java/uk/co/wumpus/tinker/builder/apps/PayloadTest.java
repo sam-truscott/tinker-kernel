@@ -1,24 +1,39 @@
 package uk.co.wumpus.tinker.builder.apps;
 
 import java.io.File;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
 
 import org.junit.Assert;
 import org.junit.Test;
-import org.mockito.Matchers;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
 
 import uk.co.wumpus.tinker.builder.util.Endian;
 
+@SuppressWarnings("static-method")
 public class PayloadTest {
 
-	@SuppressWarnings({ "static-method", "null" })
+	private static File tempFile(final byte[] content) throws Exception {
+		final File f = File.createTempFile("payload-test-", ".tmp");
+		f.deleteOnExit();
+		Files.write(f.toPath(), content);
+		return f;
+	}
+
+	private static byte[] filled(final int length, final int value) {
+		final byte[] b = new byte[length];
+		java.util.Arrays.fill(b, (byte) value);
+		return b;
+	}
+
 	@Test
-	public void testPayload() throws Exception {
+	public void testMockedApplications() throws Exception {
 		final Application kernel = Mockito.mock(Application.class);
 		final File image = File.createTempFile("temp-image-", ".tmp");
 		image.deleteOnExit();
-		try {
-			Payload pl = new Payload(Endian.SMALL, image, kernel);
+		try (Payload pl = new Payload(Endian.SMALL, image, kernel)) {
 			final Application app1 = Mockito.mock(Application.class);
 			final Application app2 = Mockito.mock(Application.class);
 			pl.addApplication(app1);
@@ -26,19 +41,58 @@ public class PayloadTest {
 			Assert.assertEquals(0, pl.length());
 			pl.write(new byte[]{1});
 			Assert.assertEquals(1, pl.length());
-			pl.write(new byte[]{1});
-			Assert.assertEquals(2, pl.length());
-			
+
 			pl.writeToDisk();
-			Mockito.verify(kernel).copyTo(Matchers.eq(pl));
-			Mockito.verify(app1).copyTo(Matchers.eq(pl));
-			Mockito.verify(app2).copyTo(Matchers.eq(pl));
-			Assert.assertEquals(8320, pl.length());
-			
-			pl.close();
-			Assert.assertEquals(8320, image.length());
+			Mockito.verify(kernel).copyTo(ArgumentMatchers.eq(pl));
+			Mockito.verify(app1).validate();
+			Mockito.verify(app1).copyTo(ArgumentMatchers.eq(pl));
+			Mockito.verify(app2).copyTo(ArgumentMatchers.eq(pl));
+			Assert.assertEquals(Payload.PAGE_SIZE, pl.length());
 		} finally {
 			image.delete();
 		}
+	}
+
+	@Test
+	public void testLayout() throws Exception {
+		final File kernelFile = tempFile(filled(4097 + 2, 0x11));
+		final File app1File = tempFile(filled(5000, 0x22));
+		final File app2File = tempFile(filled(10, 0x33));
+		final File image = File.createTempFile("temp-image-", ".tmp");
+		image.deleteOnExit();
+		try (Payload pl = new Payload(Endian.SMALL, image, new Binary(kernelFile))) {
+			pl.addApplication(new Binary(app1File));
+			pl.addApplication(new Binary(app2File));
+			pl.writeToDisk();
+		}
+
+		final ByteBuffer data = ByteBuffer.wrap(Files.readAllBytes(image.toPath())).order(ByteOrder.LITTLE_ENDIAN);
+		final int tableStart = 4100; /* kernel padded to a word */
+		Assert.assertEquals(0, data.get(4099));
+		final int app1Start = 8192;
+		final int app2Start = 16384; /* 8192 + 5000 rounded up to a page */
+		Assert.assertEquals(app2Start + 10 - tableStart, data.getInt(tableStart));
+		Assert.assertEquals(app1Start - tableStart, data.getInt(tableStart + 4));
+		Assert.assertEquals(app2Start - tableStart, data.getInt(tableStart + 8));
+		Assert.assertEquals(0, data.getInt(tableStart + 12));
+		Assert.assertEquals(0x22, data.get(app1Start));
+		Assert.assertEquals(0x22, data.get(app1Start + 4999));
+		Assert.assertEquals(0, data.get(app1Start + 5000));
+		Assert.assertEquals(0x33, data.get(app2Start));
+		Assert.assertEquals(app2Start + 10, data.capacity());
+	}
+
+	@Test
+	public void testNoApplications() throws Exception {
+		final File kernelFile = tempFile(filled(8, 0x11));
+		final File image = File.createTempFile("temp-image-", ".tmp");
+		image.deleteOnExit();
+		try (Payload pl = new Payload(Endian.SMALL, image, new Binary(kernelFile))) {
+			pl.writeToDisk();
+		}
+		final ByteBuffer data = ByteBuffer.wrap(Files.readAllBytes(image.toPath())).order(ByteOrder.LITTLE_ENDIAN);
+		Assert.assertEquals(16, data.capacity());
+		Assert.assertEquals(0, data.getInt(8));
+		Assert.assertEquals(0, data.getInt(12));
 	}
 }

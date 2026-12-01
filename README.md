@@ -111,31 +111,40 @@ The intention is that the kernel is started by firmware or bootloader like u-boo
 
 The utilBuilder program can be used to package the kernel and user-land services and programs.
 
-We need to tell it the output file 'kernel.img', the format 'arm-eabi' and endianness 'small' and then a list of all the user-land processes.
+We need to tell it the output file 'kernel.img', the format 'arm-eabi' and endianness 'small', the kernel ELF and then a list of all the user-land process ELFs (which can be empty).
 
-Firstly, utilBuilder must be built
+Firstly, utilBuilder must be built. It's a separate Gradle build (JDK 11 or newer) with its own wrapper:
 
     cd utilBuilder
     ./gradlew packageJar
 
-Then we can use it to create our final binary:
+This produces `build/libs/utilBuilder-bin-1.0.0.jar`, which includes its dependencies.
 
-    # Execute from inside the utilBuilder directory
-    ./gradlew packageJar 
-
-    java -jar build/libs/utilBuilder-bin-1.0.0.jar kernel.img arm-eabi small ../bspRaspberryPi/build/exe/armRaspPi/debug/armRaspPi2
-
-We can additionally use the test 'hello world' program
+Then build the kernel and the test 'hello world' program and package them:
 
     # Execute from inside the tinker directory
     ./gradlew armRaspPi2DebugExecutable elfLoaderTestTinkerArm4SoftDebugExecutable
 
-    # Now lets build the image
-    cd utilBuilder
-    ./gradlew packageJar
-    java -jar build/libs/utilBuilder-bin-1.0.0.jar kernel.img arm-eabi small ../bspRaspberryPi/build/exe/armRaspPi/debug/armRaspPi2 ../elfLoaderTest/build/exe/elfLoaderTest/tinkerArm4Soft/debug/elfLoaderTest 
+    java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel.img arm-eabi small \
+        bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 \
+        elfLoaderTest/build/exe/elfLoaderTest/tinkerArm4Soft/debug/elfLoaderTest
 
-This will generate a 'kernel.img' file in the current directory with the Raspberry Pi kernel and one userland ELF - the hello world.
+This will generate a 'kernel.img' file in the current directory with the Raspberry Pi 2 kernel and one userland ELF - the hello world.
+Use `bspRaspberryPi/build/exe/armRaspPi/debug/armRaspPi` for the Pi 1 kernel.
+
+The image is the kernel as a raw binary (from 0x8000, where the Pi firmware loads 'kernel.img') followed by an application table at the word aligned end of the kernel (`__text_end`):
+
+* word 0: bytes from the start of the table to the end of the last application (0 if there are none)
+* words 1..n: offset of each application ELF from the start of the table
+* word n+1: 0
+
+Applications are page aligned in the image. At start-up the kernel loads each ELF as a process and starts its memory pool after the last application.
+
+To boot the image in QEMU it must be loaded at 0x8000 like the Pi firmware does, so use `-bios`, not `-kernel` (`-kernel` places a raw image at 0x10000):
+
+    qemu-system-arm -bios kernel.img -machine raspi2b -serial stdio -display none -no-reboot
+
+The app prints `hello world` and exits. The kernel shell's `procs` command lists running processes; apps are named `app`.
 
 # Hello World (no C library)
 
@@ -147,7 +156,7 @@ We can check the layout of the process with objdump.
 
     arm-eabi-objdump -x elfLoaderTest/build/exe/elfLoaderTest/tinkerArm4Soft/release/elfLoaderTest
 
-To load the elf it needs to be loaded either in kernel_main or via a syscall from another process (such as an init process).
+To load the elf it needs to be packaged into the kernel image with utilBuilder (see above) or loaded via a syscall from another process (such as an init process).
 
 # Hello World (newlib C library)
 
@@ -178,7 +187,7 @@ These are the things I need to address in a rough order:
 
 # Debugging
 
-Starting QEMU for the Raspberry Pi build
+Starting QEMU for the Raspberry Pi build. These boot the kernel ELF without any user processes; to include processes boot a packaged image with `-bios kernel.img` instead of `-kernel ...` (see Packaging Builds), and debug it with the same kernel ELF in gdb.
 
     # Start the emulator, local console (stdio)
     qemu-system-arm -kernel bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 -gdb tcp::1234 -no-reboot -no-shutdown -machine raspi2b -serial stdio -display none
