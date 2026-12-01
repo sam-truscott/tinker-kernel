@@ -91,17 +91,41 @@ static inline mem_pool_info_t * get_parent_pool(
 	return parent_pool;
 }
 
+static bool_t is_proc_id_in_use(const proc_list_t * const list, const uint32_t pid)
+{
+	bool_t in_use = false;
+	const uint32_t count = list_size(list->process_list);
+	for (uint32_t index = 0 ; index < count && !in_use ; index++)
+	{
+		process_t * proc = NULL;
+		if (list_get(list->process_list, index, &proc)
+				&& process_get_pid(proc) == pid)
+		{
+			in_use = true;
+		}
+	}
+	return in_use;
+}
+
 static inline uint32_t get_proc_id(proc_list_t * const list)
 {
-	/* get the new process id - TODO need to randomise */
-	process_t * tmp = NULL;
+	/*
+	 * get the new process id - TODO need to randomise
+	 *
+	 * Search upwards from the last id handed out, then wrap around
+	 * to the lowest valid id, skipping ids held by live processes.
+	 */
 	uint32_t proc_id = INVALID_PROC_ID;
-	for (uint32_t i = list->last_pid ; i < MAX_PROCESSES ; i++)
+	const uint32_t first_pid = INVALID_PROC_ID + 1;
+	const uint32_t range = MAX_PROCESSES - first_pid;
+	for (uint32_t n = 0 ; n < range ; n++)
 	{
-		if (!list_get(list->process_list, i, &tmp))
+		const uint32_t candidate =
+				first_pid + (((list->last_pid - first_pid) + n) % range);
+		if (!is_proc_id_in_use(list, candidate))
 		{
-			proc_id = i;
-			list->last_pid = i;
+			proc_id = candidate;
+			list->last_pid = candidate;
 			break;
 		}
 	}

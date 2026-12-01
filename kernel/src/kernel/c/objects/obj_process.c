@@ -129,8 +129,9 @@ void obj_process_exit(object_process_t * const o)
 			o->object.object_number);
 	debug_print(PROCESS, "Objects: Process %d exit\n", o->pid);
 	process_t * const proc = o->process;
+	proc_list_t * const proc_list = o->proc_list;
 	obj_delete_process(o);
-	proc_delete_proc(o->proc_list, proc);
+	proc_delete_proc(proc_list, proc);
 	process_exit(proc);
 }
 
