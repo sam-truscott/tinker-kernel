@@ -94,7 +94,7 @@ return_t process_allocate_vmem(
 		const char * const name);
 
 void process_free_vmem(
-		const process_t * const process,
+		process_t * const process,
 		const mem_t virt_address);
 
 thread_t * thread_by_index(const process_t * const process, uint32_t index);

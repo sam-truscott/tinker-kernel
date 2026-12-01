@@ -116,6 +116,8 @@ return_t load_elf(
 	{
 		return INVALID_ELF;
 	}
+	/* keep each segment's offset within its page the same in the buffer as in its virtual address */
+	min_vaddr &= ~(MMU_PAGE_SIZE - 1);
 
 	const mem_t load_size = ctx.memsz - min_vaddr;
 	const mem_t load_align = (ctx.align < MMU_PAGE_SIZE) ? MMU_PAGE_SIZE : ctx.align;

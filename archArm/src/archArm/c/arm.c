@@ -218,11 +218,10 @@ return_t tgt_map_memory(
     return_t result = PARAMETERS_INVALID;
     if (process && section)
     {
-		arm_map_memory(
+		result = arm_map_memory(
 				process_get_mem_pool(process),
 				process_get_page_table(process),
 				section);
-		result = NO_ERROR;
     }
     return result;
 }

@@ -269,7 +269,7 @@ return_t obj_delete_shm(
 			}
 			list_delete(shm->client_list);
 			process_free_vmem(shm->process, shm->virt_addr);
-			mem_free(shm->pool, (void*)shm->real_addr);
+			mem_free(process_get_user_mem_pool(shm->process), (void*)shm->real_addr);
 			debug_prints(SHM, "Removing SHM from registry\n");
 			registry_remove(shm->reg, shm->name);
 			mem_free(shm->pool, shm);
