@@ -73,7 +73,7 @@ return_t obj_create_shm(
 		if (no)
 		{
 			util_memset(no, 0, sizeof(object_shm_t));
-			const void * const memory = mem_alloc_aligned(process_get_user_mem_pool(process), size, MMU_PAGE_SIZE);
+			const void * const memory = (const void*)mem_pages_alloc(process_get_user_pages(process), size);
 			if (memory)
 			{
 				util_memset((void*)memory, 0, size);
@@ -269,7 +269,7 @@ return_t obj_delete_shm(
 			}
 			list_delete(shm->client_list);
 			process_free_vmem(shm->process, shm->virt_addr);
-			mem_free(process_get_user_mem_pool(shm->process), (void*)shm->real_addr);
+			mem_pages_free(process_get_user_pages(shm->process), shm->real_addr);
 			debug_prints(SHM, "Removing SHM from registry\n");
 			registry_remove(shm->reg, shm->name);
 			mem_free(shm->pool, shm);

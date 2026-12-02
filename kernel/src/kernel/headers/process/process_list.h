@@ -34,6 +34,8 @@ return_t proc_create_process(
 		const uint8_t priority,
 		tinker_meminfo_t * const meminfo,
 		const uint32_t flags,
+		void * const image_memory,
+		const mem_t image_size,
 		process_t ** process);
 
 return_t proc_create_thread(

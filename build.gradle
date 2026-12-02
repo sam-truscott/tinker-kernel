@@ -118,34 +118,6 @@ allprojects {
                         args << "-fno-use-cxa-atexit"
                     }
 	            }
-		    /* gcc for arm (generic) for apps */
-                   target("tinkerArm") {
-                       File srcDir = new File("src")
-                       cppCompiler.executable = "arm-eabi-gcc"
-                       cCompiler.executable = "arm-eabi-gcc"
-                       assembler.executable = "arm-eabi-gcc"
-                       linker.executable = "arm-eabi-gcc"
-                       staticLibArchiver.executable = "arm-eabi-ar"
-                       assembler.withArguments { args ->
-                           args << "-marm"
-                            args << "-march=armv5te"
-                            args << "-mfloat-abi=soft"
-                       }
-                       cCompiler.withArguments { args ->
-                           args << "-marm"
-                            args << "-march=armv5te"
-                            args << "-mfloat-abi=soft"
-                            //args << "-fno-use-cxa-atexit"
-                            //args << "--specs=nano.specs"
-                            args << "-fanalyzer" /* https://gcc.gnu.org/onlinedocs/gcc-10.1.0/gcc/Static-Analyzer-Options.html */
-                       }
-                    linker.withArguments { args ->
-                        args << "-mfloat-abi=soft"
-                        args << "-march=armv5te"
-                        args << "-fno-use-cxa-atexit"
-                        //args << "--specs=nano.specs"
-                   }
-                   }
 	            /* gcc for arm v4 - softfp */
 	            target("tinkerArm4Soft") {
 	                File srcDir = new File("src")
@@ -249,9 +221,6 @@ allprojects {
 	    /* platforms and their architecture */
 	    platforms {
 	        tinkerArm4Soft {
-	            architecture "arm"
-	        }
-	        tinkerArm {
 	            architecture "arm"
 	        }
 	        tinkerArm7HardVfp {

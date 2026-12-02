@@ -107,7 +107,8 @@ return_t tinker_map_mempry(
 		tinker_privilege_t access,
 		void ** virtual);
 
-void * tinker_sbrk(void * memory, uint32_t size);
+/* moves the heap break by increment and returns the old break, or (void*)-1 */
+void * tinker_sbrk(int32_t increment);
 
 int32_t tinker_get_pid(void);
 

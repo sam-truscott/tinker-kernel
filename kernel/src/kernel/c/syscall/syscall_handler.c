@@ -160,6 +160,8 @@ static return_t syscall_create_process(
 			(const uint8_t) tgt_get_syscall_param(context, 3),
 			meminfo,
 			(uint32_t) tgt_get_syscall_param(context, 5),
+			NULL,
+			0,
 			&process);
 	if (ret == NO_ERROR)
 	{
@@ -224,31 +226,12 @@ static return_t syscall_sbrk(
 		tgt_context_t* const context,
 		thread_t* const this_thread) {
 	process_t* const process = thread_get_parent(this_thread);
-	void ** const base = user_ptr(process, context, 1, sizeof(void*), true);
-	if (!base)
+	mem_t * const previous = user_ptr(process, context, 2, sizeof(mem_t), true);
+	if (!previous)
 	{
 		return PARAMETERS_INVALID;
 	}
-	mem_pool_info_t * const pool = process_get_user_mem_pool(process);
-	const bool_t is_kernel = process_is_kernel(process);
-	mem_t current = (mem_t)*base;
-	if (current && !is_kernel)
-	{
-		current = process_user_range(process, current, 1, true);
-	}
-	const mem_t pool_start = mem_get_start_addr(pool);
-	if ((mem_t)*base && (current < pool_start || (current - pool_start) >= mem_get_alloc_size(pool)))
-	{
-		return PARAMETERS_INVALID;
-	}
-	void * const updated = mem_realloc(pool, (void*)current, tgt_get_syscall_param(context, 2));
-	if (!updated)
-	{
-		*base = NULL;
-		return OUT_OF_MEMORY;
-	}
-	*base = is_kernel ? updated : (void*)process_real_to_virt(process, (mem_t)updated);
-	return NO_ERROR;
+	return process_sbrk(process, (int32_t)tgt_get_syscall_param(context, 1), previous);
 }
 
 static return_t syscall_debug(

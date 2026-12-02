@@ -6,46 +6,39 @@
  *  [2009] - [2016] Samuel Steven Truscott
  *  All Rights Reserved.
  */
-ENTRY (main)
+ENTRY (_start)
 
 SECTIONS{
 
-    . = 0x8000;
+    . = 0x10000000; /* outside the kernel's identity mapped RAM */
 
     /* code */
-    .text ALIGN (0x1000) : {
-        *(.text)
+    .text : {
+        *(.text*)
         *(.api)
     }
 
-    /* Block Started by Symbol */
-    .bss : {
-        *(COMMON)
-        *(.bss)
-    }
-    
     /* read only data */
     .rodata : {
-        *(.rodata)
         *(.rodata*)
         *(.eh_frame)
-        *(.eh_frame_hdr)
     }
-    
-    /* Small Block Started by Symbol */
-    .sbss : {
-        *(.sbss)
+
+    .ARM.exidx : {
+        *(.ARM.exidx*)
     }
-    
-    /* static data */
-    .sdata : {
-        *(.sdata)
-    }
-    
+
     /* data */
-    .data : {
-        *(.data.*)
-        *(.got2)
-        *(.fixup)
+    .data ALIGN (0x1000) : {
+        *(.data*)
+        *(.got*)
+    }
+
+    /* Block Started by Symbol (crt0 references its bounds) */
+    .bss : {
+        __bss_start__ = .;
+        *(.bss*)
+        *(COMMON)
+        __bss_end__ = .;
     }
 }

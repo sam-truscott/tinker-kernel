@@ -13,6 +13,7 @@
 #include "config.h"
 #include "tgt.h"
 #include "process/thread.h"
+#include "memory/mem_pages.h"
 #include "utils/collections/hashed_map.h"
 
 typedef struct process_t
@@ -22,7 +23,16 @@ typedef struct process_t
 	uint32_t				process_id;
 	thread_t *				threads[MAX_THREADS];
 	mem_pool_info_t * 		private_pool;
-	mem_pool_info_t * 		memory_pool;
+	mem_t					region;
+	mem_pages_t *			user_pages;
+	mem_pages_t *			kernel_pages;
+	mem_t					heap_start;
+	mem_t					heap_break;
+	mem_t					heap_end;
+	void *					image_memory;
+	struct process_t *		parent;
+	mem_t					charged;
+	mem_t					budget;
 	object_table_t *		object_table;
 	object_number_t			object_number;
 	bool_t					kernel_process;

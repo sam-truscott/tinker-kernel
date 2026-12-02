@@ -67,45 +67,6 @@ bool_t 	mem_init_memory_pool(
 	return true;
 }
 
-bool_t	mem_init_process_memory(
-		mem_pool_info_t * const pool,
-		mem_pool_info_t ** const proc_memory_block,
-		const uint32_t size)
-{
-	bool_t ret = false;
-
-	if (is_debug_enabled(MEMORY))
-	{
-		debug_print(MEMORY, "mem: initalising process pool %x size %x\n", pool, size);
-	}
-
-	/* allocate that from RAM */
-	const mem_t proc_memory_pool = (mem_t)mem_alloc_aligned(
-			pool,
-			size + MMU_PAGE_SIZE,
-			MMU_PAGE_SIZE);
-
-	if (is_debug_enabled(MEMORY))
-	{
-		debug_print(MEMORY, "mem: initalised process pool %x size %x result %x\n", pool, size, proc_memory_pool);
-	}
-
-	if (proc_memory_pool != 0)
-	{
-		/* create a table for the given process */
-		ret = mem_init_memory_pool(
-				proc_memory_pool,
-				size - MMU_PAGE_SIZE,
-				proc_memory_block);
-	}
-	else
-	{
-		ret = false;
-	}
-
-	return ret;
-}
-
 void *	mem_alloc(
 		mem_pool_info_t * const pool,
 		const mem_t size)

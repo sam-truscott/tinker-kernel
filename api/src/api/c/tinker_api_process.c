@@ -107,11 +107,14 @@ return_t tinker_map_mempry(
 	return TINKER_API_CALL_5(SYSCALL_MMAP, (uint32_t)real, size, type, access, (uint32_t)virtual);
 }
 
-void * tinker_sbrk(void * memory, uint32_t size)
+void * tinker_sbrk(int32_t increment)
 {
-	void ** memory_addr = &memory;
-	TINKER_API_CALL_2(SYSCALL_SBRK, (uint32_t)memory_addr, size);
-	return *memory_addr;
+	void * previous = (void*)-1;
+	if (TINKER_API_CALL_2(SYSCALL_SBRK, (uint32_t)increment, (uint32_t)&previous) != NO_ERROR)
+	{
+		previous = (void*)-1;
+	}
+	return previous;
 }
 
 return_t tinker_load_elf(

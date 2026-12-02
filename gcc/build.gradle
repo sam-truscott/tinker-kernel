@@ -92,18 +92,20 @@ task weaveApiArm (type:Exec, dependsOn: [
     workingDir getProjectDir().getAbsolutePath()
     commandLine 'bash',
         '-c',
-        'mkdir -p tmp;\
+        'set -e;\
+        rm -rf tmp;\
+        mkdir tmp;\
         cd tmp;\
         cp ../../arm-eabi/arm-eabi/lib/libc.a ../../arm-eabi/arm-eabi/lib/libc.a.old;\
-        arm-eabi-ar x ../../arm-eabi/arm-eabi/lib/libc.a;\
         arm-eabi-ar x ../../api/build/libs/api/static/tinkerArm4Soft/debug/*;\
         arm-eabi-ar x ../../archArm/build/libs/archArm/static/tinkerArm4Soft/debug/*;\
-        arm-eabi-ar q ../../arm-eabi/arm-eabi/lib/libc.a *.o*;\
-        rm -rf tmp;\
+        arm-eabi-ar rs ../../arm-eabi/arm-eabi/lib/libc.a *.o;\
         cp ../../api/src/api/headers/*.h ../../arm-eabi/arm-eabi/include/;\
         cp ../../base/src/base/headers/*.h ../../arm-eabi/arm-eabi/include/;\
         cp ../../archArm/src/archArm/headers/tgt_mem.h ../../arm-eabi/arm-eabi/include/;\
-        cp ../../archArm/src/archArm/headers/arm5/tgt_io.h ../../arm-eabi/arm-eabi/include/;'
+        cp ../../archArm/src/archArm/headers/arm5/tgt_io.h ../../arm-eabi/arm-eabi/include/;\
+        cd ..;\
+        rm -rf tmp;'
 }
 
 /* -------------------------------- aarch64-elf stage 1 --------------------------- */
@@ -184,18 +186,20 @@ task weaveApiAarch64 (type:Exec, dependsOn: [
     workingDir getProjectDir().getAbsolutePath()
     commandLine 'bash',
         '-c',
-        'mkdir -p tmp;\
+        'set -e;\
+        rm -rf tmp;\
+        mkdir tmp;\
         cd tmp;\
         cp ../../aarch64-elf/aarch64-elf/lib/libc.a ../../aarch64-elf/aarch64-elf/lib/libc.a.old;\
-        aarch64-elf-ar x ../../aarch64-elf/aarch64-elf/lib/libc.a;\
         aarch64-elf-ar x ../../api/build/libs/api/static/tinkerArm4Soft/debug/*;\
         aarch64-elf-ar x ../../archArm/build/libs/archArm/static/tinkerArm4Soft/debug/*;\
-        aarch64-elf-ar q ../../aarch64-elf/aarch64-elf/lib/libc.a *.o*;\
-        rm -rf tmp;\
+        aarch64-elf-ar rs ../../aarch64-elf/aarch64-elf/lib/libc.a *.o;\
         cp ../../api/src/api/headers/*.h ../../aarch64-elf/aarch64-elf/include/;\
         cp ../../base/src/base/headers/*.h ../../aarch64-elf/aarch64-elf/include/;\
         cp ../../archArm/src/archArm/headers/tgt_mem.h ../../aarch64-elf/aarch64-elf/include/;\
-        cp ../../archArm/src/archArm/headers/arm5/tgt_io.h ../../aarch64-elf/aarch64-elf/include/;'
+        cp ../../archArm/src/archArm/headers/arm5/tgt_io.h ../../aarch64-elf/aarch64-elf/include/;\
+        cd ..;\
+        rm -rf tmp;'
 }
 
 /* -------------------------------- clean --------------------------- */

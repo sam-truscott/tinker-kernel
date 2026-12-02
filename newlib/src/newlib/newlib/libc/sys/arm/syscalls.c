@@ -79,7 +79,7 @@ _write (int    file,
 	if (file == 1 || file == 2)
 	{
 		tinker_debug(ptr, len);
-		return 0;
+		return len;
 	}
 	else
 	{
@@ -131,8 +131,7 @@ _getpid (int n)
 caddr_t __attribute__((weak))
 _sbrk (int incr)
 {
-  static char * heap_end = 0;
-  return (caddr_t) tinker_sbrk(heap_end, incr);
+  return (caddr_t) tinker_sbrk(incr);
 }
 
 extern void memset (struct stat *, int, unsigned int);
