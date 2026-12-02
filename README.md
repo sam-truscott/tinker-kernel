@@ -115,6 +115,14 @@ Each interactive shell prints where the tools are (`/opt/tinker/README`, from `d
 - `.vscode/tasks.json` builds the Pi 2 debug kernel (the default build task) and runs it in QEMU.
 - `.vscode/launch.json` "Debug Pi 2 kernel in QEMU" builds the kernel, starts QEMU halted waiting for gdb on port 1234 with the serial console in the task terminal, attaches `arm-eabi-gdb`, and stops QEMU when debugging ends.
 
+## Continuous integration
+
+`.github/workflows/build.yml` ("Build and boot in QEMU") runs on every PR and push to master, inside the published toolchain image. It builds the Pi 1 and Pi 2 kernels (debug and release), runs the host unit tests, builds both test apps and utilBuilder, then packages each kernel with both apps and boots it in QEMU, passing once the console shows `hello world`, `hello world from newlib` and `malloc test passed` without a panic. A ruleset on master requires this check before a PR can be merged.
+
+The boot check can be run locally (e.g. in the dev container) on a packaged image:
+
+    scripts/qemu-boot-test.sh kernel.img raspi2b 60 ': hello world$' 'hello world from newlib' 'malloc test passed'
+
 # Loading / Packaging
 
 The packager will create a binary image with the kernel followed by user-land processes or servers:

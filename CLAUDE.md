@@ -33,7 +33,7 @@ Output lands in `<project>/build/exe/...`. `utilBuilder` is a separate Gradle bu
 - `hostTestDriver/` – runs the unit tests on the host.
 - `binutils/`, `gcc/`, `newlib/`, `gdb/` – tasks that download/build the cross toolchains.
 - `utilBinToH/`, `utilBuilder/` – helper tools.
-- `Dockerfile`, `docker/`, `.devcontainer/`, `.vscode/` – toolchain + QEMU image (installed to `/opt/tinker` via the `toolchainDir` Gradle property, published to GHCR by `.github/workflows/toolchain-image.yml`) and the VS Code dev container using it.
+- `Dockerfile`, `docker/`, `.devcontainer/`, `.vscode/` – toolchain + QEMU image (installed to `/opt/tinker` via the `toolchainDir` Gradle property, published to GHCR by `.github/workflows/toolchain-image.yml`) and the VS Code dev container using it. `.github/workflows/build.yml` builds, unit-tests and boots every PR in QEMU (via `scripts/qemu-boot-test.sh`) and is a required check on master.
 
 Source convention per subproject: `src/<name>/{c,headers,asm,resources}`.
 
