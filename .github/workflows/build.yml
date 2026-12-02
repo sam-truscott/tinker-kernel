@@ -50,12 +50,39 @@ jobs:
           fi
           grep -qx done host-tests.log
 
-      - name: Build apps and utilBuilder
+      - name: Build apps
         run: |
           # Re-weave the image's libc with this commit's Tinker API before building the newlib app
           ./gradlew --no-daemon weaveApiArm
           ./gradlew --no-daemon elfLoaderTestTinkerArm4SoftDebugExecutable elfNewlibTestDebugExecutable
-          (cd utilBuilder && ./gradlew --no-daemon packageJar)
+
+      # utilBuilder is the only build that downloads from Maven Central, which rate-limits (429)
+      # shared runner IPs. PRs restore the cache master saved; a PR's own save only helps its re-runs.
+      - name: Restore Gradle dependency cache
+        id: gradle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /opt/gradle/caches/modules-2
+          key: gradle-modules-${{ hashFiles('utilBuilder/build.gradle') }}
+          restore-keys: gradle-modules-
+
+      - name: Build utilBuilder
+        run: |
+          cd utilBuilder
+          for attempt in 1 2 3; do
+            ./gradlew --no-daemon packageJar && exit 0
+            echo "::warning::utilBuilder build attempt $attempt failed"
+            [ "$attempt" -lt 3 ] && sleep 60
+          done
+          exit 1
+
+      # Saved straight after the build so a failed boot test doesn't throw the downloads away
+      - name: Save Gradle dependency cache
+        if: steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /opt/gradle/caches/modules-2
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
       - name: Boot in QEMU
         run: |
