@@ -21,3 +21,4 @@ arm-eabi
 aarch64-elf
 /gradle-app.setting
 kernel.img
+.devcontainer/devcontainer-lock.json
