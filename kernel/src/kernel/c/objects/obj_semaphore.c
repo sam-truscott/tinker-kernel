@@ -17,6 +17,7 @@
 #include "utils/util_strlen.h"
 #include "utils/util_memset.h"
 #include "utils/util_memcpy.h"
+#include "utils/collections/unbounded_list.h"
 #include "utils/collections/unbounded_queue.h"
 
 typedef enum
@@ -33,6 +34,8 @@ typedef struct object_sema_t
 	sema_type_t sema_type;
 	registry_t * reg;
 	const process_t * process;
+	/* an owner's links, so they go when it does; NULL for a link */
+	list_t * links;
 	union
 	{
 		struct
@@ -51,13 +54,89 @@ typedef struct object_sema_t
 	} data;
 } object_sema_internal_t;
 
-static void obj_push_semaphore_listener(
-		queue_t * const list,
-		object_thread_t * const object);
+static return_t sema_find_owner(
+		registry_t * const reg,
+		const char * const name,
+		object_sema_t ** const owner);
 
-static void obj_notify_semaphore_listener(
-		object_sema_t * const semaphore,
-		queue_t * const list);
+static void sema_delete_owner(object_sema_t * const owner);
+
+static void sema_inherit_priority(
+		object_sema_t * const sema,
+		const priority_t priority);
+
+static void sema_hand_over(object_sema_t * const sema);
+
+static void sema_stop_waiting(object_thread_t * const thread);
+
+/* a link's owner is always live: deleting the owner deletes its links */
+static object_sema_t * sema_owner_of(object_sema_t * const sema)
+{
+	object_sema_t * owner = NULL;
+	if (sema && sema->sema_type == sema_type_owner)
+	{
+		owner = sema;
+	}
+	else if (sema && sema->sema_type == sema_type_link)
+	{
+		owner = sema->data.link.link;
+	}
+	return owner;
+}
+
+/* frees what an owner holds apart from its object table and registry entries */
+static void sema_release(object_sema_t * const owner)
+{
+	queue_delete(owner->data.owner.listeners);
+	queue_delete(owner->data.owner.owners);
+	list_delete(owner->links);
+	mem_free(owner->pool, owner);
+}
+
+/* wakes a thread blocked on the semaphore and sets the result its system call returns */
+static void sema_wake(
+		object_thread_t * const thread,
+		const return_t result)
+{
+	thread_set_syscall_return(obj_get_thread(thread), result);
+	obj_set_thread_ready(thread);
+}
+
+/* records the thread as a holder on both sides, or on neither */
+static bool_t sema_take(
+		object_sema_t * const sema,
+		object_thread_t * const thread)
+{
+	if (!queue_push(sema->data.owner.owners, thread))
+	{
+		return false;
+	}
+	if (!obj_thread_add_held(thread, (object_t*)sema))
+	{
+		queue_remove(sema->data.owner.owners, thread);
+		return false;
+	}
+	sema->data.owner.sem_count--;
+	sema->data.owner.sem_alloc++;
+	return true;
+}
+
+/* the caller has already removed the holder from both sides */
+static void sema_give(object_sema_t * const sema)
+{
+	sema->data.owner.sem_count++;
+	sema->data.owner.sem_alloc--;
+	sema_hand_over(sema);
+}
+
+/* drops a priority the thread inherited while holding a semaphore */
+static void sema_restore_priority(object_thread_t * const thread)
+{
+	if (obj_get_thread_priority_ex(thread) != obj_get_thread_original_priority_ex(thread))
+	{
+		obj_reset_thread_original_priority(thread);
+	}
+}
 
 object_sema_t * obj_cast_semaphore(void * o)
 {
@@ -91,55 +170,43 @@ return_t obj_create_semaphore(
 		const char * name,
 		const uint32_t initial_count)
 {
-	object_sema_t * no = NULL;
-	return_t result = NO_ERROR;
-
-	if (objectno && process)
+	if (!objectno || !process || !name)
 	{
-		object_table_t * const table = process_get_object_table(process);
-		if (table)
-		{
-			mem_pool_info_t * const pool = process_get_mem_pool(process);
-			no = (object_sema_t*)mem_alloc(pool, sizeof(object_sema_t));
-			if (no)
-			{
-				object_number_t objno;
-				result = obj_add_object(table, (object_t*)no, &objno);
-				if ( result == NO_ERROR )
-				{
-					obj_initialise_object(&no->object, objno, SEMAPHORE_OBJ);
-					no->sema_type = sema_type_owner;
-					no->data.owner.sem_count = initial_count;
-					no->data.owner.sem_alloc = 0;
-					no->data.owner.listeners = queue_create(pool);
-					no->data.owner.owners = queue_create(pool);
-					no->data.owner.highest_priority = 0;
-					no->pool = pool;
-					no->reg = reg;
-					no->process = process;
-					util_memset(no->data.owner.name, 0, sizeof(no->data.owner.name));
-					util_memcpy(no->data.owner.name, name, util_strlen(name,MAX_SHARED_OBJECT_NAME_LENGTH));
-					regsitery_add(reg, name, process, no->object.object_number);
-					*objectno = no->object.object_number;
-				}
-			}
-			else
-			{
-				mem_free(pool, no);
-				result = OUT_OF_MEMORY;
-			}
-		}
-		else
-		{
-			result = PARAMETERS_OUT_OF_RANGE;
-		}
+		return PARAMETERS_NULL;
 	}
-	else
+	object_table_t * const table = process_get_object_table(process);
+	if (!table)
 	{
-		result = PARAMETERS_NULL;
+		return PARAMETERS_OUT_OF_RANGE;
 	}
-
-	return result;
+	mem_pool_info_t * const pool = process_get_mem_pool(process);
+	object_sema_t * const no = (object_sema_t*)mem_alloc(pool, sizeof(object_sema_t));
+	if (!no)
+	{
+		return OUT_OF_MEMORY;
+	}
+	util_memset(no, 0, sizeof(object_sema_t));
+	no->sema_type = sema_type_owner;
+	no->pool = pool;
+	no->reg = reg;
+	no->process = process;
+	no->links = list_create(pool);
+	no->data.owner.sem_count = initial_count;
+	no->data.owner.listeners = queue_create(pool);
+	no->data.owner.owners = queue_create(pool);
+	util_memcpy(no->data.owner.name, name, util_strlen(name, MAX_SHARED_OBJECT_NAME_LENGTH));
+	object_number_t objno = INVALID_OBJECT_ID;
+	const return_t result = (no->links && no->data.owner.listeners && no->data.owner.owners)
+			? obj_add_object(table, (object_t*)no, &objno) : OUT_OF_MEMORY;
+	if (result != NO_ERROR)
+	{
+		sema_release(no);
+		return result;
+	}
+	obj_initialise_object(&no->object, objno, SEMAPHORE_OBJ);
+	regsitery_add(reg, name, process, objno);
+	*objectno = objno;
+	return NO_ERROR;
 }
 
 return_t obj_open_semaphore(
@@ -148,79 +215,49 @@ return_t obj_open_semaphore(
 		object_number_t * objectno,
 		const char * name)
 {
-	object_sema_t * no = NULL;
-	return_t result = NO_ERROR;
-
-	if (objectno && process)
+	if (!objectno || !process || !name)
 	{
-		object_table_t * const table = process_get_object_table(process);
-		if (table && process)
-		{
-			process_t * other_process;
-			object_number_t other_obj_no;
-			if (registry_get(reg, name, &other_process, &other_obj_no) == NO_ERROR)
-			{
-				object_t * const other_obj = obj_get_object(
-						process_get_object_table(other_process),
-						other_obj_no);
-				if (other_obj)
-				{
-					object_sema_t * const other_sema = obj_cast_semaphore(other_obj);
-					if (other_sema)
-					{
-						mem_pool_info_t * const pool = process_get_mem_pool(process);
-						no = (object_sema_t*)mem_alloc(pool, sizeof(object_sema_t));
-						if (no)
-						{
-							object_number_t objno;
-							result = obj_add_object(table, (object_t*)no, &objno);
-							if (result == NO_ERROR)
-							{
-								obj_initialise_object(&no->object, objno, SEMAPHORE_OBJ);
-								no->sema_type = sema_type_link;
-								no->data.link.link = other_sema;
-								no->pool = pool;
-								no->reg = reg;
-								no->process = process;
-								*objectno = no->object.object_number;
-							}
-							else
-							{
-								mem_free(pool, no);
-								result = OUT_OF_MEMORY;
-							}
-						}
-						else
-						{
-							result = OUT_OF_MEMORY;
-						}
-					}
-					else
-					{
-						result = WRONG_OBJ_TYPE;
-					}
-				}
-				else
-				{
-					result = OBJECT_NOT_IN_REGISTRY;
-				}
-			}
-			else
-			{
-				result = OBJECT_NOT_IN_REGISTRY;
-			}
-		}
-		else
-		{
-			result = PARAMETERS_OUT_OF_RANGE;
-		}
+		return PARAMETERS_NULL;
 	}
-	else
+	object_table_t * const table = process_get_object_table(process);
+	if (!table)
 	{
-		result = PARAMETERS_NULL;
+		return PARAMETERS_OUT_OF_RANGE;
 	}
-
-	return result;
+	object_sema_t * owner = NULL;
+	const return_t found = sema_find_owner(reg, name, &owner);
+	if (found != NO_ERROR)
+	{
+		return found;
+	}
+	mem_pool_info_t * const pool = process_get_mem_pool(process);
+	object_sema_t * const no = (object_sema_t*)mem_alloc(pool, sizeof(object_sema_t));
+	if (!no)
+	{
+		return OUT_OF_MEMORY;
+	}
+	util_memset(no, 0, sizeof(object_sema_t));
+	object_number_t objno = INVALID_OBJECT_ID;
+	return_t result = obj_add_object(table, (object_t*)no, &objno);
+	/* an untracked link would outlive its owner */
+	if (result == NO_ERROR && !list_add(owner->links, no))
+	{
+		obj_remove_object(table, objno);
+		result = OUT_OF_MEMORY;
+	}
+	if (result != NO_ERROR)
+	{
+		mem_free(pool, no);
+		return result;
+	}
+	obj_initialise_object(&no->object, objno, SEMAPHORE_OBJ);
+	no->sema_type = sema_type_link;
+	no->data.link.link = owner;
+	no->pool = pool;
+	no->reg = reg;
+	no->process = process;
+	*objectno = objno;
+	return NO_ERROR;
 }
 
 return_t object_delete_semaphore(
@@ -232,16 +269,10 @@ return_t object_delete_semaphore(
 		switch (semaphore->sema_type)
 		{
 		case sema_type_owner:
-			registry_remove(
-					semaphore->reg,
-					semaphore->data.owner.name,
-					semaphore->process,
-					semaphore->object.object_number);
-			queue_delete(semaphore->data.owner.listeners);
-			queue_delete(semaphore->data.owner.owners);
-			mem_free(semaphore->pool, semaphore);
+			sema_delete_owner(semaphore);
 			break;
 		case sema_type_link:
+			list_remove_item(semaphore->data.link.link->links, semaphore);
 			mem_free(semaphore->pool, semaphore);
 			break;
 		case unknown_sema_type:
@@ -261,205 +292,72 @@ return_t obj_get_semaphore(
 		object_thread_t * const thread,
 		object_sema_t * const semaphore)
 {
-	return_t result = NO_ERROR;
-
-	if (thread && semaphore && semaphore->sema_type != unknown_sema_type)
+	object_sema_t * const sema = sema_owner_of(semaphore);
+	if (!thread || !sema)
 	{
-		thread_state_t ts;
-		obj_get_thread_state(thread, &ts);
-
-		if (ts != THREAD_NOT_CREATED && ts != THREAD_TERMINATED)
-		{
-			object_thread_t * first_owner_obj = NULL;
-			object_sema_t * sema;
-			if (semaphore->sema_type == sema_type_owner)
-			{
-				sema = semaphore;
-			}
-			else
-			{
-				sema = semaphore->data.link.link;
-			}
-
-			queue_front(sema->data.owner.owners, &first_owner_obj);
-
-			const priority_t thread_priority =
-					obj_get_thread_priority_ex(thread);
-
-			const priority_t waiting_thread_priority =
-					obj_get_thread_priority_ex(first_owner_obj);
-
-			/* deal with incoming priority inheritance */
-			if ( (sema->data.owner.sem_count == 0) &&
-					(thread_priority
-					> waiting_thread_priority) )
-			{
-				/* store the old priority */
-				obj_set_thread_original_priority(first_owner_obj);
-
-				/* set the lower threads priority to the higher one
-				 * and set it running */
-				obj_set_thread_priority(
-						first_owner_obj,
-						thread_priority);
-
-				sema->data.owner.highest_priority = thread_priority;
-
-				thread_state_t state;
-				obj_get_thread_state(first_owner_obj, &state);
-				if ( state == THREAD_WAITING )
-				{
-					obj_set_thread_ready(first_owner_obj);
-				}
-
-			}
-			else
-			{
-				/* not a priority inversion, just update the numbers to ensure
-				 * that when the semaphore is released we don't accidently change
-				 * a threads priority level*/
-				queue_push(sema->data.owner.owners, thread);
-
-				sema->data.owner.highest_priority = thread_priority;
-			}
-
-			/* if a thread has it, wait... */
-			if (sema->data.owner.sem_count == 0)
-			{
-				obj_set_thread_waiting(thread, (object_t*)sema);
-				obj_push_semaphore_listener(
-						sema->data.owner.listeners,
-						thread);
-			}
-			else
-			{
-				sema->data.owner.sem_count--;
-				sema->data.owner.sem_alloc++;
-			}
-		}
-		else
-		{
-			result = OBJECT_IN_INVALID_STATE;
-		}
+		return PARAMETERS_NULL;
 	}
-	else
+	thread_state_t state = THREAD_NOT_CREATED;
+	obj_get_thread_state(thread, &state);
+	if (state == THREAD_NOT_CREATED || state == THREAD_TERMINATED)
 	{
-		result = PARAMETERS_NULL;
+		return OBJECT_IN_INVALID_STATE;
 	}
-
-	return result;
+	const priority_t priority = obj_get_thread_priority_ex(thread);
+	if (sema->data.owner.sem_count > 0)
+	{
+		if (!sema_take(sema, thread))
+		{
+			return OUT_OF_MEMORY;
+		}
+		sema->data.owner.highest_priority = priority;
+		return NO_ERROR;
+	}
+	/* a waiter only becomes a holder when it's handed a count */
+	if (!queue_push(sema->data.owner.listeners, thread))
+	{
+		return OUT_OF_MEMORY;
+	}
+	sema_inherit_priority(sema, priority);
+	obj_set_thread_waiting(thread, (object_t*)sema);
+	return NO_ERROR;
 }
 
 return_t obj_release_semaphore(
 		object_thread_t * const thread,
 		object_sema_t * const semaphore)
 {
-	return_t result = NO_ERROR;
-
-	if (semaphore && semaphore->sema_type != unknown_sema_type)
+	object_sema_t * const sema = sema_owner_of(semaphore);
+	if (!thread || !sema)
 	{
-		object_sema_t * sema;
-		if (semaphore->sema_type == sema_type_owner)
-		{
-			sema = semaphore;
-		}
-		else
-		{
-			sema = semaphore->data.link.link;
-		}
-		if ( sema->data.owner.sem_alloc > 0)
-		{
-			sema->data.owner.sem_count++;
-			sema->data.owner.sem_alloc--;
-
-			queue_remove(sema->data.owner.owners, thread);
-
-			/* the thread was a lower priority thread that had
-			 * its priority temporarily elevated to avoid priority
-			 * inversion so the original thread priority is restored
-			 */
-			const priority_t thread_orig_priority = obj_get_thread_original_priority_ex(thread);
-			if ( sema->data.owner.highest_priority != thread_orig_priority)
-			{
-				obj_reset_thread_original_priority(thread);
-			}
-			/* need to keep the highest priority at the right level */
-			else if ( sema->data.owner.highest_priority > thread_orig_priority)
-			{
-				sema->data.owner.highest_priority = thread_orig_priority;
-			}
-
-			obj_notify_semaphore_listener(
-					sema,
-					sema->data.owner.listeners);
-		}
-		else
-		{
-			result = SEMAPHORE_EMPTY;
-		}
+		return PARAMETERS_NULL;
 	}
-	else
+	/* only a holder can give a count back */
+	if (!queue_remove(sema->data.owner.owners, thread))
 	{
-		result = PARAMETERS_NULL;
+		return OBJECT_IN_INVALID_STATE;
 	}
-
-	return result;
+	obj_thread_remove_held(thread, (object_t*)sema);
+	sema_restore_priority(thread);
+	sema_give(sema);
+	return NO_ERROR;
 }
 
-static void obj_push_semaphore_listener(
-		queue_t * const list,
-		object_thread_t * const thread)
+/* bounded by the starting count: each pass takes one of the thread's holds whatever it is */
+void obj_semaphore_thread_exit(object_thread_t * const thread)
 {
-	if (list && thread)
+	if (!thread)
 	{
-		queue_push(list, thread);
+		return;
 	}
-}
-
-static void obj_notify_semaphore_listener(
-		object_sema_t * const semaphore,
-		queue_t * const list)
-{
-	if (list)
+	sema_stop_waiting(thread);
+	const uint32_t held = obj_thread_held_count(thread);
+	for (uint32_t released = 0 ; released < held ; released++)
 	{
-		const uint32_t listener_count = queue_size(list);
-		if (listener_count > 0)
+		object_sema_t * const sema = obj_cast_semaphore(obj_thread_take_held(thread));
+		if (sema && queue_remove(sema->data.owner.owners, thread))
 		{
-			object_thread_t * next_thread = NULL;
-			bool_t ok;
-
-			ok = queue_front(list, &next_thread);
-
-			if (ok && next_thread)
-			{
-				/* tell the most recent one to go now */
-				obj_set_thread_ready(next_thread);
-
-				const priority_t thread_priority = obj_get_thread_priority_ex(next_thread);
-				if (thread_priority < semaphore->data.owner.highest_priority)
-				{
-					/* update the original priority and copy across the temporary
-					 * higher priority */
-					obj_set_thread_original_priority(next_thread);
-
-					obj_set_thread_priority(
-							next_thread,
-							semaphore->data.owner.highest_priority);
-				}
-				else
-				{
-					/* not a priority inversion, just update the numbers to ensure
-					 * that when the semaphore is released we don't accidently change
-					 * a threads priority level*/
-					semaphore->data.owner.highest_priority = thread_priority;
-				}
-
-				queue_push(
-						semaphore->data.owner.owners,
-						next_thread);
-
-				queue_pop(list);
-			}
+			sema_give(sema);
 		}
 	}
 }
@@ -528,4 +426,138 @@ priority_t obj_get_sema_highest_priority(const object_sema_t * const sema)
 		}
 	}
 	return pri;
+}
+
+static return_t sema_find_owner(
+		registry_t * const reg,
+		const char * const name,
+		object_sema_t ** const owner)
+{
+	process_t * owner_process = NULL;
+	object_number_t owner_oid = INVALID_OBJECT_ID;
+	if (registry_get(reg, name, &owner_process, &owner_oid) != NO_ERROR)
+	{
+		return OBJECT_NOT_IN_REGISTRY;
+	}
+	object_t * const object = obj_get_object(process_get_object_table(owner_process), owner_oid);
+	if (!object)
+	{
+		return OBJECT_NOT_IN_REGISTRY;
+	}
+	object_sema_t * const sema = obj_cast_semaphore(object);
+	if (!sema || sema->sema_type != sema_type_owner)
+	{
+		return WRONG_OBJ_TYPE;
+	}
+	*owner = sema;
+	return NO_ERROR;
+}
+
+/* bounded by the starting counts: each pass removes the head whatever it holds */
+static void sema_delete_owner(object_sema_t * const owner)
+{
+	registry_remove(owner->reg, owner->data.owner.name, owner->process, owner->object.object_number);
+	const uint32_t links = list_size(owner->links);
+	for (uint32_t detached = 0 ; detached < links ; detached++)
+	{
+		object_sema_t * link = NULL;
+		const bool_t got = list_get(owner->links, 0, &link);
+		list_remove(owner->links, 0);
+		if (got && link)
+		{
+			obj_remove_object(process_get_object_table(link->process), link->object.object_number);
+			mem_free(link->pool, link);
+		}
+	}
+	const uint32_t holders = queue_size(owner->data.owner.owners);
+	for (uint32_t dropped = 0 ; dropped < holders ; dropped++)
+	{
+		object_thread_t * holder = NULL;
+		const bool_t got = queue_front(owner->data.owner.owners, &holder);
+		queue_pop(owner->data.owner.owners);
+		if (got && holder)
+		{
+			obj_thread_remove_held(holder, (object_t*)owner);
+			sema_restore_priority(holder);
+		}
+	}
+	const uint32_t waiters = queue_size(owner->data.owner.listeners);
+	for (uint32_t woken = 0 ; woken < waiters ; woken++)
+	{
+		object_thread_t * waiter = NULL;
+		const bool_t got = queue_front(owner->data.owner.listeners, &waiter);
+		queue_pop(owner->data.owner.listeners);
+		if (got && obj_thread_is_waiting_on(waiter, (object_t*)owner))
+		{
+			sema_wake(waiter, INVALID_OBJECT);
+		}
+	}
+	sema_release(owner);
+}
+
+/* raises the first holder to the waiter's priority, without waking it if it's blocked elsewhere */
+static void sema_inherit_priority(
+		object_sema_t * const sema,
+		const priority_t priority)
+{
+	if (priority > sema->data.owner.highest_priority)
+	{
+		sema->data.owner.highest_priority = priority;
+	}
+	object_thread_t * holder = NULL;
+	if (queue_front(sema->data.owner.owners, &holder)
+			&& holder
+			&& priority > obj_get_thread_priority_ex(holder))
+	{
+		obj_set_thread_original_priority(holder);
+		obj_set_thread_priority(holder, priority);
+	}
+}
+
+/* bounded by the starting count: each pass removes the head whatever happens to it */
+static void sema_hand_over(object_sema_t * const sema)
+{
+	const uint32_t waiting = queue_size(sema->data.owner.listeners);
+	for (uint32_t tried = 0 ; tried < waiting && sema->data.owner.sem_count > 0 ; tried++)
+	{
+		object_thread_t * next = NULL;
+		const bool_t got = queue_front(sema->data.owner.listeners, &next);
+		queue_pop(sema->data.owner.listeners);
+		if (!got || !obj_thread_is_waiting_on(next, (object_t*)sema))
+		{
+			continue;
+		}
+		if (!sema_take(sema, next))
+		{
+			sema_wake(next, OUT_OF_MEMORY);
+			continue;
+		}
+		const priority_t priority = obj_get_thread_priority_ex(next);
+		if (priority < sema->data.owner.highest_priority)
+		{
+			/* a higher priority thread is still waiting behind it */
+			obj_set_thread_original_priority(next);
+			obj_set_thread_priority(next, sema->data.owner.highest_priority);
+		}
+		else
+		{
+			sema->data.owner.highest_priority = priority;
+		}
+		sema_wake(next, NO_ERROR);
+	}
+}
+
+/* a thread only waits on what it was last blocked on, which wakes it before it goes */
+static void sema_stop_waiting(object_thread_t * const thread)
+{
+	const thread_t * const t = obj_get_thread(thread);
+	if (thread_get_state(t) != THREAD_WAITING)
+	{
+		return;
+	}
+	object_sema_t * const sema = sema_owner_of(obj_cast_semaphore((void*)thread_get_waiting_on(t)));
+	if (sema)
+	{
+		queue_remove(sema->data.owner.listeners, thread);
+	}
 }

@@ -45,6 +45,9 @@ return_t obj_release_semaphore(
 		object_thread_t * const thread,
 		object_sema_t * const semaphore);
 
+/* gives back what an exiting thread holds and takes it out of any queue it's waiting in */
+void obj_semaphore_thread_exit(object_thread_t * const thread);
+
 uint32_t obj_get_sema_count(const object_sema_t * const sema);
 
 uint32_t obj_get_sema_alloc(const object_sema_t * const sema);

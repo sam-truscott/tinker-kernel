@@ -71,6 +71,19 @@ priority_t obj_get_thread_original_priority_ex(object_thread_t * const o);
 
 thread_t * obj_get_thread(const object_thread_t * const o);
 
+bool_t obj_thread_add_held(
+		object_thread_t * const o,
+		object_t * const held);
+
+bool_t obj_thread_remove_held(
+		object_thread_t * const o,
+		object_t * const held);
+
+uint32_t obj_thread_held_count(const object_thread_t * const o);
+
+/* removes and returns the first object the thread holds, or NULL */
+object_t * obj_thread_take_held(object_thread_t * const o);
+
 return_t obj_thread_sleep(object_thread_t * const o, const tinker_time_t * const duration);
 
 #endif /* OBJ_THREAD_H_ */
