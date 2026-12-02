@@ -1,0 +1,73 @@
+name: Build
+
+# Builds the kernels and apps inside the published toolchain image, runs the host unit tests and
+# boots each kernel in QEMU. Required to pass before merging to master, so there are no path
+# filters: a required check that never runs would leave the PR blocked. PRs that change the
+# toolchain itself are still built with the published (master) toolchain image.
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and boot in QEMU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: ghcr.io/sam-truscott/tinker-kernel-toolchain:latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      LOADER_APP: elfLoaderTest/build/exe/elfLoaderTest/tinkerArm4Soft/debug/elfLoaderTest
+      NEWLIB_APP: elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest
+      UTIL_BUILDER: utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build kernels (Pi 1 and Pi 2, debug and release)
+        run: >-
+          ./gradlew --no-daemon
+          armRaspPiDebugExecutable armRaspPiReleaseExecutable
+          armRaspPi2DebugExecutable armRaspPi2ReleaseExecutable
+
+      - name: Host unit tests
+        run: |
+          ./gradlew --no-daemon hostTestDriverDebugExecutable
+          # A failed assert panics, which aborts on the host (non-zero exit); the timeout only guards against a test that hangs
+          timeout 300 hostTestDriver/build/exe/hostTestDriver/debug/hostTestDriver 2>&1 | tee host-tests.log
+          if grep -qE "ASSERT FAILED|KERNEL PANIC" host-tests.log; then
+            echo "::error::Host unit tests failed"
+            exit 1
+          fi
+          grep -qx done host-tests.log
+
+      - name: Build apps and utilBuilder
+        run: |
+          # Re-weave the image's libc with this commit's Tinker API before building the newlib app
+          ./gradlew --no-daemon weaveApiArm
+          ./gradlew --no-daemon elfLoaderTestTinkerArm4SoftDebugExecutable elfNewlibTestDebugExecutable
+          (cd utilBuilder && ./gradlew --no-daemon packageJar)
+
+      - name: Boot in QEMU
+        run: |
+          boot() {
+            local kernel=$1
+            local machine=$2
+            echo "::group::$kernel on $machine"
+            java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "$LOADER_APP" "$NEWLIB_APP"
+            scripts/qemu-boot-test.sh kernel.img "$machine" 60 ': hello world$' 'hello world from newlib' 'malloc test passed'
+            echo "::endgroup::"
+          }
+          boot armRaspPi2/debug/armRaspPi2 raspi2b
+          boot armRaspPi2/release/armRaspPi2 raspi2b
+          boot armRaspPi/debug/armRaspPi raspi1ap
+          boot armRaspPi/release/armRaspPi raspi1ap
