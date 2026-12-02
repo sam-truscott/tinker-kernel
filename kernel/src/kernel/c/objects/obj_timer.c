@@ -230,7 +230,6 @@ return_t obj_delete_timer(object_timer_t * const timer)
 			obj_timer_delete_thread(timer);
 		}
 		mem_free(timer->pool, timer);
-		timer->alarm_id = 0;
 	}
 	else
 	{
