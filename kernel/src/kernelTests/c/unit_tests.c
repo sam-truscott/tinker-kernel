@@ -14,6 +14,7 @@
 #include "scheduler/test_scheduler.h"
 #include "process/test_proc_list.h"
 #include "objects/test_pipe.h"
+#include "objects/test_shm.h"
 
 #if defined(UNIT_TESTS)
 void run_unit_tests(void)
@@ -24,5 +25,6 @@ void run_unit_tests(void)
 	test_scheduler();
 	test_proc_list();
 	test_pipe();
+	test_shm();
 }
 #endif
