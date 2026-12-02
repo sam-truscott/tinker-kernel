@@ -484,8 +484,6 @@ static return_t syscall_close_pipe(
 					process_get_object_table(
 							process),
 					pipe_id));
-	// FIXME This will release memory but isn't right,
-	// close needs to remove the item from the senders list etc
 	return_t ret = obj_delete_pipe(pipe);
 	if (ret == NO_ERROR)
 	{
@@ -522,20 +520,20 @@ static return_t syscall_receive_message(
 {
 	process_t* const process = thread_get_parent(this_thread);
 	const uint32_t max_size = tgt_get_syscall_param(context, 4);
-	void * const message = user_ptr(process, context, 2, max_size, true);
-	uint32_t * const message_size = user_ptr(process, context, 3, sizeof(uint32_t), true);
-	if (!message || !message_size)
+	if (!user_ptr(process, context, 2, max_size, true)
+			|| !user_ptr(process, context, 3, sizeof(uint32_t), true))
 	{
 		return PARAMETERS_INVALID;
 	}
 	object_pipe_t* const pipe = obj_cast_pipe(
 			obj_get_object(process_get_object_table(process),
 					(object_number_t) tgt_get_syscall_param(context, 1)));
+	/* the pipe checks the buffers again if it has to wait for a message */
 	return obj_pipe_receive_message(
 			pipe,
 			syscall_get_thread_object(process, this_thread),
-			message,
-			message_size,
+			tgt_get_syscall_param(context, 2),
+			tgt_get_syscall_param(context, 3),
 			max_size,
 			(const bool_t) tgt_get_syscall_param(context, 5));
 }

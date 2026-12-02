@@ -215,6 +215,14 @@ These are the things I need to address in a rough order:
 * Kernel: Add DMA support for pipes
 * Kernel: Timeouts on pipe (open/read/write)
 * Doc: Doc it with doxygen
+* CI: Claude review agents on PRs (security, simplicity, size, code guidelines)
+  * Agents in `.claude/agents/` so they work locally in Claude Code as well as in CI
+  * One workflow (Claude Code GitHub Action) runs them in parallel on the PR diff and posts a single combined review with inline comments
+  * Size agent is given real `arm-eabi-size` numbers for the base and PR release kernels
+  * Guidelines agent covers the CLAUDE.md rules the compiler can't; enforce the rest with flags (e.g. `-Wvla`, `-Wstack-usage`)
+  * Advisory only, never a required check; run on request (`review` label or `@claude review` comment), not on every push
+  * Treat PR content as untrusted: `pull_request` (not `pull_request_target`), read-only code access plus commenting, only for my PRs/comments
+  * Needs an Anthropic API key or Claude subscription token as a repo secret
 
 # Debugging
 

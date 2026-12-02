@@ -456,7 +456,7 @@ bool_t list_next(const list_t * const list, const void * current, void ** const 
  */
 uint32_t list_size(const list_t * const list)
 {
-	return list->size;
+	return list ? list->size : 0;
 }
 
 /*
