@@ -247,6 +247,7 @@ return_t process_create(
 		new_proc->exit_iterator = new_proc->object_table ? obj_iterator(new_proc->object_table) : NULL;
 		ok = new_proc->user_pages
 				&& new_proc->kernel_pages
+				&& (new_proc->heap_start || !heap_size)
 				&& new_proc->page_table
 				&& new_proc->exit_iterator;
 	}

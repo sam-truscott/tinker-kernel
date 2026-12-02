@@ -29,24 +29,7 @@
 #define TEST_THREAD_STACK 0x400
 
 /* what a thread and its context take from the pool on this target */
-static mem_t test_thread_alloc_size(process_t * const proc)
-{
-	mem_pool_info_t * const pool = process_get_mem_pool(proc);
-	const mem_t pool_used = mem_get_allocd_size(pool);
-	thread_t * const thread = thread_create(
-			pool,
-			process_get_user_pages(proc),
-			(const fwd_process_t*)proc,
-			2,
-			NULL,
-			0,
-			TEST_THREAD_STACK,
-			"size");
-	kernel_assert("thread creation should work", thread != NULL);
-	const mem_t size = mem_get_allocd_size(pool) - pool_used;
-	thread_exit(thread);
-	return size;
-}
+static mem_t test_thread_alloc_size(process_t * const proc);
 
 /* the thread creation must fail and leave the process as it was */
 static void test_thread_create_fails(process_t * const proc, const uint32_t stack)
@@ -191,6 +174,25 @@ void test_proc_list(void)
 
 	kernel_assert("should be equal", allocated == mem_get_allocd_size(pool));
 	mem_free(mem_get_default_pool(), pool_mem);
+}
+
+static mem_t test_thread_alloc_size(process_t * const proc)
+{
+	mem_pool_info_t * const pool = process_get_mem_pool(proc);
+	const mem_t pool_used = mem_get_allocd_size(pool);
+	thread_t * const thread = thread_create(
+			pool,
+			process_get_user_pages(proc),
+			(const fwd_process_t*)proc,
+			2,
+			NULL,
+			0,
+			TEST_THREAD_STACK,
+			"size");
+	kernel_assert("thread creation should work", thread != NULL);
+	const mem_t size = mem_get_allocd_size(pool) - pool_used;
+	thread_exit(thread);
+	return size;
 }
 
 
