@@ -17,6 +17,9 @@
 
 #define MMU_PAGE_SIZE 	4096
 
+/* unused: VBAR_EL1 locates the vectors, so tgt_get_vector_page returns 0 */
+#define TGT_VECTOR_PAGE_ADDRESS 0xFFFF0000u
+
 #define NUM_L1_ENTRIES 4096
 
 #pragma pack(push,1)

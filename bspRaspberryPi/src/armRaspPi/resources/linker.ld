@@ -10,24 +10,18 @@
 /* http://www.redhat.com/docs/manuals/enterprise/RHEL-4-Manual/gnu-linker/memory.html */
 ENTRY (kernel_start)
 
-__VECTOR_SIZE = 0x40;
 __VECTOR_STACK_SIZE = 0x1000;
 
-MEMORY 
+MEMORY
 {
 	RAM : ORIGIN = 0x00000000, LENGTH = 0x10000000 /* 256MB */
 }
 
 SECTIONS{
 
-	/* interrupt vector table */
-    .ivt (NOLOAD) : {
-        __ivt = .;
-        *(.vectors)
-        . += __VECTOR_SIZE;
-    } > RAM
-    
+    /* nothing below the kernel is mapped (the vectors are high, at 0xFFFF0000) */
     . = 0x8000;
+    __kernel_start = .;
     .entry 0x8000 : {
     	*(.entry)
     } > RAM
@@ -43,7 +37,12 @@ SECTIONS{
         . += __VECTOR_STACK_SIZE;
         __ivtse = .;
     } > RAM
-    
+
+    /* the exception vectors, mapped read-only at 0xFFFF0000 */
+    .vector_page ALIGN (0x1000) (NOLOAD) : {
+        *(.vector_page)
+    } > RAM
+
      /* Block Started by Symbol */
     .bss ALIGN (0x1000) : {
         *(COMMON)

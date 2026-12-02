@@ -27,9 +27,10 @@ typedef struct object_table_t
 object_table_t * obj_table_create(mem_pool_info_t * const pool)
 {
 	object_table_t * table = mem_alloc(pool, sizeof(object_table_t));
-	if (table)
+	if (table && obj_initialse_table(table, pool) != NO_ERROR)
 	{
-		obj_initialse_table(table, pool);
+		mem_free(pool, table);
+		table = NULL;
 	}
 	return table;
 }

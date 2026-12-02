@@ -46,6 +46,13 @@ registry_t * registry_create(mem_pool_info_t * const pool)
 				pool,
 				sizeof(registry_key_t));
 		reg->pool = pool;
+		if (!reg->registry || !reg->registry_waiting_map)
+		{
+			map_delete(reg->registry);
+			map_delete(reg->registry_waiting_map);
+			mem_free(pool, reg);
+			reg = NULL;
+		}
 	}
 	return reg;
 }
@@ -159,39 +166,37 @@ return_t registry_get(
 	return ret;
 }
 
-void registry_wait_for(
+return_t registry_wait_for(
 		registry_t * const reg,
 		object_thread_t * const thread,
 		const char * const name)
 {
 	debug_print(REGISTRY, "Registry: Thread %s is waiting for %s\n", thread_get_name(obj_get_thread(thread)), name);
-	obj_set_thread_waiting(thread, NULL);
-
-	if (reg)
+	if (!reg)
 	{
-		registry_key_t key;
-		util_memset(key, 0, sizeof(key));
-		util_memcpy(key, name, util_strlen(name, MAX_SHARED_OBJECT_NAME_LENGTH));
+		return PARAMETERS_NULL;
+	}
+	registry_key_t key;
+	util_memset(key, 0, sizeof(key));
+	util_memcpy(key, name, util_strlen(name, MAX_SHARED_OBJECT_NAME_LENGTH));
 
-		queue_t * queue = NULL;
-		if (!map_contains_key(reg->registry_waiting_map, key))
+	queue_t * queue = NULL;
+	if (!map_get(reg->registry_waiting_map, key, (void*)(&queue)))
+	{
+		queue = queue_create(reg->pool);
+		if (queue && !map_put(reg->registry_waiting_map, key, queue))
 		{
-			queue = queue_create(reg->pool);
-			if (queue)
-			{
-				map_put(reg->registry_waiting_map, key, queue);
-			}
-		}
-		else
-		{
-			map_get(reg->registry_waiting_map, key, (void*)(&queue));
-		}
-
-		if (queue)
-		{
-			queue_push(queue, thread);
+			queue_delete(queue);
+			queue = NULL;
 		}
 	}
+	/* only wait once someone will wake the thread */
+	if (!queue || !queue_push(queue, thread))
+	{
+		return OUT_OF_MEMORY;
+	}
+	obj_set_thread_waiting(thread, NULL);
+	return NO_ERROR;
 }
 
 return_t registry_remove(

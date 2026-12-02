@@ -36,6 +36,26 @@ static mem_t process_user_size(const tinker_meminfo_t * const meminfo)
 	return page_round_up(meminfo->heap_size) + page_round_up(meminfo->stack_size) + PROCESS_EXTRA_MEMORY;
 }
 
+static void process_free_memory(
+		mem_pool_info_t * const pool,
+		process_t * const process,
+		void * const private_memory,
+		void * const region)
+{
+	if (region)
+	{
+		mem_free(pool, region);
+	}
+	if (private_memory)
+	{
+		mem_free(pool, private_memory);
+	}
+	if (process)
+	{
+		mem_free(pool, process);
+	}
+}
+
 mem_t process_memory_needed(const tinker_meminfo_t * const meminfo)
 {
 	return PRIVATE_POOL_SIZE + process_user_size(meminfo) + PROCESS_PIPE_MEMORY;
@@ -80,10 +100,14 @@ void process_forget_parent(process_t * const process, const process_t * const pa
 	}
 }
 
-static void process_add_mem_sec(
+static bool_t process_add_mem_sec(
 		process_t * const process,
 		mem_section_t * const section)
 {
+	if (!section)
+	{
+		return false;
+	}
 	if (process)
 	{
 		if (is_debug_enabled(PROCESS))
@@ -163,6 +187,7 @@ static void process_add_mem_sec(
 			debug_prints(PROCESS_TRACE, "-------------------------------\n");
 		}
 	}
+	return true;
 }
 
 return_t process_create(
@@ -178,22 +203,32 @@ return_t process_create(
 {
 	const mem_t heap_size = page_round_up(meminfo->heap_size);
 	const mem_t user_size = process_user_size(meminfo);
-	process_t * new_proc = (process_t*)mem_alloc(mempool, sizeof(process_t));
+	process_t * const new_proc = (process_t*)mem_alloc(mempool, sizeof(process_t));
 	void * const private_memory = mem_alloc_aligned(mempool, PRIVATE_POOL_SIZE, MMU_PAGE_SIZE);
 	void * const region = mem_alloc_aligned(mempool, user_size + PROCESS_PIPE_MEMORY, MMU_PAGE_SIZE);
-	return_t ret = NO_ERROR;
-	if (new_proc && private_memory && region)
+	if (!new_proc || !private_memory || !region)
 	{
-		util_memset(new_proc, 0, sizeof(process_t));
-		new_proc->process_id = pid;
-		new_proc->kernel_process = is_kernel;
-		new_proc->parent_pool = mempool;
-		new_proc->scheduler = scheduler;
-		new_proc->alarm_manager = alarm_manager;
-		new_proc->region = (mem_t)region;
+		process_free_memory(mempool, new_proc, private_memory, region);
+		return OUT_OF_MEMORY;
+	}
+	util_memset(new_proc, 0, sizeof(process_t));
+	new_proc->process_id = pid;
+	new_proc->kernel_process = is_kernel;
+	new_proc->parent_pool = mempool;
+	new_proc->scheduler = scheduler;
+	new_proc->alarm_manager = alarm_manager;
+	new_proc->region = (mem_t)region;
+	const uint32_t length = util_strlen(name, MAX_PROCESS_IMAGE_LEN);
+	util_memcpy(new_proc->image, name, length);
+	new_proc->image[length] = '\0';
 
-		/* a private (kernel) pool for page tables, objects and page bookkeeping */
-		mem_init_memory_pool((mem_t)private_memory, PRIVATE_POOL_SIZE, &new_proc->private_pool);
+	/*
+	 * a private (kernel) pool for page tables, objects and page bookkeeping:
+	 * everything below comes from it, so freeing the three allocations above undoes it all
+	 */
+	bool_t ok = mem_init_memory_pool((mem_t)private_memory, PRIVATE_POOL_SIZE, &new_proc->private_pool);
+	if (ok)
+	{
 		new_proc->user_pages = mem_pages_create(new_proc->private_pool, new_proc->region, user_size);
 		new_proc->kernel_pages = mem_pages_create(new_proc->private_pool, new_proc->region + user_size, PROCESS_PIPE_MEMORY);
 		new_proc->heap_start = mem_pages_alloc(new_proc->user_pages, heap_size);
@@ -208,132 +243,140 @@ return_t process_create(
 		{
 			debug_print(PROCESS, "Private pool allocated space is %d after page table\n", mem_get_allocd_size(new_proc->private_pool));
 		}
-		kernel_assert("new process's pool wasn't created from private pool", new_proc->page_table != NULL);
-
-		debug_print(PROCESS, "Process: Allocating memory for page table: %s\n", name);
-		for (int i = 0 ; i < MAX_THREADS ; i++)
-		{
-			new_proc->threads[i] = NULL;
-		}
-		const uint32_t length = util_strlen(name,MAX_PROCESS_IMAGE_LEN);
-		util_memcpy(new_proc->image, name, length);
-		new_proc->image[length] = '\0';
 		new_proc->object_table = obj_table_create(new_proc->private_pool);
-		new_proc->initial_thread = NULL;
-		new_proc->first_section = NULL;
+		new_proc->exit_iterator = new_proc->object_table ? obj_iterator(new_proc->object_table) : NULL;
+		ok = new_proc->user_pages
+				&& new_proc->kernel_pages
+				&& (new_proc->heap_start || !heap_size)
+				&& new_proc->page_table
+				&& new_proc->exit_iterator;
+	}
 
-		mem_t end_of_ram = bsp_get_usable_memory_end();
-		/* identity map of RAM so the kernel can use real addresses under this page table */
-		mem_section_t * const kernel_ram_sec = mem_sec_create(
+	const mem_t end_of_ram = bsp_get_usable_memory_end();
+	const mem_t ram_start = bsp_get_kernel_image_start();
+	/* identity map of RAM so the kernel can use real addresses under this page table */
+	mem_section_t * const kernel_ram_sec = ok ? mem_sec_create(
+			new_proc->private_pool,
+			ram_start,
+			ram_start,
+			(end_of_ram + 1) - ram_start,
+			MMU_RANDOM_ACCESS_MEMORY,
+			MMU_KERNEL_ACCESS,
+			MMU_READ_WRITE,
+			"RAM") : NULL;
+	/* kernel access for the process - mapped but not as a section, freed with the private pool */
+	ok = ok && kernel_ram_sec && (tgt_map_memory(new_proc, kernel_ram_sec) == NO_ERROR);
+	/* kernel only and read only; a section too, so nothing else gets mapped over it */
+	const mem_t vector_page = tgt_get_vector_page();
+	if (ok && vector_page)
+	{
+		mem_section_t * const vector_sec = mem_sec_create(
 				new_proc->private_pool,
-				0,
-				0,
-				end_of_ram + 1,
+				vector_page,
+				TGT_VECTOR_PAGE_ADDRESS,
+				MMU_PAGE_SIZE,
+				MMU_RANDOM_ACCESS_MEMORY,
+				MMU_KERNEL_ACCESS,
+				MMU_READ_ONLY,
+				"VECTORS");
+		ok = process_add_mem_sec(new_proc, vector_sec)
+				&& (tgt_map_memory(new_proc, vector_sec) == NO_ERROR);
+	}
+	while (ksection && ok)
+	{
+		mem_t real = mem_sec_get_real_addr(ksection);
+		// FIXME doesn't take into account app space so will map
+		// other apps
+		if (real > end_of_ram)
+		{
+			ok = process_add_mem_sec(
+					new_proc,
+					mem_sec_create(
+							new_proc->private_pool,
+							real,
+							mem_sec_get_virt_addr(ksection),
+							mem_sec_get_size(ksection),
+							mem_sec_get_mem_type(ksection),
+							MMU_KERNEL_ACCESS,
+							mem_sec_get_access(ksection),
+							mem_sec_get_name(ksection)));
+		}
+		ksection = mem_sec_get_next(ksection);
+	}
+
+	/* create a section for the private memory pool */
+	ok = ok && process_add_mem_sec(
+			new_proc,
+			mem_sec_create(
+				new_proc->private_pool,
+				mem_get_start_addr(new_proc->private_pool),
+				VIRTUAL_ADDRESS_SPACE(is_kernel),
+				mem_get_alloc_size(new_proc->private_pool),
 				MMU_RANDOM_ACCESS_MEMORY,
 				MMU_KERNEL_ACCESS,
 				MMU_READ_WRITE,
-				"RAM");
-		/* kernel access for the process - mapped but not as a section */
-		// FIXME: memory leak on kernel_ram_sec
-		tgt_map_memory(new_proc, kernel_ram_sec);
-		while (ksection)
-		{
-			mem_t real = mem_sec_get_real_addr(ksection);
-			// FIXME doesn't take into account app space so will map
-			// other apps
-			if (real > end_of_ram)
-			{
-				process_add_mem_sec(
-						new_proc,
-						mem_sec_create(
-								new_proc->private_pool,
-								real,
-								mem_sec_get_virt_addr(ksection),
-								mem_sec_get_size(ksection),
-								mem_sec_get_mem_type(ksection),
-								MMU_KERNEL_ACCESS,
-								mem_sec_get_access(ksection),
-								mem_sec_get_name(ksection)));
-			}
-			ksection = mem_sec_get_next(ksection);
-		}
+				"POOL (PRIVATE)"));
 
-		/* create a section for the private memory pool */
-		process_add_mem_sec(
-				new_proc,
-				mem_sec_create(
-					new_proc->private_pool,
-					mem_get_start_addr(new_proc->private_pool),
-					VIRTUAL_ADDRESS_SPACE(is_kernel),
-					mem_get_alloc_size(new_proc->private_pool),
-					MMU_RANDOM_ACCESS_MEMORY,
-					MMU_KERNEL_ACCESS,
-					MMU_READ_WRITE,
-					"POOL (PRIVATE)"));
+	/* the user part of the region: heap, stacks and shared memory (pipe buffers aren't mapped) */
+	ok = ok && process_add_mem_sec(
+			new_proc,
+			mem_sec_create(
+				new_proc->private_pool,
+				new_proc->region,
+				VIRTUAL_ADDRESS_SPACE(is_kernel) + PRIVATE_POOL_SIZE,
+				user_size,
+				MMU_RANDOM_ACCESS_MEMORY,
+				MMU_ALL_ACCESS,
+				MMU_READ_WRITE,
+				"POOL (PUBLIC)"));
 
-		/* the user part of the region: heap, stacks and shared memory (pipe buffers aren't mapped) */
-		process_add_mem_sec(
-				new_proc,
-				mem_sec_create(
-					new_proc->private_pool,
-					new_proc->region,
-					VIRTUAL_ADDRESS_SPACE(is_kernel) + PRIVATE_POOL_SIZE,
-					user_size,
-					MMU_RANDOM_ACCESS_MEMORY,
-					MMU_ALL_ACCESS,
-					MMU_READ_WRITE,
-					"POOL (PUBLIC)"));
-
-		tinker_mempart_t * part = meminfo->first_part;
-		while (part)
-		{
-			process_add_mem_sec(
-					new_proc,
-					mem_sec_create(
-						new_proc->private_pool,
-						part->real,
-						part->virt,
-						part->size,
-						(mmu_memory_t)(part->mem_type),
-						(mmu_privilege_t)(part->priv),
-						(mmu_access_t)(part->access),
-						part->name));
-			part = part->next;
-		}
-
-        extern char * __api;
-        extern char * __api_end;
-        char * api = (char*)&__api;
-        char * eapi = (char*)&__api_end;
-
-        /* create a memory for the SYSCALL code - allocated from the private pool */
-        process_add_mem_sec(
-                new_proc,
-                mem_sec_create(
-                    new_proc->private_pool,
-                    (const uint32_t)api,
-                    (const uint32_t)api,
-                    (const uint32_t)(eapi - api),
-                    MMU_RANDOM_ACCESS_MEMORY,
-					MMU_ALL_ACCESS,
-                    MMU_READ_ONLY,
-					"SYSCALL API"));
-
-		debug_print(PROCESS, "Process: Calling target initialisation for process: %s\n", name);
-		ret = tgt_initialise_process(new_proc);
-		if (ret == NO_ERROR && process)
-		{
-			*process = new_proc;
-		}
-	}
-	else
+	const tinker_mempart_t * part = meminfo->first_part;
+	while (part && ok)
 	{
-		mem_free(mempool, region);
-		mem_free(mempool, private_memory);
-		mem_free(mempool, new_proc);
-		ret = OUT_OF_MEMORY;
+		ok = process_add_mem_sec(
+				new_proc,
+				mem_sec_create(
+					new_proc->private_pool,
+					part->real,
+					part->virt,
+					part->size,
+					(mmu_memory_t)(part->mem_type),
+					(mmu_privilege_t)(part->priv),
+					(mmu_access_t)(part->access),
+					part->name));
+		part = part->next;
 	}
-	return ret;
+
+	extern char * __api;
+	extern char * __api_end;
+	char * api = (char*)&__api;
+	char * eapi = (char*)&__api_end;
+
+	/* create a memory for the SYSCALL code - allocated from the private pool */
+	ok = ok && process_add_mem_sec(
+			new_proc,
+			mem_sec_create(
+				new_proc->private_pool,
+				(const uint32_t)api,
+				(const uint32_t)api,
+				(const uint32_t)(eapi - api),
+				MMU_RANDOM_ACCESS_MEMORY,
+				MMU_ALL_ACCESS,
+				MMU_READ_ONLY,
+				"SYSCALL API"));
+
+	debug_print(PROCESS, "Process: Calling target initialisation for process: %s\n", name);
+	const return_t ret = ok ? tgt_initialise_process(new_proc) : OUT_OF_MEMORY;
+	if (ret != NO_ERROR)
+	{
+		process_free_memory(mempool, new_proc, private_memory, region);
+		return ret;
+	}
+	if (process)
+	{
+		*process = new_proc;
+	}
+	return NO_ERROR;
 }
 
 uint32_t process_get_pid(const process_t * const process)
@@ -483,11 +526,6 @@ bool_t process_add_thread(
 
 	if ( thread_count < MAX_THREADS )
 	{
-		if (process->initial_thread == NULL)
-		{
-			process->initial_thread = thread;
-		}
-
 		// update the thread's id
 		thread_set_tid(thread, thread_id);
 
@@ -499,12 +537,16 @@ bool_t process_add_thread(
 				process->object_table,
 				thread_id,
 				thread,
-				objno);
+				objno) == NO_ERROR;
 
 		if (ret)
 		{
 			thread_set_oid(thread, *objno);
 			process->threads[thread_id] = thread;
+			if (process->initial_thread == NULL)
+			{
+				process->initial_thread = thread;
+			}
 		}
 	}
 	return ret;
@@ -557,9 +599,10 @@ void process_exit(process_t * const process)
 		process->threads[i] = NULL;
 	}
 	// object table
-	map_it_t * const it = obj_iterator(process->object_table);
+	map_it_t * const it = process->exit_iterator;
 	if (it)
 	{
+		map_it_reset(it);
 		object_t * object = NULL;
 		bool_t objects_exist = map_it_get(it, (void**)&object);
 		while (objects_exist)
@@ -701,10 +744,14 @@ static mem_t process_user_bytes(
 		const bool_t write,
 		mem_t * const real)
 {
-	if (process->kernel_process && virt < VIRTUAL_ADDRESS_SPACE(true))
+	/* the kernel process has RAM identity mapped, everything else goes through its sections */
+	const mem_t ram_end = bsp_get_usable_memory_end();
+	if (process->kernel_process
+			&& virt >= bsp_get_kernel_image_start()
+			&& virt <= ram_end)
 	{
 		*real = virt;
-		return 0u - virt;
+		return (ram_end - virt) + 1;
 	}
 	const mem_section_t * section = process->first_section;
 	while (section)

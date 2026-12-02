@@ -26,6 +26,9 @@ return_t tgt_initialise_process(process_t * const process);
 
 tgt_pg_tbl_t * tgt_initialise_page_table(mem_pool_info_t * const pool);
 
+/* real address of the page to map at TGT_VECTOR_PAGE_ADDRESS, 0 if there isn't one */
+mem_t tgt_get_vector_page(void);
+
 return_t tgt_map_memory(
 		const process_t * const process,
 		const mem_section_t * const section);
@@ -34,7 +37,7 @@ void tgt_unmap_memory(
 		const process_t * const process,
 		const mem_section_t * const section);
 
-void tgt_initialise_context(
+return_t tgt_initialise_context(
 		const thread_t * thread,
 		tgt_context_t ** const context,
 		const mem_t exit_function);
@@ -42,6 +45,11 @@ void tgt_initialise_context(
 void tgt_destroy_context(
 		mem_pool_info_t * const pool,
 		tgt_context_t * const context);
+
+/* if process's page table is the active one, switch to fallback's so it can be freed */
+void tgt_leave_page_table(
+		const process_t * const process,
+		const process_t * const fallback);
 
 void tgt_prepare_context(
 		tgt_context_t * const context,

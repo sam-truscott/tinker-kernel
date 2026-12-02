@@ -23,6 +23,13 @@ typedef enum psr_mode
 	PSR_MODE_SYSTEM = 0x1F
 } psr_mode_t;
 
+#define PSR_MODE_MASK 0x1Fu
+
+static inline bool_t arm_is_privileged_psr(const uint32_t psr)
+{
+	return (psr & PSR_MODE_MASK) != PSR_MODE_USER;
+}
+
 uint32_t arm_get_cpsr(void);
 
 void arm_set_cpsr(const uint32_t r);

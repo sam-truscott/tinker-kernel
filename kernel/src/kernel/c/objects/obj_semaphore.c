@@ -204,7 +204,13 @@ return_t obj_create_semaphore(
 		return result;
 	}
 	obj_initialise_object(&no->object, objno, SEMAPHORE_OBJ);
-	regsitery_add(reg, name, process, objno);
+	const return_t reg_result = regsitery_add(reg, name, process, objno);
+	if (reg_result != NO_ERROR)
+	{
+		obj_remove_object(table, objno);
+		sema_release(no);
+		return reg_result;
+	}
 	*objectno = objno;
 	return NO_ERROR;
 }

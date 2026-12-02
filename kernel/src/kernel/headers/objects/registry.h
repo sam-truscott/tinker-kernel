@@ -31,7 +31,7 @@ return_t registry_get(
 		process_t ** process,
 		object_number_t * objno);
 
-void registry_wait_for(
+return_t registry_wait_for(
 		registry_t * const reg,
 		object_thread_t * const thread,
 		const char * const name);

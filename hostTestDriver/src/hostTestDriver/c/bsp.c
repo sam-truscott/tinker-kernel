@@ -14,7 +14,15 @@
 #include "tinker_api_errors.h"
 #include "memory/mem_pool.h"
 
+/* process.h clashes with the host's headers, so only what the context stubs use */
+typedef struct thread_t thread_t;
+typedef struct process_t process_t;
+process_t * thread_get_parent(const thread_t * const thread);
+mem_pool_info_t * process_get_mem_pool(const process_t * const process);
+
 #define HOST_MEMORY_SIZE 4 * 1024 * 1024
+/* about the size of the ARM context, so allocation failures unwind as they would on target */
+#define HOST_CONTEXT_SIZE 68
 
 static mem_t memory = 0;
 
@@ -46,6 +54,16 @@ mem_t bsp_get_usable_memory_end()
 	return ((mem_t)memory) + HOST_MEMORY_SIZE;
 }
 
+mem_t bsp_get_kernel_image_start()
+{
+	return 0;
+}
+
+mem_t tgt_get_vector_page()
+{
+	return 0;
+}
+
 void bsp_enable_schedule_timer() {}
 
 unsigned int tgt_get_syscall_param()
@@ -59,13 +77,30 @@ void tgt_unmap_memory() {}
 return_t tgt_initialise_process() { return NO_ERROR; }
 void tgt_load_context() {}
 void tgt_save_context() {}
-void tgt_initialise_context() {}
+return_t tgt_initialise_context(
+		const thread_t * const thread,
+		tgt_context_t ** const context,
+		const mem_t exit_function)
+{
+	(void)exit_function;
+	*context = mem_alloc(process_get_mem_pool(thread_get_parent(thread)), HOST_CONTEXT_SIZE);
+	return *context ? NO_ERROR : OUT_OF_MEMORY;
+}
 void tgt_set_context_param() {}
 void tgt_disable_external_interrupts() {}
 void tgt_enter_usermode() {}
 void tgt_wait_for_interrupt() {raise(SIGABRT);}
 void tgt_prepare_context() {}
-void tgt_destroy_context() {}
+void tgt_leave_page_table() {}
+void tgt_destroy_context(
+		mem_pool_info_t * const pool,
+		tgt_context_t * const context)
+{
+	if (context)
+	{
+		mem_free(pool, context);
+	}
+}
 void tgt_get_context_stack_pointer() {}
 void bsp_write_debug_char(char c)
 {

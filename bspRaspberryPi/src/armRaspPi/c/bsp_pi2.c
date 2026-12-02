@@ -17,6 +17,8 @@
 
 #include "kernel_initialise.h"
 #include "kernel_assert.h"
+#include "kernel_panic.h"
+#include "memory/mem_pool.h"
 #include "interrupts/interrupt_manager.h"
 #include "scheduler/scheduler.h"
 #include "process/process_list.h"
@@ -34,6 +36,10 @@
 #include "memory/mem_section.h"
 
 #define UART_DEVICE_NAME "/dev/char/bcm2835_uart"
+/* the boot page table and a pool for its second level tables, past the end of usable memory */
+#define BOOT_PAGE_TABLE_ADDRESS 0x02000000u
+#define BOOT_POOL_SIZE (16 * 1024)
+#define BOOT_POOL_ADDRESS (BOOT_PAGE_TABLE_ADDRESS + sizeof(tgt_pg_tbl_t))
 
 static timer_t bcm2835_scheduler_timer;
 static timer_t bcm2835_system_timer;
@@ -43,6 +49,17 @@ static intc_t * bcm2835_intc = NULL;
 static kernel_device_t uart;
 static interrupt_controller_t * interrupt_controller = NULL;
 static time_manager_t * time_manager = NULL;
+
+/* a fault in the kernel may have left its state half updated, so it mustn't carry on */
+static void bsp_abort(tgt_context_t * const context)
+{
+	if (arm_is_privileged_psr(context->cpsr))
+	{
+		error_print("Abort in privileged mode (cpsr %x)\n", context->cpsr);
+		kernel_panic();
+	}
+	int_fatal_program_error_interrupt(interrupt_controller, context);
+}
 
 void bsp_initialise(void)
 {
@@ -80,23 +97,43 @@ void bsp_initialise(void)
 	}
 
 	{
-		tgt_pg_tbl_t * pg_table = (tgt_pg_tbl_t*)0x02000000;
+		tgt_pg_tbl_t * const pg_table = (tgt_pg_tbl_t*)BOOT_PAGE_TABLE_ADDRESS;
 		util_memset(pg_table, 0, sizeof(tgt_pg_tbl_t));
+		mem_pool_info_t * boot_pool = NULL;
+		const bool_t boot_pool_ok = mem_init_memory_pool(BOOT_POOL_ADDRESS, BOOT_POOL_SIZE, &boot_pool);
+		kernel_assert("Boot pool not initialised", boot_pool_ok);
 		mem_section_t sec;
 		{
-			// map the ram
+			// map the ram, leaving everything below the kernel unmapped so NULL accesses fault
 			debug_prints(TARGET, "RAM\n");
+			const mem_t ram_start = bsp_get_kernel_image_start();
 			mem_sec_initialise(
 					&sec,
 					NULL,
-					0,
-					0,
-					0x08000000,
+					ram_start,
+					ram_start,
+					0x08000000 - ram_start,
 					MMU_RANDOM_ACCESS_MEMORY,
 					MMU_ALL_ACCESS,
 					MMU_READ_WRITE,
 					"RAM");
-			arm_map_memory(NULL, pg_table, &sec);
+			const return_t map_result = arm_map_memory(boot_pool, pg_table, &sec);
+			kernel_assert("Boot memory not mapped", map_result == NO_ERROR);
+		}
+		{
+			debug_prints(TARGET, "VECTORS\n");
+			mem_sec_initialise(
+					&sec,
+					NULL,
+					tgt_get_vector_page(),
+					TGT_VECTOR_PAGE_ADDRESS,
+					MMU_PAGE_SIZE,
+					MMU_RANDOM_ACCESS_MEMORY,
+					MMU_KERNEL_ACCESS,
+					MMU_READ_ONLY,
+					"VECTORS");
+			const return_t map_result = arm_map_memory(boot_pool, pg_table, &sec);
+			kernel_assert("Boot memory not mapped", map_result == NO_ERROR);
 		}
 		{
 			// map device space for uart
@@ -111,7 +148,8 @@ void bsp_initialise(void)
 					MMU_ALL_ACCESS,
 					MMU_READ_WRITE,
 					"RAM (UART)");
-			arm_map_memory(NULL, pg_table, &sec);
+			const return_t map_result = arm_map_memory(boot_pool, pg_table, &sec);
+			kernel_assert("Boot memory not mapped", map_result == NO_ERROR);
 		}
 		if (is_debug_enabled(TARGET))
 		{
@@ -122,6 +160,8 @@ void bsp_initialise(void)
 		arm_set_translation_table_base(pg_table);
 		arm_enable_mmu(false);
 		arm_invalidate_all_tlbs();
+		/* only once the MMU is on: nothing is at 0xFFFF0000 in physical memory */
+		arm_vec_use_high_vectors();
 		if (is_debug_enabled(TARGET))
 		{
 			early_uart_put("MMU on\n");
@@ -212,8 +252,9 @@ static void arm_vec_handler(arm_vec_t type, uint32_t contextp)
 	switch(type)
 	{
 	case VECTOR_DATA_ABORT:
-		error_print("Data Abort sp=[%x] pc=[%x], lr=[%x]\n", context->sp, context->pc, context->lr);
-		int_fatal_program_error_interrupt(interrupt_controller, context);
+		error_print("Data Abort sp=[%x] pc=[%x], lr=[%x], address=[%x], status=[%x]\n",
+				context->sp, context->pc, context->lr, arm_get_data_fault_address(), arm_get_data_fault_status());
+		bsp_abort(context);
 		break;
 	case VECTOR_RESET:
 		error_print("Reset sp=[%x] pc=[%x], lr=[%x]\n", context->sp, context->pc, context->lr);
@@ -225,7 +266,7 @@ static void arm_vec_handler(arm_vec_t type, uint32_t contextp)
 		break;
 	case VECTOR_PRETECH_ABORT:
 		error_print("Prefetch sp=[%x] pc=[%x], lr=[%x]\n", context->sp, context->pc, context->lr);
-		int_fatal_program_error_interrupt(interrupt_controller, context);
+		bsp_abort(context);
 		break;
 	case VECTOR_RESERVED:
 		error_print("Reserved sp=[%x] pc=[%x], lr=[%x]\n", context->sp, context->pc, context->lr);
@@ -306,6 +347,12 @@ mem_t bsp_get_usable_memory_start()
 {
 	extern uint32_t __text_end;
 	return (mem_t)&__text_end;
+}
+
+mem_t bsp_get_kernel_image_start(void)
+{
+	extern uint32_t __kernel_start;
+	return (mem_t)&__kernel_start;
 }
 
 mem_t bsp_get_usable_memory_end()

@@ -37,39 +37,33 @@ thread_t * thread_create(
 		const char * const name)
 {
 	thread_t * const thread = mem_alloc(pool, sizeof(thread_t));
-	if (thread)
+	if (!thread)
 	{
-		util_memset(thread, 0, sizeof(thread_t));
-		thread->parent = (process_t*)parent;
-		thread->thread_id = 0;
-		thread->priority = priority;
-		thread->entry_point = entry_point;
-		thread->flags = flags;
-		thread->stack = (void*)mem_pages_alloc(pages, stack);
-		if (thread->stack)
-		{
-			util_memset(thread->stack, 0, stack);
-		}
-		util_strcpy(thread->name, name, MAX_THREAD_NAME_LEN);
-		debug_print(PROCESS, "Process: Created thread %s with stack size %x at %x\n", name, stack, thread->stack);
-		if (thread->stack)
-		{
-			thread->stack_size = stack;
-			thread->state = THREAD_READY;
-			/*
-			 * We need to ensure that the context information is configured properly
-			 */
-			thread_setup_stack(thread);
-			tgt_initialise_context(
-					thread,
-					&thread->context,
-					(const mem_t)thread_end);
-		}
-		else
-		{
-			thread->stack_size = 0;
-			thread->state = THREAD_NOT_CREATED;
-		}
+		return NULL;
+	}
+	util_memset(thread, 0, sizeof(thread_t));
+	thread->stack = (void*)mem_pages_alloc(pages, stack);
+	if (!thread->stack)
+	{
+		mem_free(pool, thread);
+		return NULL;
+	}
+	util_memset(thread->stack, 0, stack);
+	thread->parent = (process_t*)parent;
+	thread->thread_id = 0;
+	thread->priority = priority;
+	thread->entry_point = entry_point;
+	thread->flags = flags;
+	thread->stack_size = stack;
+	thread->state = THREAD_READY;
+	util_strcpy(thread->name, name, MAX_THREAD_NAME_LEN);
+	debug_print(PROCESS, "Process: Created thread %s with stack size %x at %x\n", name, stack, thread->stack);
+	thread_setup_stack(thread);
+	if (tgt_initialise_context(thread, &thread->context, (const mem_t)thread_end) != NO_ERROR)
+	{
+		mem_pages_free(pages, (mem_t)thread->stack);
+		mem_free(pool, thread);
+		return NULL;
 	}
 	return thread;
 }

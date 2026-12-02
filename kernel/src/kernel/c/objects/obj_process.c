@@ -16,6 +16,7 @@
 #include "process/process_list.h"
 #include "memory/memory_manager.h"
 #include "utils/util_memset.h"
+#include "tgt.h"
 
 typedef struct object_process_t
 {
@@ -56,10 +57,10 @@ return_t obj_create_process(
 		if (table)
 		{
 			no = (object_process_t*)mem_alloc(pool, sizeof(object_process_t));
-			util_memset(no, 0, sizeof(object_process_t));
 			debug_print(PROCESS, "Objects: Creating process, address is %x\n", no);
 			if (no)
 			{
+				util_memset(no, 0, sizeof(object_process_t));
 				object_number_t objno;
 				result = obj_add_object(table, (object_t*)no, &objno);
 				if (result == NO_ERROR)
@@ -132,6 +133,7 @@ void obj_process_exit(object_process_t * const o)
 	proc_list_t * const proc_list = o->proc_list;
 	obj_delete_process(o);
 	proc_delete_proc(proc_list, proc);
+	tgt_leave_page_table(proc, proc_get_kernel_process(proc_list));
 	process_exit(proc);
 }
 

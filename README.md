@@ -208,6 +208,7 @@ These are the things I need to address in a rough order:
   * Target time is too small, even when increased, didn't fire
 * Kernel: Object lifetime across processes - registry holds raw `process_t*` + object number, pipes/semaphores/shm/timers reference each other with no refcount or generation; recurring use-after-free class (shm delete, semaphore dangling, timer UAF)
   * Fix centrally: refcounted objects or generation-tagged handles so stale handles fail cleanly
+  * Open: registry waiters - opening a pipe name that isn't registered yet queues a raw `object_thread_t*` (`registry_wait_for`); nothing removes it when the thread/process exits, so a later `registry_add` of that name wakes a freed thread (unprivileged UAF write)
 * Kernel: Heap allocation on scheduler/IPC hot paths (`list_it_create` in `insert_lower_priority_queue_to_stack`, queue nodes, alarms) - unbounded latency and OOM inside the scheduler (unchecked)
   * Scheduler allocates from the global default pool, so one process exhausting the kernel heap affects all
   * Use intrusive list nodes embedded in `thread_t` / fixed arrays

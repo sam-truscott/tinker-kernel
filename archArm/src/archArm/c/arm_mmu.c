@@ -85,6 +85,7 @@ typedef struct l2_tbl
 
 #define PAGE_TABLE_ALIGNMENT 128 * 1024
 #define PAGE_ENTRY_ALIGNMENT 4 * 1024
+#define ARM_TTBR_BASE_MASK 0xFFFFC000u
 
 // mmu_privilege_t -> AP
 static const uint8_t ap_bits[4] =
@@ -525,9 +526,30 @@ void arm_set_translation_table_base(tgt_pg_tbl_t * const base)
 	arm_set_translation_control(0);
 }
 
+tgt_pg_tbl_t * arm_get_translation_table_base(void)
+{
+	uint32_t ttbr;
+	asm volatile("mrc p15, 0, %[ttbr], c2, c0, 0" : [ttbr]"=r" (ttbr));
+	return (tgt_pg_tbl_t*)(ttbr & ARM_TTBR_BASE_MASK);
+}
+
 uint32_t arm_get_cp15_c1(void)
 {
 	uint32_t r;
 	asm volatile("mrc p15, 0, %[ps], c1, c0, 0" : [ps]"=r" (r));
+	return r;
+}
+
+uint32_t arm_get_data_fault_address(void)
+{
+	uint32_t r;
+	asm volatile("mrc p15, 0, %[far], c6, c0, 0" : [far]"=r" (r));
+	return r;
+}
+
+uint32_t arm_get_data_fault_status(void)
+{
+	uint32_t r;
+	asm volatile("mrc p15, 0, %[fsr], c5, c0, 0" : [fsr]"=r" (r));
 	return r;
 }

@@ -45,5 +45,7 @@ typedef void arm_vec_handler_t(arm_vec_t type, uint32_t contextp);
 
 void arm_vec_install(arm_vec_t vector, arm_vec_handler_t * const handler);
 
+void arm_vec_use_high_vectors(void);
+
 
 #endif /* ARM_VEC_H_ */

@@ -39,6 +39,9 @@ mem_t bsp_get_usable_memory_start(void);
 
 mem_t bsp_get_usable_memory_end(void);
 
+/* nothing below this is mapped, so a NULL pointer access faults */
+mem_t bsp_get_kernel_image_start(void);
+
 void bsp_write_debug_char(const char c);
 
 #endif /* BOARD_SUPPORT_H_ */
