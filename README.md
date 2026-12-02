@@ -91,7 +91,17 @@ Then execute:
     PATH=$PATH:~/git/tinker-kernel/aarch64-elf/bin/
     ./gradlew makeInstallBintutilsAArch64 makeInstallGccStage1Aarch64 makeInstallNewlibArm makeInstallGccStage3Arm weaveApiAarch64 makeInstallGdbArm
 
-You should then have a toolchain in 'arm-eabi'.
+You should then have a toolchain in 'arm-eabi'. To install it elsewhere pass `-PtoolchainDir=/some/dir` (the toolchain then goes in `/some/dir/arm-eabi`); keep passing it so `weaveApiArm` re-weaves the same toolchain.
+
+## Docker image
+
+The `Dockerfile` builds the arm-eabi toolchain above (including `weaveApiArm` and gdb) into `/opt/tinker`, along with a JDK, host gcc and `qemu-system-arm`, so the kernel, test programs and utilBuilder can be built and run under QEMU without building the toolchain. GitHub Actions publishes it to `ghcr.io/sam-truscott/tinker-kernel-toolchain` when the toolchain build files change on master.
+
+    docker build -t tinker-toolchain .        # or: docker pull ghcr.io/sam-truscott/tinker-kernel-toolchain
+    docker run --rm -it -v "$PWD":/work tinker-toolchain
+    ./gradlew armRaspPi2DebugExecutable       # inside the container
+
+Inside the container `toolchainDir` is already set to `/opt/tinker`. libc is woven with the Tinker API as it was when the image was built; after changing the API run `./gradlew weaveApiArm` (it only changes the container, not the image). The container runs as root, so add `--user "$(id -u):$(id -g)"` to keep build outputs owned by you.
 
 # Loading / Packaging
 
