@@ -1,0 +1,36 @@
+{
+  "env": {
+    "tinkerIncludes": [
+      "${workspaceFolder}/base/src/base/headers",
+      "${workspaceFolder}/api/src/api/headers",
+      "${workspaceFolder}/kernel/src/kernel/headers",
+      "${workspaceFolder}/kernel/src/kernelTests/headers",
+      "${workspaceFolder}/archArm/src/archArm/headers",
+      "${workspaceFolder}/driverSocBcm2835/src/driverTimerBcm2835/headers",
+      "${workspaceFolder}/driverSocBcm2835/src/driverIntcBcm2835/headers",
+      "${workspaceFolder}/driverSocBcm2835/src/driverSerialBcm2835/headers",
+      "${workspaceFolder}/libelf/src/libelf/headers"
+    ]
+  },
+  "configurations": [
+    {
+      "name": "Pi 2 (ARMv7, debug)",
+      "compilerPath": "/opt/tinker/arm-eabi/bin/arm-eabi-gcc",
+      "compilerArgs": ["-marm", "-march=armv7-a", "-mfpu=vfp", "-mfloat-abi=hard", "-ffreestanding"],
+      "includePath": ["${tinkerIncludes}", "${workspaceFolder}/archArm/src/archArm/headers/arm7"],
+      "defines": ["BUILDING_KERNEL", "DEBUG_KERNEL_ONLY", "KERNEL_DEBUGGING", "DEBUG_VALUE=0x0", "KERNEL_SHELL", "KERNEL_SHELL_DEBUG"],
+      "cStandard": "gnu23",
+      "intelliSenseMode": "gcc-arm"
+    },
+    {
+      "name": "Pi 1 (ARMv5, debug)",
+      "compilerPath": "/opt/tinker/arm-eabi/bin/arm-eabi-gcc",
+      "compilerArgs": ["-marm", "-march=armv5te", "-mfloat-abi=soft", "-ffreestanding"],
+      "includePath": ["${tinkerIncludes}", "${workspaceFolder}/archArm/src/archArm/headers/arm5"],
+      "defines": ["BUILDING_KERNEL", "DEBUG_KERNEL_ONLY", "KERNEL_DEBUGGING", "DEBUG_VALUE=0x0", "KERNEL_SHELL", "KERNEL_SHELL_DEBUG"],
+      "cStandard": "gnu23",
+      "intelliSenseMode": "gcc-arm"
+    }
+  ],
+  "version": 4
+}

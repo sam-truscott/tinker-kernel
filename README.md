@@ -103,6 +103,18 @@ The `Dockerfile` builds the arm-eabi toolchain above (including `weaveApiArm` an
 
 Inside the container `toolchainDir` is already set to `/opt/tinker`. libc is woven with the Tinker API as it was when the image was built; after changing the API run `./gradlew weaveApiArm` (it only changes the container, not the image). The container runs as root, so add `--user "$(id -u):$(id -g)"` to keep build outputs owned by you.
 
+Each interactive shell prints where the tools are (`/opt/tinker/README`, from `docker/README`).
+
+## VS Code dev container
+
+`.devcontainer/devcontainer.json` uses the published image (to build it locally instead, see the comment in that file) and needs Docker plus the Dev Containers extension. From WSL, open the repo with Remote-WSL first and then "Reopen in Container", so the checkout stays on the WSL filesystem.
+
+- Runs as a non-root `vscode` user remapped to your UID, so build outputs in the checkout stay owned by you.
+- The Gradle cache is kept in the `tinker-gradle-caches` volume across container rebuilds.
+- `.vscode/c_cpp_properties.json` has Pi 2 and Pi 1 IntelliSense configurations using the image's `arm-eabi-gcc` (these paths only exist inside the container).
+- `.vscode/tasks.json` builds the Pi 2 debug kernel (the default build task) and runs it in QEMU.
+- `.vscode/launch.json` "Debug Pi 2 kernel in QEMU" builds the kernel, starts QEMU halted waiting for gdb on port 1234 with the serial console in the task terminal, attaches `arm-eabi-gdb`, and stops QEMU when debugging ends.
+
 # Loading / Packaging
 
 The packager will create a binary image with the kernel followed by user-land processes or servers:

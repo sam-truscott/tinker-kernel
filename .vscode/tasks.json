@@ -1,0 +1,42 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build Pi 2 kernel (debug)",
+      "type": "shell",
+      "command": "./gradlew armRaspPi2DebugExecutable",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "Run Pi 2 kernel in QEMU",
+      "type": "shell",
+      "command": "qemu-system-arm -machine raspi2b -kernel bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 -serial stdio -display none -no-reboot",
+      "dependsOn": "Build Pi 2 kernel (debug)",
+      "problemMatcher": []
+    },
+    {
+      // Used by launch.json: QEMU halted (-S) until gdb attaches on :1234; serial console in this terminal
+      "label": "Start QEMU for gdb (Pi 2)",
+      "type": "shell",
+      "command": "echo 'QEMU waiting for gdb on :1234' && exec qemu-system-arm -machine raspi2b -kernel bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 -gdb tcp::1234 -S -serial stdio -display none -no-reboot -no-shutdown",
+      "dependsOn": "Build Pi 2 kernel (debug)",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "qemu",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": {
+          "activeBegins": true,
+          "beginsPattern": "^QEMU waiting for gdb",
+          "endsPattern": "^QEMU waiting for gdb"
+        }
+      }
+    },
+    {
+      "label": "Stop QEMU",
+      "type": "shell",
+      "command": "pkill -x qemu-system-arm || true",
+      "problemMatcher": []
+    }
+  ]
+}

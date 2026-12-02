@@ -9,6 +9,7 @@ on:
     paths: &toolchain-paths
       - Dockerfile
       - .dockerignore
+      - docker/**
       - .github/workflows/toolchain-image.yml
       - binutils/build.gradle
       - gcc/build.gradle

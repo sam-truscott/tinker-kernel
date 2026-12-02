@@ -1,0 +1,15 @@
+Tinker Kernel build environment
+-------------------------------
+  arm-eabi-gcc   /opt/tinker/arm-eabi/bin/arm-eabi-gcc
+  arm-eabi-gdb   /opt/tinker/arm-eabi/bin/arm-eabi-gdb
+  binutils       /opt/tinker/arm-eabi/bin/arm-eabi-{as,ld,ar,objdump,objcopy,nm,readelf}
+  newlib         /opt/tinker/arm-eabi/arm-eabi/lib/libc.a, /opt/tinker/arm-eabi/arm-eabi/include
+  qemu           /usr/bin/qemu-system-arm
+  gradle         ./gradlew in the repo (or /usr/local/bin/gradle), GRADLE_USER_HOME=/opt/gradle
+  java           /usr/bin/java (OpenJDK 21)
+
+  ./gradlew armRaspPi2DebugExecutable    Pi 2 kernel -> bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2
+  ./gradlew weaveApiArm                  re-weave libc after changing the Tinker API
+  qemu-system-arm -machine raspi2b -kernel bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 -serial stdio -display none -no-reboot
+
+  This message: cat /opt/tinker/README
