@@ -54,7 +54,7 @@ unsigned int tgt_get_syscall_param()
 }
 void tgt_set_syscall_return() {}
 tgt_pg_tbl_t* tgt_initialise_page_table(mem_pool_info_t * const pool) { return mem_alloc(pool, 4); }
-void tgt_map_memory() {}
+return_t tgt_map_memory() { return NO_ERROR; }
 void tgt_unmap_memory() {}
 return_t tgt_initialise_process() { return NO_ERROR; }
 void tgt_load_context() {}

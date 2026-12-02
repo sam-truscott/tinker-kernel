@@ -52,12 +52,13 @@ return_t obj_pipe_send_message(
 		const uint32_t message_size,
 		const bool_t block);
 
+/* message and message_size are virtual addresses in the thread's process */
 return_t obj_pipe_receive_message(
 		object_pipe_t * const pipe,
 		object_thread_t * const thread,
-		void * const message,
-		uint32_t * const message_size,
-		uint32_t max_size,
+		const mem_t message,
+		const mem_t message_size,
+		const uint32_t max_size,
 		const bool_t block);
 
 const char * obj_pipe_get_name(const object_pipe_t * const pipe);

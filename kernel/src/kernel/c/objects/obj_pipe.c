@@ -8,20 +8,25 @@
  */
 #include "objects/obj_pipe.h"
 
+#include "config.h"
 #include "tgt_types.h"
 #include "tgt.h"
 #include "objects/object_private.h"
+#include "process/thread.h"
 #include "utils/util_strlen.h"
 #include "utils/util_memcpy.h"
 #include "utils/util_memset.h"
 #include "utils/collections/unbounded_list.h"
 #include "console/print_out.h"
 
+/* the receiver's buffers are virtual so they can be checked again when a message arrives */
 typedef struct rx_blocked
 {
 	object_thread_t * blocked_owner;
-	void * message;
-	uint32_t * message_size;
+	process_t * process;
+	mem_t message;
+	mem_t message_size;
+	uint32_t max_size;
 } rx_blocked_t;
 
 typedef struct rx_data
@@ -58,6 +63,25 @@ typedef struct object_pipe_t
 
 static return_t obj_pipe_received_message(object_pipe_t * const pipe);
 
+static return_t pipe_alloc_buffer(
+		process_t * const process,
+		const uint32_t message_size,
+		const uint32_t messages,
+		uint8_t ** const memory);
+
+static bool_t pipe_fits_readers(
+		const object_pipe_t * const pipe,
+		const uint32_t message_size);
+
+static return_t pipe_copy_to_user(
+		const object_pipe_t * const pipe,
+		const process_t * const process,
+		const mem_t message,
+		const mem_t message_size,
+		const uint32_t max_size);
+
+static void pipe_unlink(object_pipe_t * const pipe);
+
 object_pipe_t * obj_cast_pipe(void * const o)
 {
 	object_pipe_t * result = NULL;
@@ -83,11 +107,14 @@ object_number_t obj_pipe_get_oid
 	return oid;
 }
 
-static bool_t pipe_can_receive(const object_pipe_t * const pipe)
+static bool_t pipe_can_receive(
+		const object_pipe_t * const pipe,
+		const uint32_t message_size)
 {
 	return pipe
 			&& ((pipe->direction == PIPE_RECEIVE || pipe->direction == PIPE_SEND_RECEIVE)
-			&& pipe->rx_data.free_messages > 0);
+			&& pipe->rx_data.free_messages > 0
+			&& message_size <= pipe->rx_data.message_size);
 }
 
 static uint32_t align(uint32_t a, uint32_t b)
@@ -104,11 +131,67 @@ static uint32_t align(uint32_t a, uint32_t b)
 	return aligned_size;
 }
 
+/* each slot holds the message's size then the message */
+static uint32_t pipe_slot_size(const uint32_t message_size)
+{
+	return align(message_size, sizeof(uint32_t)) + sizeof(uint32_t);
+}
+
+/* whole pages for the ring, or 0 if it's empty or larger than a process's pipe memory */
+static mem_t pipe_buffer_size(
+		const uint32_t message_size,
+		const uint32_t messages)
+{
+	if (message_size == 0 || messages == 0 || message_size > PROCESS_PIPE_MEMORY)
+	{
+		return 0;
+	}
+	const uint64_t total = (uint64_t)pipe_slot_size(message_size) * messages;
+	return (total > PROCESS_PIPE_MEMORY) ? 0 : (mem_t)((total + (MMU_PAGE_SIZE - 1)) & ~(uint64_t)(MMU_PAGE_SIZE - 1));
+}
+
+/* a pipe is added to a peer's list at most once, but the bound makes sure this ends */
+static void pipe_list_remove_all(
+		list_t * const list,
+		object_pipe_t * const pipe)
+{
+	const uint32_t count = list_size(list);
+	bool_t removed = true;
+	for (uint32_t pass = 0 ; pass < count && removed ; pass++)
+	{
+		removed = list_remove_item(list, pipe);
+	}
+}
+
+/* wakes a blocked thread and sets the result its system call returns */
+static void pipe_wake(
+		object_thread_t * const thread,
+		const return_t result)
+{
+	thread_set_syscall_return(obj_get_thread(thread), result);
+	obj_set_thread_ready(thread);
+}
+
+/* lets a sender blocked on a full receiver retry; it no longer refers to its thread either way */
+static void pipe_notify_sender(object_pipe_t * const sender)
+{
+	object_thread_t * const thread = sender->tx_data.sending_thread;
+	sender->tx_data.sending_thread = NULL;
+	if (obj_thread_is_waiting_on(thread, (object_t*)sender))
+	{
+		obj_set_thread_ready(thread);
+	}
+}
+
 static void pipe_receive_message(
 		object_pipe_t * const receiver,
 		const void * message,
 		const uint32_t message_size)
 {
+	if (!pipe_can_receive(receiver, message_size))
+	{
+		return;
+	}
 	if (is_debug_enabled(PIPE))
 	{
 		debug_print(PIPE, "PipeW: Writing size (%d) to %x and data to %x\n",
@@ -128,11 +211,8 @@ static void pipe_receive_message(
 	}
 	else
 	{
-		// write the buffer size
 		receiver->rx_data.write_msg_position++;
-		uint32_t aligned_size = align(receiver->rx_data.message_size, sizeof(uint32_t));
-		debug_print(PIPE, "Increasing by 4 + aligned size of %d\n", aligned_size);
-		receiver->rx_data.write_msg_ptr += (aligned_size + sizeof(uint32_t));
+		receiver->rx_data.write_msg_ptr += pipe_slot_size(receiver->rx_data.message_size);
 	}
 #if defined (KERNEL_DEBUGGING)
 	const uint32_t old_free = receiver->rx_data.free_messages;
@@ -148,13 +228,20 @@ static void pipe_receive_message(
 	if (obj_thread_is_waiting_on(receiver->rx_data.blocked_info.blocked_owner, (object_t*)receiver))
 	{
 		debug_prints(PIPE_TRACE, "PipeW: Blocked owner - resuming them\n");
-		obj_set_thread_ready(receiver->rx_data.blocked_info.blocked_owner);
-		receiver->rx_data.blocked_info.blocked_owner = NULL;
-		util_memcpy(receiver->rx_data.blocked_info.message_size, receiver->rx_data.read_msg_ptr, sizeof(uint32_t));
-		util_memcpy(receiver->rx_data.blocked_info.message, receiver->rx_data.read_msg_ptr + sizeof(uint32_t), *receiver->rx_data.blocked_info.message_size);
-		obj_pipe_received_message(receiver);
-		receiver->rx_data.blocked_info.message = NULL;
-		receiver->rx_data.blocked_info.message_size = NULL;
+		/* the buffer was empty, so this is the oldest message */
+		const rx_blocked_t blocked = receiver->rx_data.blocked_info;
+		util_memset(&receiver->rx_data.blocked_info, 0, sizeof(rx_blocked_t));
+		const return_t result = pipe_copy_to_user(
+				receiver,
+				blocked.process,
+				blocked.message,
+				blocked.message_size,
+				blocked.max_size);
+		if (result == NO_ERROR)
+		{
+			obj_pipe_received_message(receiver);
+		}
+		pipe_wake(blocked.blocked_owner, result);
 	}
 }
 
@@ -170,26 +257,26 @@ static inline bool_t pipe_is_sender(const object_pipe_t * const pipe)
 
 static bool_t pipe_can_send_to_all(
 		const object_pipe_t * const pipe,
+		const uint32_t message_size,
 		const bool_t blocking)
 {
-	list_it_t * it = list_it_create(pipe->tx_data.readers);
-	object_pipe_t * receiver = NULL;
 	bool_t can_send_all = true;
-
-	if (list_it_get(it, &receiver))
+	const uint32_t count = list_size(pipe->tx_data.readers);
+	for (uint32_t index = 0 ; index < count ; index++)
 	{
-		while (receiver)
+		object_pipe_t * receiver = NULL;
+		if (list_get(pipe->tx_data.readers, index, &receiver)
+				&& receiver
+				&& !pipe_can_receive(receiver, message_size))
 		{
-			const bool_t can_send_pipe = pipe_can_receive(receiver);
-			if (!can_send_pipe && blocking)
+			can_send_all = false;
+			/* the receiver notifies its senders when it has space */
+			if (blocking && !list_contains(receiver->rx_data.senders, (object_pipe_t*)pipe))
 			{
 				list_add(receiver->rx_data.senders, (object_pipe_t*)pipe);
 			}
-			can_send_all = (!can_send_all) ? can_send_all : can_send_pipe;
-			list_it_next(it, &receiver);
 		}
 	}
-	list_it_delete(it);
 	// if there's no one to send to then in pub/sub we're good
 	return can_send_all;
 }
@@ -232,43 +319,23 @@ return_t obj_create_pipe(
 				}
 				// fall through
 			case PIPE_RECEIVE:
-			{
-				if ((message_size % 4) != 0)
+				if (result == NO_ERROR && (message_size % 4) != 0)
 				{
 					result = PIPE_MESSAGE_SIZE_NOT_ALIGNED;
 				}
-				uint32_t total_size;
 				if (result == NO_ERROR)
 				{
-					total_size = (message_size * messages) + (messages * sizeof(uint32_t));
-					while ((total_size % MMU_PAGE_SIZE) != 0)
-					{
-						total_size++;
-					}
-					memory = (uint8_t*)mem_pages_alloc(process_get_kernel_pages(process), total_size);
-					if (!memory)
+					result = pipe_alloc_buffer(process, message_size, messages, &memory);
+					debug_print(PIPE_TRACE, "PipeC: Memory at %x\n", memory);
+				}
+				if (result == NO_ERROR)
+				{
+					rx_queue = list_create(pool);
+					if (!rx_queue)
 					{
 						result = OUT_OF_MEMORY;
 					}
 				}
-				else
-				{
-					total_size = 0;
-				}
-				if (result == NO_ERROR && total_size > 0)
-				{
-					debug_print(PIPE_TRACE, "PipeC: Memory at %x\n", memory);
-					if (result == NO_ERROR)
-					{
-						util_memset(memory, 0, total_size);
-						rx_queue = list_create(pool);
-						if (!rx_queue)
-						{
-							result = OUT_OF_MEMORY;
-						}
-					}
-				}
-			}
 				break;
 			case PIPE_SEND:
 				tx_queue = list_create(pool);
@@ -318,10 +385,6 @@ return_t obj_create_pipe(
 				{
 					mem_free(pool, no);
 				}
-			}
-			else
-			{
-				result = OUT_OF_MEMORY;
 			}
 		}
 		else
@@ -437,28 +500,19 @@ return_t obj_open_pipe(
 					}
 					// fall through
 				case PIPE_RECEIVE:
-				{
-					uint32_t total_size = (message_size * messages);
-					while ((total_size % MMU_PAGE_SIZE) != 0)
+					if (result == NO_ERROR)
 					{
-						total_size++;
+						result = pipe_alloc_buffer(process, message_size, messages, &memory);
+						debug_print(PIPE_TRACE, "PipeO: Memory at %x\n", memory);
 					}
-					memory = (uint8_t*)mem_pages_alloc(process_get_kernel_pages(process), total_size);
-					if (memory)
+					if (result == NO_ERROR)
 					{
-						util_memset(memory, 0, total_size);
+						rx_queue = list_create(pool);
+						if (!rx_queue)
+						{
+							result = OUT_OF_MEMORY;
+						}
 					}
-					else
-					{
-						result = OUT_OF_MEMORY;
-					}
-					debug_print(PIPE_TRACE, "PipeO: Memory at %x\n", memory);
-					rx_queue = list_create(pool);
-					if (!rx_queue)
-					{
-						result = OUT_OF_MEMORY;
-					}
-				}
 					break;
 				case PIPE_SEND:
 					tx_queue = list_create(pool);
@@ -526,10 +580,6 @@ return_t obj_open_pipe(
 						mem_free(pool, no);
 					}
 				}
-				else
-				{
-					result = OUT_OF_MEMORY;
-				}
 			}
 			else
 			{
@@ -551,7 +601,10 @@ return_t obj_delete_pipe(object_pipe_t * const pipe)
 
 	if (pipe)
 	{
+		pipe_unlink(pipe);
 		registry_remove(pipe->reg, pipe->name);
+		list_delete(pipe->tx_data.readers);
+		list_delete(pipe->rx_data.senders);
 		mem_pages_free(pipe->pages, (mem_t)pipe->memory);
 		mem_free(pipe->pool, pipe);
 	}
@@ -579,7 +632,11 @@ return_t obj_pipe_send_message(
 		debug_print(PIPE_TRACE, "PipeW: Direction %d\n", pipe->direction);
 		if (pipe->direction == PIPE_SEND || pipe->direction == PIPE_SEND_RECEIVE)
 		{
-			if (send_kind == PIPE_TX_SEND_ALL && !pipe_can_send_to_all(pipe, block))
+			if (!pipe_fits_readers(pipe, message_size))
+			{
+				result = PIPE_MESSAGE_TOO_LARGE;
+			}
+			else if (send_kind == PIPE_TX_SEND_ALL && !pipe_can_send_to_all(pipe, message_size, block))
 			{
 				debug_prints(PIPE_TRACE, "PipeW: Can't send to all receivers\n");
 				// we can't send to everyone
@@ -618,11 +675,8 @@ return_t obj_pipe_send_message(
 			debug_prints(PIPE_TRACE, "PipeW: There are receivers waiting\n");
 			while (receiver)
 			{
-				if (pipe_can_receive(receiver))
-				{
-					debug_print(PIPE_TRACE, "PipeW: Receiver %x is ready to receive the message\n", receiver);
-					pipe_receive_message(receiver, message, message_size);
-				}
+				/* skips receivers that are full */
+				pipe_receive_message(receiver, message, message_size);
 				list_it_next(it, &receiver);
 			}
 		}
@@ -636,71 +690,48 @@ return_t obj_pipe_send_message(
 return_t obj_pipe_receive_message(
 		object_pipe_t * const pipe,
 		object_thread_t * const thread,
-		void * const message,
-		uint32_t * const message_size,
-		uint32_t max_size,
+		const mem_t message,
+		const mem_t message_size,
+		const uint32_t max_size,
 		const bool_t block)
 {
-	return_t result = NO_ERROR;
-
-	if (pipe)
+	process_t * const process = thread_get_parent(obj_get_thread(thread));
+	if (!pipe)
 	{
-		debug_print(PIPE, "PipeR: Recieving message, buffer at %x\n", pipe->memory);
-		if (message && message_size)
-		{
-			if (pipe->direction == PIPE_RECEIVE || pipe->direction == PIPE_SEND_RECEIVE)
-			{
-				const bool_t messages_in_buffer = pipe->rx_data.free_messages < pipe->rx_data.total_messages;
-				debug_print(PIPE_TRACE,
-						"PipeR: Receiver has free messages? %d. %d free, %d total\n",
-						messages_in_buffer,
-						pipe->rx_data.free_messages,
-						pipe->rx_data.total_messages);
-				if (messages_in_buffer)
-				{
-					debug_print(PIPE, "PipeR: Current buffer at at %x\n", pipe->rx_data.read_msg_ptr);
-					util_memcpy(message_size, pipe->rx_data.read_msg_ptr, sizeof(uint32_t));
-					if (*message_size > max_size)
-					{
-						result = PARAMETERS_OUT_OF_RANGE;
-					}
-					else
-					{
-						util_memcpy(message, pipe->rx_data.read_msg_ptr + sizeof(uint32_t), *message_size);
-						obj_pipe_received_message(pipe);
-					}
-				}
-				else
-				{
-					if (block)
-					{
-						obj_set_thread_waiting(thread, (object_t*)pipe);
-						debug_print(PIPE_TRACE, "PipeR: Thread %x blocking on pipe %x\n", thread, pipe);
-						pipe->rx_data.blocked_info.blocked_owner = thread;
-						pipe->rx_data.blocked_info.message = message;
-						pipe->rx_data.blocked_info.message_size = message_size;
-					}
-					else
-					{
-						result = PIPE_EMPTY;
-					}
-				}
-			}
-			else
-			{
-				result = PIPE_POLARITY_WRONG;
-			}
-		}
-		else
-		{
-			result = PARAMETERS_INVALID;
-		}
+		return INVALID_OBJECT;
 	}
-	else
+	if (!process)
 	{
-		result = INVALID_OBJECT;
+		return PARAMETERS_INVALID;
 	}
-	return result;
+	if (!pipe_is_receiver(pipe))
+	{
+		return PIPE_POLARITY_WRONG;
+	}
+	debug_print(PIPE_TRACE, "PipeR: %d free, %d total\n", pipe->rx_data.free_messages, pipe->rx_data.total_messages);
+	if (pipe->rx_data.free_messages < pipe->rx_data.total_messages)
+	{
+		const return_t result = pipe_copy_to_user(pipe, process, message, message_size, max_size);
+		if (result == NO_ERROR)
+		{
+			obj_pipe_received_message(pipe);
+		}
+		return result;
+	}
+	if (!block)
+	{
+		return PIPE_EMPTY;
+	}
+	debug_print(PIPE_TRACE, "PipeR: Thread %x blocking on pipe %x\n", thread, pipe);
+	obj_set_thread_waiting(thread, (object_t*)pipe);
+	const rx_blocked_t blocked = {
+			.blocked_owner = thread,
+			.process = process,
+			.message = message,
+			.message_size = message_size,
+			.max_size = max_size};
+	pipe->rx_data.blocked_info = blocked;
+	return NO_ERROR;
 }
 
 static return_t obj_pipe_received_message(object_pipe_t * const pipe)
@@ -722,25 +753,19 @@ static return_t obj_pipe_received_message(object_pipe_t * const pipe)
 		else
 		{
 			pipe->rx_data.read_msg_position++;
-			pipe->rx_data.read_msg_ptr += (align(pipe->rx_data.message_size, sizeof(uint32_t)) + sizeof(uint32_t));
+			pipe->rx_data.read_msg_ptr += pipe_slot_size(pipe->rx_data.message_size);
 			debug_print(PIPE, "PipeA: Pipe read position moved to %d\n", pipe->rx_data.read_msg_position);
 		}
 
-		// notify any senders
-		list_it_t * it = list_it_create(pipe->rx_data.senders);
-		object_pipe_t * sender = NULL;
-		const bool_t has_any_senders = list_it_get(it, &sender);
-		if (has_any_senders)
+		const uint32_t count = list_size(pipe->rx_data.senders);
+		for (uint32_t index = 0 ; index < count ; index++)
 		{
-			debug_prints(PIPE_TRACE, "PipeA: Has senders to notify\n");
-			while (sender)
+			object_pipe_t * sender = NULL;
+			if (list_get(pipe->rx_data.senders, index, &sender) && sender)
 			{
-				debug_prints(PIPE_TRACE, "PipeA: Notifying sender\n");
-				obj_set_thread_ready(sender->tx_data.sending_thread);
-				list_it_next(it, &sender);
+				pipe_notify_sender(sender);
 			}
 		}
-		list_it_delete(it);
 	}
 	else
 	{
@@ -818,4 +843,104 @@ uint32_t obj_pipe_get_write_msg_pos(const object_pipe_t * const pipe)
 		v = pipe->rx_data.write_msg_position;
 	}
 	return v;
+}
+
+static return_t pipe_alloc_buffer(
+		process_t * const process,
+		const uint32_t message_size,
+		const uint32_t messages,
+		uint8_t ** const memory)
+{
+	const mem_t size = pipe_buffer_size(message_size, messages);
+	if (size == 0)
+	{
+		return PARAMETERS_OUT_OF_RANGE;
+	}
+	*memory = (uint8_t*)mem_pages_alloc(process_get_kernel_pages(process), size);
+	if (!(*memory))
+	{
+		return OUT_OF_MEMORY;
+	}
+	util_memset(*memory, 0, size);
+	return NO_ERROR;
+}
+
+static bool_t pipe_fits_readers(
+		const object_pipe_t * const pipe,
+		const uint32_t message_size)
+{
+	const uint32_t count = list_size(pipe->tx_data.readers);
+	for (uint32_t index = 0 ; index < count ; index++)
+	{
+		object_pipe_t * receiver = NULL;
+		if (list_get(pipe->tx_data.readers, index, &receiver)
+				&& receiver
+				&& message_size > receiver->rx_data.message_size)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+/* the size is written even if the message is too large, so the receiver can see what it needs */
+static return_t pipe_copy_to_user(
+		const object_pipe_t * const pipe,
+		const process_t * const process,
+		const mem_t message,
+		const mem_t message_size,
+		const uint32_t max_size)
+{
+	uint32_t size = 0;
+	util_memcpy(&size, pipe->rx_data.read_msg_ptr, sizeof(uint32_t));
+	void * const size_out = (void*)process_user_range(process, message_size, sizeof(uint32_t), true);
+	if (!size_out)
+	{
+		return PARAMETERS_INVALID;
+	}
+	util_memcpy(size_out, &size, sizeof(uint32_t));
+	if (size > max_size)
+	{
+		return PARAMETERS_OUT_OF_RANGE;
+	}
+	void * const message_out = (void*)process_user_range(process, message, size, true);
+	if (!message_out)
+	{
+		return PARAMETERS_INVALID;
+	}
+	util_memcpy(message_out, pipe->rx_data.read_msg_ptr + sizeof(uint32_t), size);
+	return NO_ERROR;
+}
+
+/* removes every reference other pipes hold to this one and wakes anything blocked on it */
+static void pipe_unlink(object_pipe_t * const pipe)
+{
+	const uint32_t readers = list_size(pipe->tx_data.readers);
+	for (uint32_t index = 0 ; index < readers ; index++)
+	{
+		object_pipe_t * receiver = NULL;
+		if (list_get(pipe->tx_data.readers, index, &receiver) && receiver)
+		{
+			pipe_list_remove_all(receiver->rx_data.senders, pipe);
+		}
+	}
+	const uint32_t senders = list_size(pipe->rx_data.senders);
+	for (uint32_t index = 0 ; index < senders ; index++)
+	{
+		object_pipe_t * sender = NULL;
+		if (list_get(pipe->rx_data.senders, index, &sender) && sender)
+		{
+			pipe_list_remove_all(sender->tx_data.readers, pipe);
+			/* it may have been waiting for this pipe to have space */
+			pipe_notify_sender(sender);
+		}
+	}
+	if (obj_thread_is_waiting_on(pipe->rx_data.blocked_info.blocked_owner, (object_t*)pipe))
+	{
+		pipe_wake(pipe->rx_data.blocked_info.blocked_owner, INVALID_OBJECT);
+	}
+	if (obj_thread_is_waiting_on(pipe->tx_data.sending_thread, (object_t*)pipe))
+	{
+		pipe_wake(pipe->tx_data.sending_thread, INVALID_OBJECT);
+	}
 }

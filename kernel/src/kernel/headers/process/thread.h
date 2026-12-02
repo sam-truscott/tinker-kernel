@@ -73,6 +73,11 @@ void thread_set_context_param(
 		const uint8_t index,
 		const uint32_t parameter);
 
+/* the value a thread blocked in a system call sees returned when it resumes */
+void thread_set_syscall_return(
+		thread_t * const thread,
+		const return_t result);
+
 object_number_t thread_get_object_no(
 		const thread_t * const thread);
 

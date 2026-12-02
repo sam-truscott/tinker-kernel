@@ -13,6 +13,7 @@
 #include "memory/test_memory.h"
 #include "scheduler/test_scheduler.h"
 #include "process/test_proc_list.h"
+#include "objects/test_pipe.h"
 
 #if defined(UNIT_TESTS)
 void run_unit_tests(void)
@@ -22,5 +23,6 @@ void run_unit_tests(void)
 	test_collections();
 	test_scheduler();
 	test_proc_list();
+	test_pipe();
 }
 #endif
