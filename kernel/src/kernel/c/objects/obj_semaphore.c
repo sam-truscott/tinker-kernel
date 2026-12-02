@@ -32,6 +32,7 @@ typedef struct object_sema_t
 	mem_pool_info_t * pool;
 	sema_type_t sema_type;
 	registry_t * reg;
+	const process_t * process;
 	union
 	{
 		struct
@@ -115,6 +116,7 @@ return_t obj_create_semaphore(
 					no->data.owner.highest_priority = 0;
 					no->pool = pool;
 					no->reg = reg;
+					no->process = process;
 					util_memset(no->data.owner.name, 0, sizeof(no->data.owner.name));
 					util_memcpy(no->data.owner.name, name, util_strlen(name,MAX_SHARED_OBJECT_NAME_LENGTH));
 					regsitery_add(reg, name, process, no->object.object_number);
@@ -179,6 +181,7 @@ return_t obj_open_semaphore(
 								no->data.link.link = other_sema;
 								no->pool = pool;
 								no->reg = reg;
+								no->process = process;
 								*objectno = no->object.object_number;
 							}
 							else
@@ -229,7 +232,11 @@ return_t object_delete_semaphore(
 		switch (semaphore->sema_type)
 		{
 		case sema_type_owner:
-			registry_remove(semaphore->reg, semaphore->data.owner.name);
+			registry_remove(
+					semaphore->reg,
+					semaphore->data.owner.name,
+					semaphore->process,
+					semaphore->object.object_number);
 			queue_delete(semaphore->data.owner.listeners);
 			queue_delete(semaphore->data.owner.owners);
 			mem_free(semaphore->pool, semaphore);

@@ -58,6 +58,7 @@ typedef struct object_pipe_t
 	rx_data_t rx_data;
 	tx_data_t tx_data;
 	registry_t * reg;
+	const process_t * process;
 	char name[MAX_SHARED_OBJECT_NAME_LENGTH];
 } object_pipe_internal_t;
 
@@ -360,6 +361,7 @@ return_t obj_create_pipe(
 					no->pages = process_get_kernel_pages(process);
 					no->memory = memory;
 					no->reg = reg;
+					no->process = process;
 					no->tx_data.readers = rx_queue;
 					no->rx_data.senders = tx_queue;
 					util_memset(no->name, 0, MAX_SHARED_OBJECT_NAME_LENGTH);
@@ -553,6 +555,7 @@ return_t obj_open_pipe(
 						no->rx_data = rx_data;
 						no->tx_data = tx_data;
 						no->reg = reg;
+						no->process = process;
 						switch(direction)
 						{
 						case PIPE_SEND:
@@ -602,7 +605,7 @@ return_t obj_delete_pipe(object_pipe_t * const pipe)
 	if (pipe)
 	{
 		pipe_unlink(pipe);
-		registry_remove(pipe->reg, pipe->name);
+		registry_remove(pipe->reg, pipe->name, pipe->process, pipe->object.object_number);
 		list_delete(pipe->tx_data.readers);
 		list_delete(pipe->rx_data.senders);
 		mem_pages_free(pipe->pages, (mem_t)pipe->memory);

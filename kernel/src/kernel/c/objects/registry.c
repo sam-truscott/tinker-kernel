@@ -66,7 +66,11 @@ return_t regsitery_add(
 
 		if (!map_contains_key(reg->registry, key))
 		{
-			registry_entry_t * entry = mem_alloc(reg->pool, sizeof(registry_entry_t));
+			registry_entry_t * const entry = mem_alloc(reg->pool, sizeof(registry_entry_t));
+			if (!entry)
+			{
+				return OUT_OF_MEMORY;
+			}
 			util_memset(entry, 0, sizeof(registry_entry_t));
 			entry->process = process;
 			entry->objno = number;
@@ -74,6 +78,7 @@ return_t regsitery_add(
 			const bool_t added = map_put(reg->registry, key, entry);
 			if (!added)
 			{
+				mem_free(reg->pool, entry);
 				ret = OBJECT_NOT_ADDED_TO_REGISTRY;
 			}
 			else
@@ -191,7 +196,9 @@ void registry_wait_for(
 
 return_t registry_remove(
 		registry_t * const reg,
-		const char * const name)
+		const char * const name,
+		const process_t * const process,
+		const object_number_t number)
 {
 	debug_print(REGISTRY, "Registry: Removing entry %s\n", name);
 	return_t ret = NO_ERROR;
@@ -202,18 +209,20 @@ return_t registry_remove(
 		util_memset(key, 0, sizeof(key));
 		util_memcpy(key, name, util_strlen(name, MAX_SHARED_OBJECT_NAME_LENGTH));
 
-		if (map_contains_key(reg->registry, key))
+		registry_entry_t * entry = NULL;
+		/* only the object that registered the name may remove it */
+		if (map_get(reg->registry, key, (void*)&entry)
+				&& entry
+				&& entry->process == process
+				&& entry->objno == number)
 		{
-			registry_entry_t  * entry;
-			const bool_t retrieved = map_get(reg->registry, key, (void*)&entry);
-			if (retrieved)
+			if (map_remove(reg->registry, key))
 			{
-				const bool_t removed = map_remove(reg->registry, key);
-				if (!removed)
-				{
-					ret = OBJECT_NOT_REMOVED_FROM_REGISTRY;
-				}
 				mem_free(reg->pool, entry);
+			}
+			else
+			{
+				ret = OBJECT_NOT_REMOVED_FROM_REGISTRY;
 			}
 		}
 		else
