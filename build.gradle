@@ -77,6 +77,7 @@ allprojects {
 		            "-fverbose-asm",
 		            "-DKERNEL_SHELL",     /* enable internal shell */
                             "-DKERNEL_SHELL_DEBUG" /* enable shell debugging */
+		        assembler.args "-g"       /* line info for .S files */
 		        linker.args  "-fno-lto"   /* for now, disable lto */
 		    } else if (buildType == buildTypes.release) {
 		        cCompiler.args "-Oz",     /* aggressively optimize for size */
