@@ -79,8 +79,10 @@ void tgt_load_context() {}
 void tgt_save_context() {}
 return_t tgt_initialise_context(
 		const thread_t * const thread,
-		tgt_context_t ** const context)
+		tgt_context_t ** const context,
+		const mem_t exit_function)
 {
+	(void)exit_function;
 	*context = mem_alloc(process_get_mem_pool(thread_get_parent(thread)), HOST_CONTEXT_SIZE);
 	return *context ? NO_ERROR : OUT_OF_MEMORY;
 }
@@ -89,6 +91,7 @@ void tgt_disable_external_interrupts() {}
 void tgt_enter_usermode() {}
 void tgt_wait_for_interrupt() {raise(SIGABRT);}
 void tgt_prepare_context() {}
+void tgt_leave_page_table() {}
 void tgt_destroy_context(
 		mem_pool_info_t * const pool,
 		tgt_context_t * const context)

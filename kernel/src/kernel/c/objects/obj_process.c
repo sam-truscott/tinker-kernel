@@ -16,6 +16,7 @@
 #include "process/process_list.h"
 #include "memory/memory_manager.h"
 #include "utils/util_memset.h"
+#include "tgt.h"
 
 typedef struct object_process_t
 {
@@ -132,6 +133,7 @@ void obj_process_exit(object_process_t * const o)
 	proc_list_t * const proc_list = o->proc_list;
 	obj_delete_process(o);
 	proc_delete_proc(proc_list, proc);
+	tgt_leave_page_table(proc, proc_get_kernel_process(proc_list));
 	process_exit(proc);
 }
 

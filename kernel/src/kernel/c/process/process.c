@@ -263,9 +263,8 @@ return_t process_create(
 			MMU_KERNEL_ACCESS,
 			MMU_READ_WRITE,
 			"RAM") : NULL;
-	/* kernel access for the process - mapped but not as a section */
-	// FIXME: memory leak on kernel_ram_sec
-	ok = kernel_ram_sec && (tgt_map_memory(new_proc, kernel_ram_sec) == NO_ERROR);
+	/* kernel access for the process - mapped but not as a section, freed with the private pool */
+	ok = ok && kernel_ram_sec && (tgt_map_memory(new_proc, kernel_ram_sec) == NO_ERROR);
 	/* kernel only and read only; a section too, so nothing else gets mapped over it */
 	const mem_t vector_page = tgt_get_vector_page();
 	if (ok && vector_page)
@@ -744,12 +743,14 @@ static mem_t process_user_bytes(
 		const bool_t write,
 		mem_t * const real)
 {
+	/* the kernel process has RAM identity mapped, everything else goes through its sections */
+	const mem_t ram_end = bsp_get_usable_memory_end();
 	if (process->kernel_process
 			&& virt >= bsp_get_kernel_image_start()
-			&& virt < VIRTUAL_ADDRESS_SPACE(true))
+			&& virt <= ram_end)
 	{
 		*real = virt;
-		return 0u - virt;
+		return (ram_end - virt) + 1;
 	}
 	const mem_section_t * section = process->first_section;
 	while (section)

@@ -34,6 +34,8 @@ void arm_set_domain_access_register(const uint32_t dar);
 
 void arm_set_translation_table_base(tgt_pg_tbl_t * const base);
 
+tgt_pg_tbl_t * arm_get_translation_table_base(void);
+
 return_t arm_map_memory(
 		mem_pool_info_t * const pool,
 		tgt_pg_tbl_t * const table,

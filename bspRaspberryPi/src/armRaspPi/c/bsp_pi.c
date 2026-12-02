@@ -36,10 +36,10 @@
 #include "memory/mem_section.h"
 
 #define UART_DEVICE_NAME "/dev/char/bcm2835_uart"
-/* second level tables for the boot page table, built before there's a memory manager */
+/* the boot page table and a pool for its second level tables, past the end of usable memory */
+#define BOOT_PAGE_TABLE_ADDRESS 0x02000000u
 #define BOOT_POOL_SIZE (16 * 1024)
-
-static uint8_t boot_pool_memory[BOOT_POOL_SIZE] __attribute__((aligned(MMU_PAGE_SIZE)));
+#define BOOT_POOL_ADDRESS (BOOT_PAGE_TABLE_ADDRESS + sizeof(tgt_pg_tbl_t))
 
 static timer_t bcm2835_scheduler_timer;
 static timer_t bcm2835_system_timer;
@@ -93,10 +93,11 @@ void bsp_initialise(void)
 	}
 
 	{
-		tgt_pg_tbl_t * pg_table = (tgt_pg_tbl_t*)0x02000000;
+		tgt_pg_tbl_t * const pg_table = (tgt_pg_tbl_t*)BOOT_PAGE_TABLE_ADDRESS;
 		util_memset(pg_table, 0, sizeof(tgt_pg_tbl_t));
 		mem_pool_info_t * boot_pool = NULL;
-		mem_init_memory_pool((mem_t)boot_pool_memory, BOOT_POOL_SIZE, &boot_pool);
+		const bool_t boot_pool_ok = mem_init_memory_pool(BOOT_POOL_ADDRESS, BOOT_POOL_SIZE, &boot_pool);
+		kernel_assert("Boot pool not initialised", boot_pool_ok);
 		mem_section_t sec;
 		{
 			// map the ram, leaving everything below the kernel unmapped so NULL accesses fault
@@ -112,7 +113,8 @@ void bsp_initialise(void)
 					MMU_ALL_ACCESS,
 					MMU_READ_WRITE,
 					"RAM");
-			arm_map_memory(boot_pool, pg_table, &sec);
+			const return_t map_result = arm_map_memory(boot_pool, pg_table, &sec);
+			kernel_assert("Boot memory not mapped", map_result == NO_ERROR);
 		}
 		{
 			debug_prints(TARGET, "VECTORS\n");
@@ -126,7 +128,8 @@ void bsp_initialise(void)
 					MMU_KERNEL_ACCESS,
 					MMU_READ_ONLY,
 					"VECTORS");
-			arm_map_memory(boot_pool, pg_table, &sec);
+			const return_t map_result = arm_map_memory(boot_pool, pg_table, &sec);
+			kernel_assert("Boot memory not mapped", map_result == NO_ERROR);
 		}
 		{
 			// map device space for uart
@@ -141,7 +144,8 @@ void bsp_initialise(void)
 					MMU_ALL_ACCESS,
 					MMU_READ_WRITE,
 					"RAM (UART)");
-			arm_map_memory(boot_pool, pg_table, &sec);
+			const return_t map_result = arm_map_memory(boot_pool, pg_table, &sec);
+			kernel_assert("Boot memory not mapped", map_result == NO_ERROR);
 		}
 		if (is_debug_enabled(TARGET))
 		{

@@ -188,18 +188,17 @@ static void obj_timer_delete_thread(object_timer_t * const timer)
 	thread_t * const thread = obj_get_thread(timer->thread_obj);
 	const thread_state_t state = thread_get_state(thread);
 	const object_number_t oid = obj_thread_get_oid(timer->thread_obj);
+	/* the thread is freed by obj_exit_thread */
+	process_t * const parent = thread_get_parent(thread);
 
 	if (state != THREAD_TERMINATED && state != THREAD_NOT_CREATED)
 	{
 		sch_notify_exit_thread(timer->scheduler, thread);
 	}
-	process_thread_exit(thread_get_parent(thread), thread);
+	process_thread_exit(parent, thread);
 	obj_exit_thread(timer->thread_obj);
 
-	obj_remove_object(
-			process_get_object_table(
-					thread_get_parent(timer->callback_thread)),
-			oid);
+	obj_remove_object(process_get_object_table(parent), oid);
 }
 
 return_t obj_cancel_timer(object_timer_t * const timer)

@@ -177,6 +177,18 @@ void tgt_prepare_context(
     }
 }
 
+void tgt_leave_page_table(
+        const process_t * const process,
+        const process_t * const fallback)
+{
+    if (process && fallback
+            && arm_get_translation_table_base() == process_get_page_table(process))
+    {
+        arm_set_translation_table_base(process_get_page_table(fallback));
+        arm_invalidate_all_tlbs();
+    }
+}
+
 void tgt_destroy_context(
         mem_pool_info_t * const pool,
         tgt_context_t * const context)
