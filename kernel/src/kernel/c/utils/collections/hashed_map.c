@@ -51,11 +51,22 @@ typedef struct map_t
 typedef struct map_it_t
 {
 	map_t * map;
-	map_entry_t * map_entry;
-	map_bucket_t * map_bucket;
 	uint32_t bucket;
 	uint32_t entry;
+	bool_t positioned;
 } map_it_internal_t;
+
+/* by index, not pointer: removing the current entry can free its bucket */
+static map_entry_t * map_it_entry(const map_it_t * const it)
+{
+	const map_bucket_t * const bucket = it->positioned ? it->map->buckets[it->bucket] : NULL;
+	return bucket ? bucket->entries[it->entry] : NULL;
+}
+
+static bool_t map_it_find(
+		map_it_t * const it,
+		const uint32_t first_bucket,
+		const uint32_t first_entry);
 
 static int32_t map_hash(const map_t * const map, const void * key);
 
@@ -391,94 +402,62 @@ void map_it_delete(map_it_t * const it)
 
 bool_t map_it_get(map_it_t * const it, void ** item)
 {
-	bool_t ok = false;
-
-	if (it && item)
+	if (!it || !item)
 	{
-		if (it->map_entry)
-		{
-			util_memcpy(item, &(it->map_entry->value), sizeof(void*));
-			ok = true;
-		}
+		return false;
 	}
-
-	return ok;
+	const map_entry_t * const entry = map_it_entry(it);
+	if (entry)
+	{
+		util_memcpy(item, &(entry->value), sizeof(void*));
+	}
+	return entry != NULL;
 }
 
+/* the current entry may have been removed since: carry on from its index */
 bool_t map_it_next(map_it_t * const it, void ** item)
 {
-	bool_t ok = false;
-
-	if ( it && item )
+	if (!it || !item || !it->positioned || !map_it_find(it, it->bucket, it->entry + 1))
 	{
-		for(uint32_t e = it->entry + 1 ; e < MAP_BUCKET_SIZE ; e++)
-		{
-			if (it->map_bucket->entries[e])
-			{
-				it->entry = e;
-				it->map_entry = it->map_bucket->entries[e];
-				ok = true;
-				*item = it->map_entry->value;
-				break;
-			}
-		}
-		if (!ok)
-		{
-			for ( uint32_t b = it->bucket + 1 ; b < MAP_BUCKET_COUNT && !ok ; b++ )
-			{
-				if ( it->map->buckets[b] )
-				{
-					for (uint32_t e = 0 ; e < MAP_BUCKET_SIZE ; e++)
-					{
-						if (it->map->buckets[b]->entries[e])
-						{
-							it->entry = e;
-							it->bucket = b;
-							it->map_bucket = it->map->buckets[b];
-							it->map_entry = it->map->buckets[b]->entries[e];
-							*item = it->map_entry->value;
-							ok = true;
-							break;
-						}
-					}
-				}
-			}
-		}
+		return false;
 	}
-
-	return ok;
+	const map_entry_t * const entry = map_it_entry(it);
+	if (entry)
+	{
+		*item = entry->value;
+	}
+	return entry != NULL;
 }
 
 void map_it_reset(map_it_t * const it)
 {
 	if (it)
 	{
-		it->map_bucket = NULL;
-		it->map_entry = NULL;
+		it->positioned = false;
 		it->entry = 0;
 		it->bucket = 0;
-		for (uint32_t b = 0 ; b < MAP_BUCKET_COUNT ; b++ )
+		map_it_find(it, 0, 0);
+	}
+}
+
+static bool_t map_it_find(
+		map_it_t * const it,
+		const uint32_t first_bucket,
+		const uint32_t first_entry)
+{
+	for (uint32_t b = first_bucket ; b < MAP_BUCKET_COUNT ; b++)
+	{
+		const map_bucket_t * const bucket = it->map->buckets[b];
+		for (uint32_t e = (b == first_bucket) ? first_entry : 0 ; bucket && e < MAP_BUCKET_SIZE ; e++)
 		{
-			bool found = false;
-			if (it->map->buckets[b])
+			if (bucket->entries[e])
 			{
-				for (uint32_t e = 0 ; e < MAP_BUCKET_SIZE && !found; e++)
-				{
-					if (it->map->buckets[b]->entries[e])
-					{
-						it->map_bucket = it->map->buckets[b];
-						it->map_entry = it->map->buckets[b]->entries[e];
-						it->entry = e;
-						it->bucket = b;
-						found = true;
-						break;
-					}
-				}
-			}
-			if (found)
-			{
-				break;
+				it->bucket = b;
+				it->entry = e;
+				it->positioned = true;
+				return true;
 			}
 		}
 	}
+	return false;
 }

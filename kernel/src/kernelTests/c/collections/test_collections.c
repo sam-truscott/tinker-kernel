@@ -16,6 +16,7 @@
 #include "utils/collections/stack.h"
 #include "utils/collections/unbounded_queue.h"
 #include "console/print_out.h"
+#include "utils/util_memset.h"
 
 #define UNIT_TESTS 1
 
@@ -23,6 +24,9 @@
 
 #define TEST_POOL_SIZE 256 * 1024
 #define MAP_BUCKET_SIZE 16
+/* a hashed map bucket's size: refilling a freed one shows whether an iterator still reads it */
+#define MAP_BUCKET_BYTES (32 * sizeof(void*))
+#define ITERATED_KEYS 10
 
 static void test_list(mem_pool_info_t * const pool)
 {
@@ -141,6 +145,45 @@ static void test_hashmap(mem_pool_info_t * const pool)
 	map_delete(map);
 }
 
+static void test_hashmap_remove_while_iterating(mem_pool_info_t * const pool)
+{
+	mem_t values[ITERATED_KEYS];
+	void * refills[ITERATED_KEYS];
+	map_t * const map = map_create(hash_basic_integer, pool, sizeof(uint32_t));
+	for (uint32_t key = 0 ; key < ITERATED_KEYS ; key++)
+	{
+		values[key] = key;
+		kernel_assert("should return true", map_put(map, &key, &values[key]));
+	}
+
+	map_it_t * const it = map_it_create(map);
+	mem_t * value = NULL;
+	uint32_t visited = 0;
+	bool_t more = map_it_get(it, (void**)&value);
+	while (more && visited < ITERATED_KEYS)
+	{
+		const uint32_t key = (uint32_t)*value;
+		kernel_assert("should remove the current entry", map_remove(map, &key));
+		refills[visited] = mem_alloc(pool, MAP_BUCKET_BYTES);
+		kernel_assert("should allocate", refills[visited] != NULL);
+		util_memset(refills[visited], 0xFF, MAP_BUCKET_BYTES);
+		visited++;
+		more = map_it_next(it, (void**)&value);
+	}
+	kernel_assert("every entry should be visited once", visited == ITERATED_KEYS && !more);
+	kernel_assert("size should be 0", map_size(map) == 0);
+	map_it_reset(it);
+	kernel_assert("an empty map should have nothing to get", !map_it_get(it, (void**)&value));
+	kernel_assert("an empty map should have nothing next", !map_it_next(it, (void**)&value));
+
+	map_it_delete(it);
+	for (uint32_t refill = 0 ; refill < ITERATED_KEYS ; refill++)
+	{
+		mem_free(pool, refills[refill]);
+	}
+	map_delete(map);
+}
+
 static void test_stack(mem_pool_info_t * const pool)
 {
 	stack_t * const stack = stack_create(pool);
@@ -227,6 +270,7 @@ void test_collections(void)
 	test_list(test_pool);
 	debug_print(COLLECTIONS, "Linked List allocated memory %x\n", mem_get_allocd_size(test_pool));
 	test_hashmap(test_pool);
+	test_hashmap_remove_while_iterating(test_pool);
 	debug_print(COLLECTIONS, "Hash Map allocated memory %x\n", mem_get_allocd_size(test_pool));
 	test_stack(test_pool);
 	debug_print(COLLECTIONS, "Stack allocated memory %x\n", mem_get_allocd_size(test_pool));

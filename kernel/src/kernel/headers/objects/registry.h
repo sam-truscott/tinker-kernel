@@ -38,6 +38,8 @@ void registry_wait_for(
 
 return_t registry_remove(
 		registry_t * const reg,
-		const char * const name);
+		const char * const name,
+		const process_t * const process,
+		const object_number_t number);
 
 #endif /* REGISTRY_H_ */

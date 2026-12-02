@@ -56,6 +56,19 @@ static void assert_detached(const shm_handle_t * const handle)
 	kernel_assert("deleting the client again should fail", obj_delete_shm(shm_object(handle)) == INVALID_OBJECT);
 }
 
+static uint32_t object_count(const process_t * const process)
+{
+	map_it_t * const it = obj_iterator(process_get_object_table(process));
+	uint32_t count = 0;
+	void * object = NULL;
+	for (bool_t more = map_it_get(it, &object) ; more ; more = map_it_next(it, &object))
+	{
+		count++;
+	}
+	map_it_delete(it);
+	return count;
+}
+
 static void exit_process(
 		proc_list_t * const list,
 		process_t * const process)
@@ -86,6 +99,16 @@ static void test_client_deletes_first(
 		registry_t * const reg,
 		process_t * const owner_process,
 		process_t * const client_process);
+
+static void test_create_fails_cleanly(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const client_process);
+
+static void test_registry_owner(
+		registry_t * const reg,
+		const process_t * const owner_process,
+		const process_t * const other_process);
 
 static void test_owner_exits(
 		registry_t * const reg,
@@ -127,6 +150,8 @@ void test_shm(void)
 
 	test_owner_deletes(reg, owner_process, client_process);
 	test_client_deletes_first(reg, owner_process, client_process);
+	test_create_fails_cleanly(reg, owner_process, client_process);
+	test_registry_owner(reg, owner_process, client_process);
 	test_owner_exits(reg, list, owner_process, client_process);
 
 	exit_process(list, client_process);
@@ -217,6 +242,58 @@ static void test_client_deletes_first(
 
 	delete_shm(&owner);
 	assert_detached(&second);
+}
+
+/* a second owner of a taken name used to succeed unregistered, then remove the first owner's entry */
+static void test_create_fails_cleanly(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const client_process)
+{
+	const char * const name = "shm-create-fails";
+	shm_handle_t owner;
+	create_shm(reg, owner_process, name, &owner);
+
+	mem_pool_info_t * const pool = process_get_mem_pool(client_process);
+	mem_pages_t * const pages = process_get_user_pages(client_process);
+	const mem_t allocated = mem_get_allocd_size(pool);
+	const uint32_t pages_before = mem_pages_used(pages);
+	const uint32_t objects_before = object_count(client_process);
+	shm_handle_t failed;
+	kernel_assert("taken name should be rejected",
+			obj_create_shm(reg, client_process, &failed.oid, name, MMU_PAGE_SIZE, &failed.virt)
+				== OBJECT_NAME_EXISTS_IN_REGISTRY);
+	kernel_assert("too large should be rejected",
+			obj_create_shm(reg, client_process, &failed.oid, "shm-too-large", 0x40000000u, &failed.virt)
+				== OUT_OF_MEMORY);
+	kernel_assert("failed creates should leave no objects", object_count(client_process) == objects_before);
+	kernel_assert("failed creates should leave no pages", mem_pages_used(pages) == pages_before);
+	kernel_assert("failed creates should leave no allocations", mem_get_allocd_size(pool) == allocated);
+
+	shm_handle_t client;
+	open_shm(reg, client_process, name, &client);
+	delete_shm(&owner);
+	assert_detached(&client);
+}
+
+static void test_registry_owner(
+		registry_t * const reg,
+		const process_t * const owner_process,
+		const process_t * const other_process)
+{
+	const char * const name = "registry-owner";
+	const object_number_t oid = 5;
+	process_t * found = NULL;
+	object_number_t found_oid = INVALID_OBJECT_ID;
+	kernel_assert("name should register", regsitery_add(reg, name, owner_process, oid) == NO_ERROR);
+	kernel_assert("another process should not remove it",
+			registry_remove(reg, name, other_process, oid) == OBJECT_NOT_IN_REGISTRY);
+	kernel_assert("another object should not remove it",
+			registry_remove(reg, name, owner_process, oid + 1) == OBJECT_NOT_IN_REGISTRY);
+	kernel_assert("entry should remain",
+			registry_get(reg, name, &found, &found_oid) == NO_ERROR && found == owner_process && found_oid == oid);
+	kernel_assert("owner should remove it", registry_remove(reg, name, owner_process, oid) == NO_ERROR);
+	kernel_assert("entry should be gone", registry_get(reg, name, &found, &found_oid) == OBJECT_NOT_IN_REGISTRY);
 }
 
 static void test_owner_exits(
