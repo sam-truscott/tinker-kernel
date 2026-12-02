@@ -128,7 +128,7 @@ void kernel_initialise(void)
 	extern char * __data_end;
 	char * text_pos = (char*)&__text;
 	char * text_epos = (char*)&__text_end;
-	char * data_pos = 0;
+	char * data_pos = (char*)bsp_get_kernel_image_start();
 	char * data_end = (char*)&__data_end;
 	tinker_mempart_t data =
 	{
@@ -196,16 +196,17 @@ void kernel_initialise(void)
 #endif
 
 	// Map the RAM into Kernel space
+	const mem_t ram_start = bsp_get_kernel_image_start();
 	mem_section_t * const kernel_ram_sec = mem_sec_create(
 			mem_get_default_pool(),
-			0,
-			0,
-			32 * (1024 * 1024),
+			ram_start,
+			ram_start,
+			(32 * (1024 * 1024)) - ram_start,
 			MMU_RANDOM_ACCESS_MEMORY,
 			(mmu_privilege_t)MEM_ALL_ACCESS,
 			MMU_READ_WRITE,
 			"RAM (Kernel)");
-	tgt_map_memory(kernel_process, kernel_ram_sec);
+	kernel_assert("Kernel RAM not mapped", tgt_map_memory(kernel_process, kernel_ram_sec) == NO_ERROR);
 
 	kernel_assert("Kernel couldn't start Idle Thread", kernel_idle_thread != NULL);
 	sch_set_current_thread(scheduler, kernel_idle_thread);

@@ -17,6 +17,9 @@
 
 #define MMU_PAGE_SIZE 	4096
 
+/* where the exception vectors are mapped (SCTLR.V), so nothing needs to be mapped at 0 */
+#define TGT_VECTOR_PAGE_ADDRESS 0xFFFF0000u
+
 #define NUM_L1_ENTRIES 4096
 
 #pragma pack(push,1)

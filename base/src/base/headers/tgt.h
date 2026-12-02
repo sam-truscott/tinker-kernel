@@ -26,6 +26,9 @@ return_t tgt_initialise_process(process_t * const process);
 
 tgt_pg_tbl_t * tgt_initialise_page_table(mem_pool_info_t * const pool);
 
+/* real address of the page to map at TGT_VECTOR_PAGE_ADDRESS, 0 if there isn't one */
+mem_t tgt_get_vector_page(void);
+
 return_t tgt_map_memory(
 		const process_t * const process,
 		const mem_section_t * const section);

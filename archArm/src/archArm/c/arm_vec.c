@@ -8,6 +8,8 @@
  */
 
 #include "arm_vec.h"
+#include "tgt.h"
+#include "tgt_mem.h"
 #include "console/print_out.h"
 #pragma GCC optimize ("-O0")
 #pragma GCC diagnostic ignored "-Wanalyzer-use-of-uninitialized-value"
@@ -114,43 +116,72 @@ static void __attribute__((naked,used)) arm_vector_system_call()
 	EXCEPTION_END;
 }
 
-#define OFFSET_FOR_PREFETCH 8
-#define ALIGNMENT_SHIFT 2
-#define BRANCH_INSTRUCTION 0xEA000000
-#define GET_BRANCH_FOR_VECTOR(v, i) \
-	((((uint32_t)v - (i*4) - (OFFSET_FOR_PREFETCH)) >> ALIGNMENT_SHIFT) | BRANCH_INSTRUCTION)
+/*
+ * The kernel is too far from 0xFFFF0000 for a relative branch, so each vector loads
+ * the pc from a table of handler addresses straight after the vectors:
+ * ldr pc, [pc, #24] at vector n reads (n * 4) + 8 + 24, i.e. entry n + 8
+ */
+#define ARM_VECTOR_COUNT 8
+#define ARM_LDR_PC_FROM_TABLE 0xE59FF018u
+#define ARM_SCTLR_HIGH_VECTORS (1u << 13)
+
+/* its own page: it's mapped read-only into every process at TGT_VECTOR_PAGE_ADDRESS */
+static uint32_t arm_vector_page[MMU_PAGE_SIZE / sizeof(uint32_t)]
+		__attribute__((section(".vector_page"), aligned(MMU_PAGE_SIZE)));
+
+typedef void arm_vec_stub_t(void);
+
+static void arm_vec_set(const arm_vec_t vector, arm_vec_stub_t * const stub)
+{
+	volatile uint32_t * const page = arm_vector_page;
+	page[ARM_VECTOR_COUNT + vector] = (uint32_t)stub;
+	page[vector] = ARM_LDR_PC_FROM_TABLE;
+}
 
 void arm_vec_install(arm_vec_t vector, arm_vec_handler_t * const handler)
 {
-	volatile uint32_t * const vector_root = (uint32_t*)0x0;
 	vector_table[vector] = handler;
 	switch(vector)
 	{
 	case VECTOR_RESET:
-		vector_root[vector] = GET_BRANCH_FOR_VECTOR(&arm_vector_reset, vector);
+		arm_vec_set(vector, &arm_vector_reset);
 		break;
 	case VECTOR_UNDEFINED:
-		vector_root[vector] = GET_BRANCH_FOR_VECTOR(&arm_vector_undefined, vector);
+		arm_vec_set(vector, &arm_vector_undefined);
 		break;
 	case VECTOR_PRETECH_ABORT:
-		vector_root[vector] = GET_BRANCH_FOR_VECTOR(&arm_vector_prefetch_abort, vector);
+		arm_vec_set(vector, &arm_vector_prefetch_abort);
 		break;
 	case VECTOR_DATA_ABORT:
-		vector_root[vector] = GET_BRANCH_FOR_VECTOR(&arm_vector_data_abort, vector);
+		arm_vec_set(vector, &arm_vector_data_abort);
 		break;
 	case VECTOR_RESERVED:
-		vector_root[vector] = GET_BRANCH_FOR_VECTOR(&arm_vector_reserved, vector);
+		arm_vec_set(vector, &arm_vector_reserved);
 		break;
 	case VECTOR_IRQ:
-		vector_root[vector] = GET_BRANCH_FOR_VECTOR(&arm_vector_irq, vector);
+		arm_vec_set(vector, &arm_vector_irq);
 		break;
 	case VECTOR_FIQ:
-		vector_root[vector] = GET_BRANCH_FOR_VECTOR(&arm_vector_fiq, vector);
+		arm_vec_set(vector, &arm_vector_fiq);
 		break;
 	case VECTOR_SYSTEM_CALL:
-		vector_root[vector] = GET_BRANCH_FOR_VECTOR(&arm_vector_system_call, vector);
+		arm_vec_set(vector, &arm_vector_system_call);
 		break;
 	default:
 		return;
 	}
+}
+
+mem_t tgt_get_vector_page(void)
+{
+	return (mem_t)arm_vector_page;
+}
+
+/* the vector page must already be mapped at TGT_VECTOR_PAGE_ADDRESS */
+void arm_vec_use_high_vectors(void)
+{
+	uint32_t sctlr;
+	asm volatile("mrc p15, 0, %[r], c1, c0, 0" : [r]"=r" (sctlr));
+	sctlr |= ARM_SCTLR_HIGH_VECTORS;
+	asm volatile("mcr p15, 0, %[r], c1, c0, 0" :: [r]"r" (sctlr) : "memory");
 }

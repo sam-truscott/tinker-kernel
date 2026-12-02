@@ -531,3 +531,17 @@ uint32_t arm_get_cp15_c1(void)
 	asm volatile("mrc p15, 0, %[ps], c1, c0, 0" : [ps]"=r" (r));
 	return r;
 }
+
+uint32_t arm_get_data_fault_address(void)
+{
+	uint32_t r;
+	asm volatile("mrc p15, 0, %[far], c6, c0, 0" : [far]"=r" (r));
+	return r;
+}
+
+uint32_t arm_get_data_fault_status(void)
+{
+	uint32_t r;
+	asm volatile("mrc p15, 0, %[fsr], c5, c0, 0" : [fsr]"=r" (r));
+	return r;
+}

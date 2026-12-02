@@ -54,6 +54,16 @@ mem_t bsp_get_usable_memory_end()
 	return ((mem_t)memory) + HOST_MEMORY_SIZE;
 }
 
+mem_t bsp_get_kernel_image_start()
+{
+	return 0;
+}
+
+mem_t tgt_get_vector_page()
+{
+	return 0;
+}
+
 void bsp_enable_schedule_timer() {}
 
 unsigned int tgt_get_syscall_param()

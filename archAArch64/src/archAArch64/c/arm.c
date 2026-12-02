@@ -79,6 +79,11 @@ static void hello_world(void)
 
 #pragma GCC pop_options
 
+mem_t tgt_get_vector_page(void)
+{
+	return 0;
+}
+
 return_t tgt_initialise_context(
         const thread_t * thread,
         tgt_context_t ** const context,

@@ -16,6 +16,8 @@
 
 #define MMU_PAGE_SIZE 	4096
 
+#define TGT_VECTOR_PAGE_ADDRESS 0xFFFF0000u
+
 #pragma pack(push,1)
 typedef struct tgt_mem
 {

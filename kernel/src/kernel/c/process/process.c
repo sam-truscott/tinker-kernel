@@ -252,12 +252,13 @@ return_t process_create(
 	}
 
 	const mem_t end_of_ram = bsp_get_usable_memory_end();
+	const mem_t ram_start = bsp_get_kernel_image_start();
 	/* identity map of RAM so the kernel can use real addresses under this page table */
 	mem_section_t * const kernel_ram_sec = ok ? mem_sec_create(
 			new_proc->private_pool,
-			0,
-			0,
-			end_of_ram + 1,
+			ram_start,
+			ram_start,
+			(end_of_ram + 1) - ram_start,
 			MMU_RANDOM_ACCESS_MEMORY,
 			MMU_KERNEL_ACCESS,
 			MMU_READ_WRITE,
@@ -265,6 +266,22 @@ return_t process_create(
 	/* kernel access for the process - mapped but not as a section */
 	// FIXME: memory leak on kernel_ram_sec
 	ok = kernel_ram_sec && (tgt_map_memory(new_proc, kernel_ram_sec) == NO_ERROR);
+	/* kernel only and read only; a section too, so nothing else gets mapped over it */
+	const mem_t vector_page = tgt_get_vector_page();
+	if (ok && vector_page)
+	{
+		mem_section_t * const vector_sec = mem_sec_create(
+				new_proc->private_pool,
+				vector_page,
+				TGT_VECTOR_PAGE_ADDRESS,
+				MMU_PAGE_SIZE,
+				MMU_RANDOM_ACCESS_MEMORY,
+				MMU_KERNEL_ACCESS,
+				MMU_READ_ONLY,
+				"VECTORS");
+		ok = process_add_mem_sec(new_proc, vector_sec)
+				&& (tgt_map_memory(new_proc, vector_sec) == NO_ERROR);
+	}
 	while (ksection && ok)
 	{
 		mem_t real = mem_sec_get_real_addr(ksection);
@@ -727,7 +744,9 @@ static mem_t process_user_bytes(
 		const bool_t write,
 		mem_t * const real)
 {
-	if (process->kernel_process && virt < VIRTUAL_ADDRESS_SPACE(true))
+	if (process->kernel_process
+			&& virt >= bsp_get_kernel_image_start()
+			&& virt < VIRTUAL_ADDRESS_SPACE(true))
 	{
 		*real = virt;
 		return 0u - virt;
