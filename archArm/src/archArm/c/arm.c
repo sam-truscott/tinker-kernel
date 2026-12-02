@@ -49,7 +49,7 @@ return_t tgt_initialise_process(process_t * const process)
         while (section && (ok == NO_ERROR))
         {
             /* setup virt -> real mapping for size */
-			tgt_map_memory(process, section);
+			ok = tgt_map_memory(process, section);
 			if (is_debug_enabled(TARGET))
 			{
 				debug_print(TARGET, "Mapping %8x to %8x\n", mem_sec_get_virt_addr(section), mem_sec_get_real_addr(section));
@@ -115,37 +115,43 @@ static void __attribute__((naked)) arm_bootstrap(
 
 #pragma GCC pop_options
 
-void tgt_initialise_context(
+return_t tgt_initialise_context(
         const thread_t * thread,
         tgt_context_t ** const context,
         const mem_t exit_function)
 {
-    if (context)
+    if (!context)
     {
-    	process_t * const proc = thread_get_parent(thread);
-        *context = mem_alloc(process_get_mem_pool(proc), sizeof(tgt_context_t));
-        tgt_context_t * const arm_context = *context;
-        for (uint16_t gpr = 0; gpr < ARM_CONTEXT_GPR ; gpr++)
-        {
-            arm_context->gpr[gpr] = 0;
-        }
-        arm_context->sp = thread_get_virt_stack_base(thread);
-		arm_context->gpr[0] = (uint32_t)thread_get_entry_point(thread);
-		arm_context->gpr[1] = exit_function;
-		arm_context->gpr[2] = arm_context->sp;
-        arm_context->gpr[ARM_FP_REGISTER] = arm_context->sp;
-        arm_context->pc = (uint32_t)arm_bootstrap;
-        arm_context->lr = 0;
-        arm_context->cpsr = PSR_MODE_USER;
-
-        if (is_debug_enabled(TARGET))
-        {
-			debug_print(TARGET, "ARM: %8x %8x %8x %8x %8x\n", arm_context->gpr[0], arm_context->gpr[1], arm_context->gpr[2], arm_context->gpr[3], arm_context->gpr[4]);
-			debug_print(TARGET, "ARM: %8x %8x %8x %8x %8x\n", arm_context->gpr[5], arm_context->gpr[6], arm_context->gpr[7], arm_context->gpr[8], arm_context->gpr[9]);
-			debug_print(TARGET, "ARM: %8x %8x %8x\n", arm_context->gpr[10], arm_context->gpr[11], arm_context->gpr[12]);
-			debug_print(TARGET, "ARM: sp %8x lr %8x pc %8x\n", arm_context->sp, arm_context->lr, arm_context->pc);
-        }
+        return PARAMETERS_NULL;
     }
+    process_t * const proc = thread_get_parent(thread);
+    tgt_context_t * const arm_context = mem_alloc(process_get_mem_pool(proc), sizeof(tgt_context_t));
+    *context = arm_context;
+    if (!arm_context)
+    {
+        return OUT_OF_MEMORY;
+    }
+    for (uint16_t gpr = 0; gpr < ARM_CONTEXT_GPR ; gpr++)
+    {
+        arm_context->gpr[gpr] = 0;
+    }
+    arm_context->sp = thread_get_virt_stack_base(thread);
+    arm_context->gpr[0] = (uint32_t)thread_get_entry_point(thread);
+    arm_context->gpr[1] = exit_function;
+    arm_context->gpr[2] = arm_context->sp;
+    arm_context->gpr[ARM_FP_REGISTER] = arm_context->sp;
+    arm_context->pc = (uint32_t)arm_bootstrap;
+    arm_context->lr = 0;
+    arm_context->cpsr = PSR_MODE_USER;
+
+    if (is_debug_enabled(TARGET))
+    {
+        debug_print(TARGET, "ARM: %8x %8x %8x %8x %8x\n", arm_context->gpr[0], arm_context->gpr[1], arm_context->gpr[2], arm_context->gpr[3], arm_context->gpr[4]);
+        debug_print(TARGET, "ARM: %8x %8x %8x %8x %8x\n", arm_context->gpr[5], arm_context->gpr[6], arm_context->gpr[7], arm_context->gpr[8], arm_context->gpr[9]);
+        debug_print(TARGET, "ARM: %8x %8x %8x\n", arm_context->gpr[10], arm_context->gpr[11], arm_context->gpr[12]);
+        debug_print(TARGET, "ARM: sp %8x lr %8x pc %8x\n", arm_context->sp, arm_context->lr, arm_context->pc);
+    }
+    return NO_ERROR;
 }
 
 void tgt_prepare_context(

@@ -83,6 +83,21 @@ static return_t pipe_copy_to_user(
 
 static void pipe_unlink(object_pipe_t * const pipe);
 
+static return_t pipe_alloc_parts(
+		object_pipe_t * const pipe,
+		process_t * const process,
+		const uint32_t message_size,
+		const uint32_t messages);
+
+static return_t pipe_create_object(
+		registry_t * const reg,
+		process_t * const process,
+		const char * const name,
+		const tinker_pipe_direction_t direction,
+		const uint32_t message_size,
+		const uint32_t messages,
+		object_pipe_t ** const pipe);
+
 object_pipe_t * obj_cast_pipe(void * const o)
 {
 	object_pipe_t * result = NULL;
@@ -256,6 +271,42 @@ static inline bool_t pipe_is_sender(const object_pipe_t * const pipe)
 	return ((pipe->direction == PIPE_SEND) || (pipe->direction == PIPE_SEND_RECEIVE));
 }
 
+/* frees what a pipe owns; it must not be in an object table or another pipe's lists */
+static void pipe_free(object_pipe_t * const pipe)
+{
+	list_delete(pipe->tx_data.readers);
+	list_delete(pipe->rx_data.senders);
+	if (pipe->memory)
+	{
+		mem_pages_free(pipe->pages, (mem_t)pipe->memory);
+	}
+	mem_free(pipe->pool, pipe);
+}
+
+/* undoes a pipe that has been added to its process's object table */
+static void pipe_destroy(object_pipe_t * const pipe)
+{
+	const object_number_t oid = pipe->object.object_number;
+	object_table_t * const table = process_get_object_table(pipe->process);
+	obj_delete_pipe(pipe);
+	obj_remove_object(table, oid);
+}
+
+/* each pipe's own list first, so pipe_unlink can undo a partial link */
+static bool_t pipe_link(object_pipe_t * const pipe, object_pipe_t * const other)
+{
+	bool_t ok = true;
+	if (pipe_is_sender(pipe) && pipe_is_receiver(other))
+	{
+		ok = list_add(pipe->tx_data.readers, other) && list_add(other->rx_data.senders, pipe);
+	}
+	if (ok && pipe_is_receiver(pipe) && pipe_is_sender(other))
+	{
+		ok = list_add(pipe->rx_data.senders, other) && list_add(other->tx_data.readers, pipe);
+	}
+	return ok;
+}
+
 static bool_t pipe_can_send_to_all(
 		const object_pipe_t * const pipe,
 		const uint32_t message_size,
@@ -291,114 +342,33 @@ return_t obj_create_pipe(
 		const uint32_t message_size,
 		const uint32_t messages)
 {
-	object_pipe_t * no = NULL;
-	return_t result = NO_ERROR;
-
 	debug_print(PIPE_TRACE, "PipeC: Creating pipe named %s direction %d\n", name, direction);
 
-	if (process && objectno)
+	if (!process || !objectno)
 	{
-		*objectno = INVALID_OBJECT_ID;
-		object_table_t * const table = process_get_object_table(process);
-		if (table)
+		return PARAMETERS_NULL;
+	}
+	*objectno = INVALID_OBJECT_ID;
+	const bool_t receives = (direction == PIPE_RECEIVE || direction == PIPE_SEND_RECEIVE);
+	if (receives && (message_size % 4) != 0)
+	{
+		return PIPE_MESSAGE_SIZE_NOT_ALIGNED;
+	}
+	object_pipe_t * no = NULL;
+	return_t result = pipe_create_object(reg, process, name, direction, message_size, messages, &no);
+	if (result == NO_ERROR)
+	{
+		debug_print(PIPE_TRACE, "PipeC: Created pipe at %x\n", no);
+		result = regsitery_add(reg, name, process, no->object.object_number);
+		if (result == NO_ERROR)
 		{
-			mem_pool_info_t * const pool = process_get_mem_pool(process);
-			uint8_t * memory = NULL;
-			list_t * tx_queue = NULL;
-			list_t * rx_queue = NULL;
-			switch (direction)
-			{
-			default:
-			case PIPE_DIRECTION_UNKNOWN:
-				result = PARAMETERS_INVALID;
-				break;
-			case PIPE_SEND_RECEIVE:
-				tx_queue = list_create(pool);
-				if (!tx_queue)
-				{
-					result = OUT_OF_MEMORY;
-				}
-				// fall through
-			case PIPE_RECEIVE:
-				if (result == NO_ERROR && (message_size % 4) != 0)
-				{
-					result = PIPE_MESSAGE_SIZE_NOT_ALIGNED;
-				}
-				if (result == NO_ERROR)
-				{
-					result = pipe_alloc_buffer(process, message_size, messages, &memory);
-					debug_print(PIPE_TRACE, "PipeC: Memory at %x\n", memory);
-				}
-				if (result == NO_ERROR)
-				{
-					rx_queue = list_create(pool);
-					if (!rx_queue)
-					{
-						result = OUT_OF_MEMORY;
-					}
-				}
-				break;
-			case PIPE_SEND:
-				tx_queue = list_create(pool);
-				if (!tx_queue)
-				{
-					result = OUT_OF_MEMORY;
-				}
-				break;
-			}
-			if (result == NO_ERROR)
-			{
-				no = (object_pipe_t*)mem_alloc(pool, sizeof(object_pipe_t));
-				debug_print(PIPE_TRACE, "PipeC: Creating pipe at %x\n", no);
-				object_number_t objno;
-				result = obj_add_object(table, (object_t*)no, &objno);
-				if (result == NO_ERROR)
-				{
-					*objectno = objno;
-					obj_initialise_object(&no->object, objno, PIPE_OBJ);
-					no->direction = direction;
-					no->pool = pool;
-					no->pages = process_get_kernel_pages(process);
-					no->memory = memory;
-					no->reg = reg;
-					no->process = process;
-					no->tx_data.readers = rx_queue;
-					no->rx_data.senders = tx_queue;
-					util_memset(no->name, 0, MAX_SHARED_OBJECT_NAME_LENGTH);
-					util_memcpy(no->name, name, util_strlen(name, MAX_SHARED_OBJECT_NAME_LENGTH));
-					const rx_data_t rx_data = {
-							.senders = rx_queue,
-							.free_messages = messages,
-							.total_messages = messages,
-							.message_size = message_size,
-							.read_msg_position = 0,
-							.write_msg_position = 0,
-							.read_msg_ptr = no->memory,
-							.write_msg_ptr = no->memory};
-					const tx_data_t tx_data = {
-							.readers = tx_queue,
-							.sending_thread = NULL};
-					no->rx_data = rx_data;
-					no->tx_data = tx_data;
-					// register it - create
-					result = regsitery_add(reg, name, process, no->object.object_number);
-				}
-				else
-				{
-					mem_free(pool, no);
-				}
-			}
+			*objectno = no->object.object_number;
 		}
 		else
 		{
-			result = PARAMETERS_OUT_OF_RANGE;
+			pipe_destroy(no);
 		}
 	}
-	else
-	{
-		result = PARAMETERS_NULL;
-	}
-
 	return result;
 }
 
@@ -473,120 +443,26 @@ return_t obj_open_pipe(
 	}
 	else
 	{
-		registry_wait_for(reg, thread, name);
-		result = BLOCKED_RETRY;
+		const return_t waiting = registry_wait_for(reg, thread, name);
+		result = (waiting == NO_ERROR) ? BLOCKED_RETRY : waiting;
 	}
 	debug_print(PIPE_TRACE, "PipeO: Open direction check result %d\n", result);
 	if (result == NO_ERROR)
 	{
 		if (process && objectno)
 		{
-			object_table_t * const table = process_get_object_table(process);
-			if (table)
+			result = pipe_create_object(reg, process, name, direction, message_size, messages, &no);
+			if (result == NO_ERROR)
 			{
-				mem_pool_info_t * const pool = process_get_mem_pool(process);
-				uint8_t * memory = NULL;
-				list_t * tx_queue = NULL;
-				list_t * rx_queue = NULL;
-				switch (direction)
+				if (pipe_link(no, other_pipe))
 				{
-				default:
-				case PIPE_DIRECTION_UNKNOWN:
-					result = PARAMETERS_INVALID;
-					break;
-				case PIPE_SEND_RECEIVE:
-					tx_queue = list_create(pool);
-					if (!tx_queue)
-					{
-						result = OUT_OF_MEMORY;
-					}
-					// fall through
-				case PIPE_RECEIVE:
-					if (result == NO_ERROR)
-					{
-						result = pipe_alloc_buffer(process, message_size, messages, &memory);
-						debug_print(PIPE_TRACE, "PipeO: Memory at %x\n", memory);
-					}
-					if (result == NO_ERROR)
-					{
-						rx_queue = list_create(pool);
-						if (!rx_queue)
-						{
-							result = OUT_OF_MEMORY;
-						}
-					}
-					break;
-				case PIPE_SEND:
-					tx_queue = list_create(pool);
-					if (!tx_queue)
-					{
-						result = OUT_OF_MEMORY;
-					}
-					break;
+					*objectno = no->object.object_number;
 				}
-				debug_print(PIPE_TRACE, "PipeO: Open setup result %d\n", result);
-				if (result == NO_ERROR)
+				else
 				{
-					no = (object_pipe_t*)mem_alloc(pool, sizeof(object_pipe_t));
-					object_number_t objno;
-					result = obj_add_object(table, (object_t*)no, &objno);
-					if (result == NO_ERROR)
-					{
-						*objectno = objno;
-						obj_initialise_object(&no->object, objno, PIPE_OBJ);
-						no->direction = direction;
-						no->pool = pool;
-						no->pages = process_get_kernel_pages(process);
-						no->memory = memory;
-						util_memset(no->name, 0, MAX_SHARED_OBJECT_NAME_LENGTH);
-						util_memcpy(no->name, name, util_strlen(name, MAX_SHARED_OBJECT_NAME_LENGTH));
-						const rx_data_t rx_data = {
-								.senders = rx_queue,
-								.free_messages = messages,
-								.total_messages = messages,
-								.message_size = message_size,
-								.read_msg_position = 0,
-								.write_msg_position = 0,
-								.read_msg_ptr = no->memory,
-								.write_msg_ptr = no->memory};
-						const tx_data_t tx_data = {
-								.readers = tx_queue,
-								.sending_thread = NULL};
-						no->rx_data = rx_data;
-						no->tx_data = tx_data;
-						no->reg = reg;
-						no->process = process;
-						switch(direction)
-						{
-						case PIPE_SEND:
-							list_add(other_pipe->rx_data.senders, no);
-							list_add(no->tx_data.readers, other_pipe);
-							break;
-						case PIPE_SEND_RECEIVE:
-							list_add(other_pipe->tx_data.readers, no);
-							list_add(other_pipe->rx_data.senders, no);
-							list_add(no->tx_data.readers, other_pipe);
-							list_add(no->rx_data.senders, other_pipe);
-							break;
-						case PIPE_RECEIVE:
-							list_add(other_pipe->tx_data.readers, no);
-							list_add(no->rx_data.senders, other_pipe);
-							break;
-						case PIPE_DIRECTION_UNKNOWN:
-						default:
-							break;
-						}
-					}
-					else
-					{
-						debug_prints(PIPE_TRACE, "PipeO: Failed to add the pipe to the object table\n");
-						mem_free(pool, no);
-					}
+					pipe_destroy(no);
+					result = OUT_OF_MEMORY;
 				}
-			}
-			else
-			{
-				result = PARAMETERS_OUT_OF_RANGE;
 			}
 		}
 		else
@@ -606,10 +482,7 @@ return_t obj_delete_pipe(object_pipe_t * const pipe)
 	{
 		pipe_unlink(pipe);
 		registry_remove(pipe->reg, pipe->name, pipe->process, pipe->object.object_number);
-		list_delete(pipe->tx_data.readers);
-		list_delete(pipe->rx_data.senders);
-		mem_pages_free(pipe->pages, (mem_t)pipe->memory);
-		mem_free(pipe->pool, pipe);
+		pipe_free(pipe);
 	}
 	else
 	{
@@ -946,4 +819,94 @@ static void pipe_unlink(object_pipe_t * const pipe)
 	{
 		pipe_wake(pipe->tx_data.sending_thread, INVALID_OBJECT);
 	}
+}
+
+static return_t pipe_alloc_parts(
+		object_pipe_t * const pipe,
+		process_t * const process,
+		const uint32_t message_size,
+		const uint32_t messages)
+{
+	switch (pipe->direction)
+	{
+	case PIPE_SEND:
+	case PIPE_RECEIVE:
+	case PIPE_SEND_RECEIVE:
+		break;
+	case PIPE_DIRECTION_UNKNOWN:
+	default:
+		return PARAMETERS_INVALID;
+	}
+	if (pipe_is_sender(pipe))
+	{
+		pipe->tx_data.readers = list_create(pipe->pool);
+		if (!pipe->tx_data.readers)
+		{
+			return OUT_OF_MEMORY;
+		}
+	}
+	if (pipe_is_receiver(pipe))
+	{
+		const return_t result = pipe_alloc_buffer(process, message_size, messages, &pipe->memory);
+		debug_print(PIPE_TRACE, "Pipe: Memory at %x\n", pipe->memory);
+		if (result != NO_ERROR)
+		{
+			return result;
+		}
+		pipe->rx_data.senders = list_create(pipe->pool);
+		if (!pipe->rx_data.senders)
+		{
+			return OUT_OF_MEMORY;
+		}
+	}
+	return NO_ERROR;
+}
+
+/* on failure nothing is left allocated or in the object table */
+static return_t pipe_create_object(
+		registry_t * const reg,
+		process_t * const process,
+		const char * const name,
+		const tinker_pipe_direction_t direction,
+		const uint32_t message_size,
+		const uint32_t messages,
+		object_pipe_t ** const pipe)
+{
+	object_table_t * const table = process_get_object_table(process);
+	if (!table)
+	{
+		return PARAMETERS_OUT_OF_RANGE;
+	}
+	mem_pool_info_t * const pool = process_get_mem_pool(process);
+	object_pipe_t * const no = (object_pipe_t*)mem_alloc(pool, sizeof(object_pipe_t));
+	if (!no)
+	{
+		return OUT_OF_MEMORY;
+	}
+	util_memset(no, 0, sizeof(object_pipe_t));
+	no->direction = direction;
+	no->pool = pool;
+	no->pages = process_get_kernel_pages(process);
+	no->reg = reg;
+	no->process = process;
+	util_memcpy(no->name, name, util_strlen(name, MAX_SHARED_OBJECT_NAME_LENGTH));
+	return_t result = pipe_alloc_parts(no, process, message_size, messages);
+	object_number_t objno = INVALID_OBJECT_ID;
+	if (result == NO_ERROR)
+	{
+		result = obj_add_object(table, (object_t*)no, &objno);
+	}
+	if (result != NO_ERROR)
+	{
+		pipe_free(no);
+		return result;
+	}
+	obj_initialise_object(&no->object, objno, PIPE_OBJ);
+	no->rx_data.free_messages = messages;
+	no->rx_data.total_messages = messages;
+	no->rx_data.message_size = message_size;
+	no->rx_data.read_msg_ptr = no->memory;
+	no->rx_data.write_msg_ptr = no->memory;
+	*pipe = no;
+	return NO_ERROR;
 }

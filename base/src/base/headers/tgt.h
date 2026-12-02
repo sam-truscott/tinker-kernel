@@ -34,7 +34,7 @@ void tgt_unmap_memory(
 		const process_t * const process,
 		const mem_section_t * const section);
 
-void tgt_initialise_context(
+return_t tgt_initialise_context(
 		const thread_t * thread,
 		tgt_context_t ** const context,
 		const mem_t exit_function);

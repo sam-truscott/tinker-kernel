@@ -37,7 +37,15 @@ stack_t * stack_create(mem_pool_info_t * const pool)
 	if (pool)
 	{
 		stack = (stack_t*)mem_alloc(pool, sizeof(stack_t));
-		stack_initialise(stack, pool);
+		if (stack)
+		{
+			stack_initialise(stack, pool);
+			if (!stack->list)
+			{
+				mem_free(pool, stack);
+				stack = NULL;
+			}
+		}
 	}
 	return stack;
 }

@@ -23,7 +23,10 @@ mem_section_t * mem_sec_create(
 		const char * const name)
 {
 	mem_section_t * const ms = mem_alloc(pool, sizeof(mem_section_t));
-	mem_sec_initialise(ms, pool, real_addr, virt_addr, size, mem_type, mem_priv, mem_access, name);
+	if (ms)
+	{
+		mem_sec_initialise(ms, pool, real_addr, virt_addr, size, mem_type, mem_priv, mem_access, name);
+	}
 	return ms;
 }
 

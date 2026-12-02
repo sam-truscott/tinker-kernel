@@ -32,6 +32,8 @@ typedef struct object_timer_t
 	object_thread_t * thread_obj;
 } object_timer_internal_t;
 
+static void obj_timer_delete_thread(object_timer_t * const timer);
+
 object_timer_t * obj_cast_timer(void * const o)
 {
 	object_timer_t * timer = NULL;
@@ -152,10 +154,16 @@ return_t obj_create_timer(
 							obj_timer_timeout,
 							no,
 							&no->alarm_id);
+					if (result != NO_ERROR)
+					{
+						obj_timer_delete_thread(no);
+					}
 				}
-				else
+				if (result != NO_ERROR)
 				{
-
+					*objectno = INVALID_OBJECT_ID;
+					obj_remove_object(table, objno);
+					mem_free(pool, no);
 				}
 			}
 			else

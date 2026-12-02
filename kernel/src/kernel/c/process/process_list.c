@@ -289,12 +289,9 @@ return_t proc_create_thread(
 		object_t ** thread_object,
 		thread_t ** new_thread)
 {
-	return_t ret = NO_ERROR;
-	thread_t * thread = NULL;
-
 	/* allocate memory for thread from processes pool */
 	debug_print(PROCESS, "Process: Creating thread %s stack %8x\n", name, stack);
-	thread = thread_create(
+	thread_t * const thread = thread_create(
 			process_get_mem_pool(process),
 			process_get_user_pages(process),
 			(const fwd_process_t*)process,
@@ -303,46 +300,32 @@ return_t proc_create_thread(
 			flags,
 			stack,
 			name);
-
-	/* initialise the thread */
-	if (thread)
+	if (!thread)
 	{
-		debug_print(PROCESS, "Process: Created thread %s on process %s, entry %x OK\n", name, process_get_image(process), entry_point);
-		/* add the thread to the process list */
-		object_number_t objno = INVALID_OBJECT_ID;
-		if (process_add_thread(process, thread, &objno))
-		{
-		debug_print(PROCESS, "Process: Added thread %s to process %s OK\n", name, process_get_image(process));
-			if (thread_get_state(thread) != THREAD_READY)
-			{
-				debug_print(PROCESS, "Process: Thread %s is NOT ready\n", name);
-				ret = OUT_OF_MEMORY;
-			}
-		}
-		else
-		{
-			ret = OUT_OF_MEMORY;
-		}
-
-		if (ret == NO_ERROR)
-		{
-			if (new_thread)
-			{
-				*new_thread = thread;
-			}
-
-			if (thread_object)
-			{
-				*thread_object = obj_get_object(
-						process_get_object_table(process),
-						objno);
-			}
-		}
-	} else {
-		error_print("Failed to allocate memory of thread %s", name);
+		error_print("Failed to allocate memory of thread %s\n", name);
+		return OUT_OF_MEMORY;
 	}
 
-	return ret;
+	debug_print(PROCESS, "Process: Created thread %s on process %s, entry %x OK\n", name, process_get_image(process), entry_point);
+	object_number_t objno = INVALID_OBJECT_ID;
+	if (!process_add_thread(process, thread, &objno))
+	{
+		thread_exit(thread);
+		return OUT_OF_MEMORY;
+	}
+	debug_print(PROCESS, "Process: Added thread %s to process %s OK\n", name, process_get_image(process));
+
+	if (new_thread)
+	{
+		*new_thread = thread;
+	}
+	if (thread_object)
+	{
+		*thread_object = obj_get_object(
+				process_get_object_table(process),
+				objno);
+	}
+	return NO_ERROR;
 }
 
 void proc_delete_proc(

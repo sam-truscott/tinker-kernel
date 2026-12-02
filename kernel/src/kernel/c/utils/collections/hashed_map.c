@@ -224,64 +224,51 @@ bool_t map_get(const map_t * const map, const void * key, void ** const value)
  */
 bool_t map_put(map_t * const map, const void * key, void * value)
 {
-	bool_t put_ok = false;
-	if (map->size < MAP_CAPACITY)
+	const int32_t index = map_index_of(map, key);
+	map_bucket_t * bucket = map->buckets[index];
+	const bool_t new_bucket = (bucket == NULL);
+	if (new_bucket)
 	{
-		const int32_t index = map_index_of(map, key);
-		map_bucket_t * bucket = NULL;
-		if (!map->buckets[index])
+		bucket = mem_alloc(map->pool, sizeof(map_bucket_t));
+		if (!bucket)
 		{
-			map->buckets[index] = mem_alloc(map->pool, sizeof(map_bucket_t));
-			if (map->buckets[index])
-			{
-				bucket = map->buckets[index];
-				util_memset(bucket, 0, sizeof(map_bucket_t));
-			}
+			return false;
 		}
-		else
+		util_memset(bucket, 0, sizeof(map_bucket_t));
+	}
+	int32_t unused_bucket_index = -1;
+	for (uint32_t i = 0 ; i < MAP_BUCKET_SIZE ; i++)
+	{
+		map_entry_t * const entry = bucket->entries[i];
+		if (entry && map_key_equals(entry->key, key, map->key_size))
 		{
-			bucket = map->buckets[index];
+			HASH_MAP_DEBUG("hashed_map: Replacing value in bucket %d entry %d\n", index, i);
+			entry->value = value;
+			return true;
 		}
-		if (bucket)
+		if (!entry && unused_bucket_index == -1)
 		{
-			int32_t used_bucket_index = -1;
-			int32_t unused_bucket_index = -1;
-			for (uint32_t i = 0 ; i < MAP_BUCKET_SIZE && used_bucket_index == -1 ; i++)
-			{
-				if (bucket->entries[i])
-				{
-					if (map_key_equals(bucket->entries[i]->key, key, map->key_size))
-					{
-						used_bucket_index = i;
-					}
-				}
-				else if (unused_bucket_index == -1)
-				{
-					unused_bucket_index = i;
-				}
-			}
-			int32_t bucket_index;
-			if (used_bucket_index != -1)
-			{
-				bucket_index = used_bucket_index;
-			}
-			else
-			{
-				bucket_index = unused_bucket_index;
-			}
-			if (bucket_index != -1)
-			{
-				HASH_MAP_DEBUG("hashed_map: Putting value in bucket %d entry %d\n", index, bucket_index);
-				bucket->entries[bucket_index] = mem_alloc(map->pool, sizeof(map_entry_t));
-				util_memset(bucket->entries[bucket_index], 0, sizeof(map_entry_t));
-				map_copy_key(bucket->entries[bucket_index], key, map->key_size);
-				bucket->entries[bucket_index]->value = value;
-				put_ok = true;
-				map->size++;
-			}
+			unused_bucket_index = i;
 		}
 	}
-	return put_ok;
+	map_entry_t * const entry = (unused_bucket_index != -1 && map->size < MAP_CAPACITY)
+			? mem_alloc(map->pool, sizeof(map_entry_t)) : NULL;
+	if (!entry)
+	{
+		if (new_bucket)
+		{
+			mem_free(map->pool, bucket);
+		}
+		return false;
+	}
+	HASH_MAP_DEBUG("hashed_map: Putting value in bucket %d entry %d\n", index, unused_bucket_index);
+	util_memset(entry, 0, sizeof(map_entry_t));
+	map_copy_key(entry->key, key, map->key_size);
+	entry->value = value;
+	bucket->entries[unused_bucket_index] = entry;
+	map->buckets[index] = bucket;
+	map->size++;
+	return true;
 }
 
 /*
@@ -387,7 +374,10 @@ map_it_t * map_it_create(map_t * const map)
 	if (map && map->pool)
 	{
 		it = mem_alloc(map->pool, sizeof(map_it_t));
-		map_it_initialise(it, map);
+		if (it)
+		{
+			map_it_initialise(it, map);
+		}
 	}
 	return it;
 }

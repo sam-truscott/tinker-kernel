@@ -64,6 +64,10 @@ return_t obj_create_thread(
 	if ( table )
 	{
 		no = mem_alloc(pool, sizeof(object_thread_t));
+		if (!no)
+		{
+			return OUT_OF_MEMORY;
+		}
 		object_number_t objno;
 		result = obj_add_object(table, (object_t *)no, &objno);
 		if (result == NO_ERROR)

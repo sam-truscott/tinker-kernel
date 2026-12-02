@@ -469,11 +469,7 @@ void list_it_initialise(list_it_t * const it, const list_t * const list)
 		 util_memset(it, 0, sizeof(list_it_t));
 		 it->list = list;
 		 it->pos = 0;
-		 it->current = NULL;
-	 }
-	 if (list && list->size > 0)
-	 {
-		 it->current = list->head;
+		 it->current = (list && list->size > 0) ? list->head : NULL;
 	 }
 }
 
@@ -486,7 +482,10 @@ list_it_t * list_it_create(const list_t * const list)
 	if (list)
 	{
 		it = mem_alloc(list->pool, sizeof(list_it_t));
-		list_it_initialise(it, list);
+		if (it)
+		{
+			list_it_initialise(it, list);
+		}
 	}
 	return it;
 }

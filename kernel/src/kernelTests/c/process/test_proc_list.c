@@ -22,8 +22,76 @@
 #include "objects/object_table.h"
 #include "objects/obj_process.h"
 #include "utils/util_memset.h"
+#include "objects/obj_thread.h"
+#include "memory/test_exhaust.h"
 
 #define SIZE (1024 * 128)
+#define TEST_THREAD_STACK 0x400
+/* more than any target's thread context, less than one more allocation could use */
+#define TEST_CONTEXT_HOLE 96
+
+/* the thread creation must fail and leave the process as it was */
+static void test_thread_create_fails(process_t * const proc, const uint32_t stack)
+{
+	mem_pool_info_t * const pool = process_get_mem_pool(proc);
+	const mem_t pool_used = mem_get_allocd_size(pool);
+	const uint32_t pages_used = mem_pages_used(process_get_user_pages(proc));
+	const uint32_t threads = process_get_thread_count(proc);
+	object_t * thread_obj = NULL;
+	thread_t * thread = NULL;
+	kernel_assert("thread creation should fail",
+			proc_create_thread(proc, "fails", NULL, 2, stack, 0, &thread_obj, &thread) == OUT_OF_MEMORY);
+	kernel_assert("no thread object", thread_obj == NULL && thread == NULL);
+	kernel_assert("no thread added", process_get_thread_count(proc) == threads);
+	kernel_assert("stack freed", mem_pages_used(process_get_user_pages(proc)) == pages_used);
+	kernel_assert("memory freed", mem_get_allocd_size(pool) == pool_used);
+}
+
+/* each allocation thread creation makes fails in turn */
+static void test_thread_alloc_failures(process_t * const proc)
+{
+	mem_pool_info_t * const pool = process_get_mem_pool(proc);
+	const mem_t pool_used = mem_get_allocd_size(pool);
+	test_exhaust_t exhaust;
+
+	/* the stack */
+	test_thread_create_fails(proc, 0x10000000u);
+
+	/* the thread */
+	test_exhaust_pool(&exhaust, pool);
+	test_thread_create_fails(proc, TEST_THREAD_STACK);
+	test_release_pool(&exhaust);
+
+	/* the context, once the thread and its stack are allocated */
+	void * hole = mem_alloc(pool, sizeof(thread_t));
+	test_exhaust_pool(&exhaust, pool);
+	mem_free(pool, hole);
+	test_thread_create_fails(proc, TEST_THREAD_STACK);
+	test_release_pool(&exhaust);
+
+	/* the thread object, once the thread is complete */
+	hole = mem_alloc(pool, sizeof(thread_t) + TEST_CONTEXT_HOLE);
+	test_exhaust_pool(&exhaust, pool);
+	mem_free(pool, hole);
+	test_thread_create_fails(proc, TEST_THREAD_STACK);
+	test_release_pool(&exhaust);
+
+	kernel_assert("thread failures leaked memory", mem_get_allocd_size(pool) == pool_used);
+
+	/* and creation still works afterwards */
+	thread_t * thread = NULL;
+	kernel_assert("thread creation should work",
+			proc_create_thread(proc, "works", NULL, 2, TEST_THREAD_STACK, 0, NULL, &thread) == NO_ERROR);
+	kernel_assert("thread should be ready", thread_get_state(thread) == THREAD_READY);
+	object_thread_t * const thread_obj = obj_cast_thread(
+			obj_get_object(process_get_object_table(proc), thread_get_object_no(thread)));
+	kernel_assert("thread object should exist", thread_obj != NULL);
+	const object_number_t oid = obj_thread_get_oid(thread_obj);
+	process_thread_exit(proc, thread);
+	obj_exit_thread(thread_obj);
+	obj_remove_object(process_get_object_table(proc), oid);
+	kernel_assert("thread leaked memory", mem_get_allocd_size(pool) == pool_used);
+}
 
 void test_proc_list(void)
 {
@@ -69,6 +137,8 @@ void test_proc_list(void)
 	kernel_assert("should be non null", err == NO_ERROR);
 	kernel_assert("should be non null", proc != NULL);
 	kernel_assert("should be one", list_size(list->process_list) == 1);
+
+	test_thread_alloc_failures(proc);
 
 	list_it_t * const it = proc_list_procs(list);
 	process_t * item = NULL;

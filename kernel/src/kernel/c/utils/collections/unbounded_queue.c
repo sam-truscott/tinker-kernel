@@ -37,6 +37,11 @@ queue_t * queue_create(mem_pool_info_t * const pool)
 		if (queue)
 		{
 			queue_initialise(queue, pool);
+			if (!queue->list)
+			{
+				mem_free(pool, queue);
+				queue = NULL;
+			}
 		}
 	}
 	return queue;

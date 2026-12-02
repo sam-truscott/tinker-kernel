@@ -17,6 +17,7 @@
 #include "utils/collections/unbounded_queue.h"
 #include "console/print_out.h"
 #include "utils/util_memset.h"
+#include "memory/test_exhaust.h"
 
 #define UNIT_TESTS 1
 
@@ -184,6 +185,66 @@ static void test_hashmap_remove_while_iterating(mem_pool_info_t * const pool)
 	map_delete(map);
 }
 
+/* every key in one bucket, so a new key needs only an entry */
+static int32_t test_single_bucket_hash(const void * const data, const uint32_t size)
+{
+	(void)data;
+	(void)size;
+	return 0;
+}
+
+static void test_hashmap_alloc_failure(mem_pool_info_t * const pool)
+{
+	const mem_t start_size = mem_get_allocd_size(pool);
+	test_exhaust_t exhaust;
+	mem_t first = 1;
+	mem_t second = 2;
+	uint32_t key = 1;
+	uint32_t new_key = 2;
+
+	/* no memory for the new bucket */
+	map_t * const map = map_create(hash_basic_integer, pool, sizeof(uint32_t));
+	kernel_assert("should put", map_put(map, &key, &first));
+	test_exhaust_pool(&exhaust, pool);
+	kernel_assert("a new key should fail", !map_put(map, &new_key, &first));
+	kernel_assert("size should be 1", map_size(map) == 1);
+	kernel_assert("the new key should be absent", !map_contains_key(map, &new_key));
+	/* replacing a value needs no memory */
+	mem_t * value = NULL;
+	kernel_assert("replacing should work", map_put(map, &key, &second));
+	kernel_assert("size should still be 1", map_size(map) == 1);
+	kernel_assert("should get", map_get(map, &key, (void**)&value));
+	kernel_assert("should be the new value", value == &second);
+	test_release_pool(&exhaust);
+
+	/* a new bucket, but no memory for its entry: the bucket must be freed */
+	void * const hole = mem_alloc(pool, MAP_BUCKET_BYTES);
+	kernel_assert("should allocate", hole != NULL);
+	test_exhaust_pool(&exhaust, pool);
+	mem_free(pool, hole);
+	kernel_assert("a new key should fail", !map_put(map, &new_key, &first));
+	kernel_assert("size should be 1", map_size(map) == 1);
+	test_release_pool(&exhaust);
+	kernel_assert("should remove", map_remove(map, &key));
+	map_delete(map);
+
+	/* the bucket exists, but no memory for the entry */
+	map_t * const single = map_create(test_single_bucket_hash, pool, sizeof(uint32_t));
+	kernel_assert("should put", map_put(single, &key, &first));
+	test_exhaust_pool(&exhaust, pool);
+	kernel_assert("a new key should fail", !map_put(single, &new_key, &first));
+	kernel_assert("size should be 1", map_size(single) == 1);
+	kernel_assert("the old key should remain", map_contains_key(single, &key));
+	test_release_pool(&exhaust);
+	kernel_assert("should put once there's memory", map_put(single, &new_key, &second));
+	kernel_assert("size should be 2", map_size(single) == 2);
+	kernel_assert("should remove", map_remove(single, &key));
+	kernel_assert("should remove", map_remove(single, &new_key));
+	map_delete(single);
+
+	kernel_assert("map memory leak", start_size == mem_get_allocd_size(pool));
+}
+
 static void test_stack(mem_pool_info_t * const pool)
 {
 	stack_t * const stack = stack_create(pool);
@@ -271,6 +332,7 @@ void test_collections(void)
 	debug_print(COLLECTIONS, "Linked List allocated memory %x\n", mem_get_allocd_size(test_pool));
 	test_hashmap(test_pool);
 	test_hashmap_remove_while_iterating(test_pool);
+	test_hashmap_alloc_failure(test_pool);
 	debug_print(COLLECTIONS, "Hash Map allocated memory %x\n", mem_get_allocd_size(test_pool));
 	test_stack(test_pool);
 	debug_print(COLLECTIONS, "Stack allocated memory %x\n", mem_get_allocd_size(test_pool));

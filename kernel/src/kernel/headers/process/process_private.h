@@ -34,6 +34,8 @@ typedef struct process_t
 	mem_t					charged;
 	mem_t					budget;
 	object_table_t *		object_table;
+	/* allocated up front so exiting never needs memory from a full pool */
+	map_it_t *				exit_iterator;
 	object_number_t			object_number;
 	bool_t					kernel_process;
 	tgt_mem_t				mem_info;
