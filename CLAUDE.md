@@ -1,0 +1,83 @@
+# Tinker Kernel
+
+Small single-core hybrid/RTOS microkernel in C (gnu23) and assembly. Targets: Raspberry Pi 1 (ARMv5, `armRaspPi`) and Pi 2 (ARMv7, `armRaspPi2`, in development). AArch64 / Pi 4 (`armRaspPi4`, `archAArch64`) is just started and does not build yet (MMU code is an unchanged copy of the 32-bit ARMv7 code, `bsp_pi4.c` doesn't exist). PowerPC and x86 support has been removed. See `README.md` for concepts, packaging and QEMU/GDB instructions.
+
+## Instruction
+- You are here to review code (i.e. security, correctness) first, and recommend changes (via edits/commits on a branch). This is my hobby.
+- You will never push to master/main - all work must be on a branch and merged via PR
+- Whilst this is my hobby and I want to review the code, I'm happy for you to write code and I'll review it - especially on parts that don't interest me
+
+## Build
+
+Gradle (multi-project, native `c` + `assembler` plugins, wrapper at the repo root). Cross-compilers must be on `PATH`: `arm-eabi-gcc` for 32-bit ARM, `aarch64-elf-gcc` for AArch64. Both can be built into `arm-eabi/` and `aarch64-elf/` via the `binutils`/`gcc`/`newlib`/`gdb` projects (see README; these dirs are gitignored). Development happens in WSL (Debian, `~/git/tinker-kernel`); the toolchain `bin` dirs are added to `PATH` in `~/.profile`, so run builds from a login shell (`wsl -d Debian -- bash -lc './gradlew ...'`). `armRaspPi2DebugExecutable` builds there.
+
+```bash
+./gradlew armRaspPi2DebugExecutable armRaspPi2ReleaseExecutable   # Pi 2 kernel
+./gradlew armRaspPiDebugExecutable                                # Pi 1 kernel
+./gradlew hostTestDriverDebugExecutable                           # unit tests on host gcc
+./gradlew elfLoaderTestTinkerArm4SoftDebugExecutable              # userland hello world (no libc)
+./gradlew elfNewlibTestDebugExecutable                            # userland hello world (newlib, WIP)
+```
+
+Output lands in `<project>/build/exe/...`. `utilBuilder` is a separate Gradle build that packages the kernel + ELFs into `kernel.img` (see README).
+
+## Layout
+
+- `build.gradle` – shared compiler flags, build types (debug/release), toolchains and platforms: `tinkerArm4Soft` (ARMv5te), `tinkerArm7HardVfp` (ARMv7-a), `tinkerArm8aHardVfp` (ARMv8-a, aarch64-elf), and `tinkerLocal` (host gcc, for unit tests). `settings.gradle` lists subprojects.
+- `kernel/` – arch/board-independent core: `process`, `scheduler`, `memory` (dlmalloc mspaces), `objects` (pipes, semaphores, shm, timers, registry), `interrupts`, `syscall`, `loader` (ELF), `shell`, `console`, `time`, `utils`. Also builds the `kernelTests` library (unit tests run at init on target).
+- `api/`, `base/` – userland-facing syscall API and shared base types/headers.
+- `archArm/` – 32-bit ARM support. `archAArch64/` – new AArch64 port, mostly still a copy of the 32-bit code (files named `arm_*`, asm in `.asm` files, headers under `headers/arm8/`). Known wiring gaps: the `tinkerArm8aHardVfp` target in `build.gradle` still includes `archArm` headers and passes `-D__arm__` (breaks libelf's `elfarch.h`) and `-marm`; `archAArch64/build.gradle` doesn't apply the `assembler` plugin so its asm isn't built; `gcc/build.gradle` AArch64 steps reference `archArm`.
+- `bspRaspberryPi/` – Pi boot asm (`boot.S` Pi1, `boot2.S` Pi2/Pi4 for now), `bsp_pi.c`/`bsp_pi2.c`, shared `linker.ld`. The `armRaspPi4` component is declared but `bsp_pi4.c` is missing.
+- `driverSocBcm2835/` – timer, serial, intc drivers (shared by all Pi targets).
+- `libelf/` (third-party ISC), `elfLoaderTest/`, `elfNewlibTest/` – ELF parsing and test userland programs.
+- `hostTestDriver/` – runs the unit tests on the host.
+- `binutils/`, `gcc/`, `newlib/`, `gdb/` – tasks that download/build the cross toolchains.
+- `utilBinToH/`, `utilBuilder/` – helper tools.
+
+Source convention per subproject: `src/<name>/{c,headers,asm,resources}`.
+
+## Conventions and gotchas
+
+- Warnings are strict: `-pedantic-errors -Wall -Wextra -Werror` plus many more (see `build.gradle`). New code must compile warning-free; debug builds use `-O0 -g3`, release `-Os`. Release-only failures on the Pi have happened (optimisation-sensitive code), so test both build types.
+- Freestanding, static, no libc in the kernel
+- Single-core with no locking; syscalls/interrupts are not pre-emptible. Don't add locking casually.
+- Debug output is gated by `DEBUG_VALUE` bit flags (list at top of `build.gradle`).
+- Don't edit `libelf/` or `kernel/.../memory/dlmalloc` (third-party).
+- Per-library target platforms are declared in each subproject's `build.gradle`; add new platforms there when adding a target.
+- Known open issues (cache on at startup breaks BSP init, Pi 2 multicore) are tracked in the README, which still describes only Pi 1/2 and doesn't yet mention AArch64.
+
+## Code style
+
+- For sign-offs by a human, interrupt the flow (i.e. immediate) rather than document it in a PR/MR where the human may miss it
+- Keep comments sparse: only add a brief comment when the code is not obvious from the function or variable names.
+- Method signatures with a single argument go on a single line, if they have multiple it's one argument per line
+- Method signatures with no arguments should explicitly say so (i.e. void)
+- Use const aggressively, i.e. if a method only reads data use const, if the argument is a pointer, use const * const to ensure the pointer isn't changed either
+- Short (10 lines or less) static methods, top of file. For longer static methods (i.e. file-local) the method signatures are at the top, implementations are at the bottom
+- Restrict use of the C language. Avoid the following without human sign-off: 
+  - goto, setjmp, longjmp - hard to follow flow
+  - variable length arrays - kernel code should be 'sized' with constraints which can be changed at build time
+  - recursion - see recursion - avoid unbounded loops that would lock the kernel / stack overflow. Even a watchdog protects this, doesn't avoid it
+  - bitfields - avoid due to compiler issues, prefer masks & shifts
+  - union - ambiguous, human sign-off and only when a 'type' field is present to switch on
+  - function tables - avoid function pointers in an array, keep as switch for simplicity for reading. Structs of pointers are allowed (i.e. named callbacks)
+  - variadic args - restricted to existing print_out, debug_print functions, not allowed elsewhere without sign-off
+  - pragma statements without comments - often used near hardware/low-level code
+- Avoid use of short (single) char variable names (e.g. i for loops)
+- Typedefs are suffixed with _t. If the structure is for a type (below) then name the type t_internal in the c file
+- Types (i.e. object-based types linked list) should have a separate header and c impl file. All types should have a create (on heap) and initialise (via a pointer for types on the stack)
+- All arrays are fixed length unless you get sign-off from a human
+- Guards come first, exit early
+- For the syscall APIs, ensure return codes reflect any failures (such as guard failures)
+- Short hand if-else (?:) statements allowed if they fit on a single line
+- Prefer defined-sized loops (i.e. around a variable/size) and avoid do/while loops unless sign-off from a human
+- For hardware, some loops may be open-ended (i.e. polling) should have a retry limit or timeout - if the timeout requires said hardware, exception requires human sign-off
+- For hardware, remember to use volatile
+- For in-line asm, short parts can use inline assembly in C files. Longer asm in separate files
+- Asm is in the arch, driver, and bsp packages only - nothing in the kernel
+- Try to inline short/hot paths
+- Avoid passing method signatures for pointers without a type, i.e. create a type and use that. This is typically restricted to call-backs, other usage should be signed-off by human
+- Switches should have defaults - even if the default is simply to kernel panic
+- Kernel code should never use malloc, only the internal pools (mem_pool)
+- For now, avoid floats and doubles entirely in the kernel - the kernel doesn't save/restore these registers
+- For now, avoid floats and doubles in user-code - same as above

@@ -20,3 +20,4 @@ gdb/*.tar.*
 arm-eabi
 aarch64-elf
 /gradle-app.setting
+kernel.img
