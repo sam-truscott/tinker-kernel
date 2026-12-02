@@ -9,7 +9,7 @@
 arm-eabi
 aarch64-elf
 binutils/src
-newlib/src
+newlib/src/newlib-*
 gcc/src
 gcc/tmp
 gdb/src
