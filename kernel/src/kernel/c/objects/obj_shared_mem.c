@@ -30,6 +30,28 @@ typedef struct object_shm_t
 	char name[MAX_SHARED_OBJECT_NAME_LENGTH];
 } object_shm_internal_t;
 
+static return_t obj_shm_find_owner(
+		registry_t * const reg,
+		const char * const name,
+		object_shm_t ** const owner);
+
+static void obj_shm_delete_owner(object_shm_t * const owner);
+
+static void obj_shm_delete_client(object_shm_t * const client)
+{
+	process_free_vmem(client->process, client->virt_addr);
+	list_remove_item(client->parent_shm->client_list, client);
+	mem_free(client->pool, client);
+}
+
+/* the owner is going: the client must vanish from its process too, or its oid would dangle */
+static void obj_shm_detach_client(object_shm_t * const client)
+{
+	process_free_vmem(client->process, client->virt_addr);
+	obj_remove_object(process_get_object_table(client->process), client->object.object_number);
+	mem_free(client->pool, client);
+}
+
 object_shm_t * obj_cast_shm(void * const o)
 {
 	object_shm_t * shm = NULL;
@@ -141,153 +163,134 @@ return_t obj_open_shm(
 		const uint32_t size,
 		void ** address)
 {
-	return_t result = NO_ERROR;
-	if (process && objectno && name && size)
+	if (!process || !objectno || !name || !size || !address)
 	{
-		object_shm_t * no = NULL;
-		object_table_t * const table = process_get_object_table(process);
-		mem_pool_info_t * const pool = process_get_mem_pool(process);
-		no = (object_shm_t*)mem_alloc(pool, sizeof(object_shm_t));
-		if (no)
-		{
-			util_memset(no, 0, sizeof(object_shm_t));
-			process_t * other_process = NULL;
-			object_number_t other_obj_no;
-			if (registry_get(reg, name, &other_process, &other_obj_no) == NO_ERROR)
-			{
-				object_t * const other_obj =
-						obj_get_object(process_get_object_table(other_process), other_obj_no);
-				if (other_obj)
-				{
-					object_shm_t * const other_shm_obj = obj_cast_shm(other_obj);
-					if (other_shm_obj)
-					{
-						if (size == other_shm_obj->size)
-						{
-							mem_t virt_addr;
-							result = process_allocate_vmem(
-											process,
-											other_shm_obj->real_addr,
-											other_shm_obj->size,
-											MMU_RANDOM_ACCESS_MEMORY,
-											MMU_USER_ACCESS,
-											MMU_READ_WRITE,
-											&virt_addr,
-											"OBJ_SHM_VIEW");
-							if (result == NO_ERROR)
-							{
-								object_number_t objno;
-								result = obj_add_object(table, (object_t*)no, &objno);
-								if (result == NO_ERROR)
-								{
-									obj_initialise_object(&no->object, objno, SHARED_MEMORY_OBJ);
-									no->size = size;
-									no->pool = pool;
-									no->reg = reg;
-									no->process = process;
-									no->real_addr = other_shm_obj->real_addr;
-									no->virt_addr = virt_addr;
-									no->parent_shm = other_shm_obj;
-									no->client_list = NULL;
-									list_add(other_shm_obj->client_list, no);
-									util_memset(no->name, 0, sizeof(no->name));
-									util_memcpy(no->name, name, util_strlen(name, sizeof(name)));
-									// FIXME why are we adding it again?
-									regsitery_add(reg, name, process, no->object.object_number);
-									*objectno = no->object.object_number;
-									*address = (void*)virt_addr;
-								}
-								else
-								{
-									result = OUT_OF_MEMORY;
-								}
-							}
-							else
-							{
-								result = OUT_OF_MEMORY;
-							}
-						}
-						else
-						{
-							result = SHM_WRONG_SIZE;
-						}
-					}
-					else
-					{
-						result = WRONG_OBJ_TYPE;
-					}
-				}
-				else
-				{
-					result = INVALID_OBJECT;
-				}
-			}
-			else
-			{
-				result = OBJECT_NOT_IN_REGISTRY;
-			}
-		}
-		else
-		{
-			result = OUT_OF_MEMORY;
-		}
+		return PARAMETERS_NULL;
 	}
-	else
+	object_shm_t * owner = NULL;
+	const return_t found = obj_shm_find_owner(reg, name, &owner);
+	if (found != NO_ERROR)
 	{
-		result = PARAMETERS_NULL;
+		return found;
 	}
-	return result;
+	if (size != owner->size)
+	{
+		return SHM_WRONG_SIZE;
+	}
+	object_table_t * const table = process_get_object_table(process);
+	mem_pool_info_t * const pool = process_get_mem_pool(process);
+	object_shm_t * const no = (object_shm_t*)mem_alloc(pool, sizeof(object_shm_t));
+	if (!no)
+	{
+		return OUT_OF_MEMORY;
+	}
+	util_memset(no, 0, sizeof(object_shm_t));
+	mem_t virt_addr = 0;
+	if (process_allocate_vmem(
+			process,
+			owner->real_addr,
+			owner->size,
+			MMU_RANDOM_ACCESS_MEMORY,
+			MMU_USER_ACCESS,
+			MMU_READ_WRITE,
+			&virt_addr,
+			"OBJ_SHM_VIEW") != NO_ERROR)
+	{
+		mem_free(pool, no);
+		return OUT_OF_MEMORY;
+	}
+	object_number_t objno = INVALID_OBJECT_ID;
+	return_t result = obj_add_object(table, (object_t*)no, &objno);
+	/* an untracked client would outlive the owner's pages */
+	if (result == NO_ERROR && !list_add(owner->client_list, no))
+	{
+		obj_remove_object(table, objno);
+		result = OUT_OF_MEMORY;
+	}
+	if (result != NO_ERROR)
+	{
+		process_free_vmem(process, virt_addr);
+		mem_free(pool, no);
+		return OUT_OF_MEMORY;
+	}
+	obj_initialise_object(&no->object, objno, SHARED_MEMORY_OBJ);
+	no->size = size;
+	no->pool = pool;
+	no->reg = reg;
+	no->process = process;
+	no->real_addr = owner->real_addr;
+	no->virt_addr = virt_addr;
+	no->parent_shm = owner;
+	no->client_list = NULL;
+	util_memcpy(no->name, name, util_strlen(name, MAX_SHARED_OBJECT_NAME_LENGTH));
+	*objectno = objno;
+	*address = (void*)virt_addr;
+	return NO_ERROR;
 }
 
 return_t obj_delete_shm(
 		object_shm_t * const shm)
 {
-	return_t result = NO_ERROR;
-
-	if (shm)
+	if (!shm)
 	{
-		// this is an owner, it may have children that
-		// are still attached and we need to close them first
-		debug_prints(SHM, "Deleting SHM\n");
-		if (shm->client_list)
-		{
-			uint32_t size = list_size(shm->client_list);
-			debug_print(SHM, "SHM has %d clients\n", size);
-			while(size)
-			{
-				object_shm_t * attached_shm = NULL;
-				if (list_get(shm->client_list, 0, &attached_shm))
-				{
-					if (attached_shm && attached_shm != shm)
-					{
-						obj_delete_shm(attached_shm);
-					}
-				}
-				list_remove(shm->client_list, 0);
-				size = list_size(shm->client_list);
-				debug_print(SHM, "Detached client, %d clients remain\n", size);
-			}
-			list_delete(shm->client_list);
-			process_free_vmem(shm->process, shm->virt_addr);
-			mem_pages_free(process_get_user_pages(shm->process), shm->real_addr);
-			debug_prints(SHM, "Removing SHM from registry\n");
-			registry_remove(shm->reg, shm->name);
-			mem_free(shm->pool, shm);
-		}
-		else
-		{
-			process_free_vmem(shm->process, shm->virt_addr);
-			if (shm->parent_shm)
-			{
-				list_remove_item(shm->parent_shm->client_list, shm);
-			}
-			mem_free(shm->pool, shm);
-		}
+		return INVALID_OBJECT;
+	}
+	debug_prints(SHM, "Deleting SHM\n");
+	if (shm->parent_shm)
+	{
+		obj_shm_delete_client(shm);
 	}
 	else
 	{
-		result = INVALID_OBJECT;
+		obj_shm_delete_owner(shm);
 	}
-	debug_prints(SHM, "Done\n");
-	return result;
+	return NO_ERROR;
+}
+
+static return_t obj_shm_find_owner(
+		registry_t * const reg,
+		const char * const name,
+		object_shm_t ** const owner)
+{
+	process_t * owner_process = NULL;
+	object_number_t owner_oid = INVALID_OBJECT_ID;
+	if (registry_get(reg, name, &owner_process, &owner_oid) != NO_ERROR)
+	{
+		return OBJECT_NOT_IN_REGISTRY;
+	}
+	object_t * const object = obj_get_object(process_get_object_table(owner_process), owner_oid);
+	if (!object)
+	{
+		return INVALID_OBJECT;
+	}
+	object_shm_t * const shm = obj_cast_shm(object);
+	if (!shm || shm->parent_shm)
+	{
+		return WRONG_OBJ_TYPE;
+	}
+	*owner = shm;
+	return NO_ERROR;
+}
+
+/* bounded by the starting count: each pass removes the head whatever it holds */
+static void obj_shm_delete_owner(object_shm_t * const owner)
+{
+	const uint32_t clients = list_size(owner->client_list);
+	debug_print(SHM, "SHM has %d clients\n", clients);
+	for (uint32_t detached = 0 ; detached < clients ; detached++)
+	{
+		object_shm_t * client = NULL;
+		const bool_t got = list_get(owner->client_list, 0, &client);
+		list_remove(owner->client_list, 0);
+		if (got && client)
+		{
+			obj_shm_detach_client(client);
+		}
+	}
+	list_delete(owner->client_list);
+	process_free_vmem(owner->process, owner->virt_addr);
+	mem_pages_free(process_get_user_pages(owner->process), owner->real_addr);
+	debug_prints(SHM, "Removing SHM from registry\n");
+	registry_remove(owner->reg, owner->name);
+	mem_free(owner->pool, owner);
 }
