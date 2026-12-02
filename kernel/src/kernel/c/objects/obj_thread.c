@@ -9,6 +9,7 @@
 #include "objects/obj_thread.h"
 
 #include "objects/object_table.h"
+#include "objects/obj_semaphore.h"
 #include "objects/object.h"
 #include "objects/object_private.h"
 #include "console/print_out.h"
@@ -16,6 +17,7 @@
 #include "process/process_list.h"
 #include "time/time_manager.h"
 #include "time/alarm_manager.h"
+#include "utils/collections/unbounded_list.h"
 
 typedef struct object_thread_t
 {
@@ -32,7 +34,20 @@ typedef struct object_thread_t
 	uint32_t alarm_id;
 	scheduler_t * scheduler;
 	alarm_manager_t * alarm_manager;
+	/* semaphores this thread holds, once per count, so its exit can give them back */
+	list_t * held;
 } object_thread_internal_t;
+
+/* a waiting thread isn't on a run queue: it's queued at its new priority when it resumes */
+static void obj_thread_priority_changed(
+		const object_thread_t * const o,
+		const priority_t old_priority)
+{
+	if (thread_get_state(o->thread) != THREAD_WAITING)
+	{
+		sch_notify_change_priority(o->scheduler, o->thread, old_priority);
+	}
+}
 
 return_t obj_create_thread(
 		mem_pool_info_t * const pool,
@@ -62,6 +77,7 @@ return_t obj_create_thread(
 			no->priority_inheritance = 0;
 			no->alarm_id = 0;
 			no->alarm_manager = alarm_manager;
+			no->held = NULL;
 
 			sch_notify_new_thread(scheduler, thread);
 
@@ -87,6 +103,7 @@ void obj_delete_thread(object_thread_t * const thread)
 {
 	if (thread)
 	{
+		list_delete(thread->held);
 		mem_free(thread->pool, thread);
 	}
 }
@@ -125,6 +142,9 @@ return_t obj_exit_thread(object_thread_t * const o)
 		thread_t * const t = o->thread;
 
 		debug_print(PROCESS, "Objects: proc %d thread %d (%s) is exiting\n", process_get_pid(thread_get_parent(t)), o->tid, thread_get_name(o->thread));
+
+		/* semaphores mustn't keep pointers to a thread that's gone */
+		obj_semaphore_thread_exit(o);
 
 		const thread_state_t state = thread_get_state(t);
 		if (state != THREAD_TERMINATED
@@ -295,7 +315,7 @@ return_t obj_set_thread_priority(
 				o->original_priority = priority;
 			}
 
-			sch_notify_change_priority(o->scheduler, o->thread, old_pri);
+			obj_thread_priority_changed(o, old_pri);
 		}
 		else
 		{
@@ -320,7 +340,7 @@ return_t obj_reset_thread_original_priority(object_thread_t * const o)
 
 		thread_set_priority(o->thread, o->original_priority);
 		o->priority_inheritance = 0;
-		sch_notify_change_priority(o->scheduler, o->thread, old_pri);
+		obj_thread_priority_changed(o, old_pri);
 	}
 	else
 	{
@@ -336,7 +356,11 @@ return_t obj_set_thread_original_priority(object_thread_t * const o)
 
 	if (o)
 	{
-		o->original_priority = thread_get_priority(o->thread);
+		/* a second boost mustn't record the first one as the original */
+		if (!o->priority_inheritance)
+		{
+			o->original_priority = thread_get_priority(o->thread);
+		}
 		o->priority_inheritance = 1;
 	}
 	else
@@ -367,6 +391,43 @@ thread_t * obj_get_thread(const object_thread_t * const o)
 		t = o->thread;
 	}
 	return t;
+}
+
+bool_t obj_thread_add_held(
+		object_thread_t * const o,
+		object_t * const held)
+{
+	if (!o)
+	{
+		return false;
+	}
+	if (!o->held)
+	{
+		o->held = list_create(o->pool);
+	}
+	return list_add(o->held, held);
+}
+
+bool_t obj_thread_remove_held(
+		object_thread_t * const o,
+		object_t * const held)
+{
+	return o ? list_remove_item(o->held, held) : false;
+}
+
+uint32_t obj_thread_held_count(const object_thread_t * const o)
+{
+	return o ? list_size(o->held) : 0;
+}
+
+object_t * obj_thread_take_held(object_thread_t * const o)
+{
+	object_t * held = NULL;
+	if (o && list_get(o->held, 0, &held))
+	{
+		list_remove(o->held, 0);
+	}
+	return held;
 }
 
 static void obj_thread_sleep_callback(
