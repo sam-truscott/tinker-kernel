@@ -206,6 +206,16 @@ These are the things I need to address in a rough order:
 * Caching on at startup causes BSP init failures - Device mappings shouldn't be cached
 * Timer not firing - cache disabled? Or WORD alignment issue due to caching again - can't be if caching disabled
   * Target time is too small, even when increased, didn't fire
+* Kernel: Object lifetime across processes - registry holds raw `process_t*` + object number, pipes/semaphores/shm/timers reference each other with no refcount or generation; recurring use-after-free class (shm delete, semaphore dangling, timer UAF)
+  * Fix centrally: refcounted objects or generation-tagged handles so stale handles fail cleanly
+* Kernel: Heap allocation on scheduler/IPC hot paths (`list_it_create` in `insert_lower_priority_queue_to_stack`, queue nodes, alarms) - unbounded latency and OOM inside the scheduler (unchecked)
+  * Scheduler allocates from the global default pool, so one process exhausting the kernel heap affects all
+  * Use intrusive list nodes embedded in `thread_t` / fixed arrays
+* Arch: No floating point / SIMD context support
+  * `tgt_context_t` has no VFP registers or `FPSCR`/`FPEXC` - threads using FP corrupt each other
+  * FPU not enabled at boot (`CPACR`/`FPEXC`), yet `tinkerArm7HardVfp` builds with `-mfpu=vfp -mfloat-abi=hard`
+  * AArch64: GCC uses SIMD/FP registers for `memcpy`/struct copies - needs `-mgeneral-regs-only` or FP save/restore
+  * Fix: enable FPU at boot, lazy FP switching via the undefined-instruction trap; build the kernel soft-float / general-regs-only
 
 ## Longer term
 
@@ -214,6 +224,12 @@ These are the things I need to address in a rough order:
 * Kernel: Review TODO/FIXMEs and add them here
 * Kernel: Add DMA support for pipes
 * Kernel: Timeouts on pipe (open/read/write)
+* Kernel: Scheduler queue stack is complex with a linear search (FIXME) - replace with a 256-bit ready bitmap + clz for O(1) selection
+* Kernel: Object ids are never reused - `obj_add_object` searches `next_id` to `MAP_CAPACITY` without wrapping, so ~65k creations leaves a process permanently `OBJECT_TABLE_FULL`
+  * `MAP_CAPACITY` is 65535 but the header says it must be a power of 2
+* Kernel: User pointer validation is opt-in per syscall handler (`user_ptr`/`user_str`) - one missed call is a hole; validate centrally from a per-syscall argument description
+* Kernel: Privilege is binary (kernel vs user) - drivers needing `mmap` must be the kernel process, at odds with user-space drivers
+* Arch: AArch64 is a copy of the 32-bit ARM code rather than sharing it; core has 32-bit assumptions (`mem_t` casts, `%x` for pointers)
 * Doc: Doc it with doxygen
 * CI: Claude review agents on PRs (security, simplicity, size, code guidelines)
   * Agents in `.claude/agents/` so they work locally in Claude Code as well as in CI
