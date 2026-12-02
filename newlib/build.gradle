@@ -35,7 +35,7 @@ task configureNewlibArm (type:Exec) {
     cp ../../base/src/base/headers/tgt_types.h ../src/newlib-2.5.0/newlib/libc/sys/arm/;\
     cp ../../archArm/src/archArm/headers/tgt_mem.h ../src/newlib-2.5.0/newlib/libc/sys/arm/;\
     cp ../../archArm/src/archArm/headers/arm5/tgt_io.h ../src/newlib-2.5.0/newlib/libc/sys/arm/;\
-    CFLAGS_FOR_TARGET=\'-Wno-implicit-int -Wno-implicit-function-declaration -w -Os\' ../src/newlib-2.5.0/configure --prefix=' + getProjectDir().getAbsolutePath().replace("\\","/") + '/../arm-eabi --target=arm-eabi --disable-multilib --disable-newlib-atexit-dynamic-alloc --disable-werror'
+    CFLAGS_FOR_TARGET=\'-Wno-implicit-int -Wno-implicit-function-declaration -w -Os\' ../src/newlib-2.5.0/configure --prefix=' + rootProject.ext.toolchainRoot + '/arm-eabi --target=arm-eabi --disable-multilib --disable-newlib-atexit-dynamic-alloc --disable-werror'
 }
 
 configureNewlibArm.dependsOn setupNewlibArm
@@ -80,7 +80,7 @@ task configureNewlibAArch64 (type:Exec) {
     cp ../../base/src/base/headers/tgt_types.h ../src/newlib-2.5.0/newlib/libc/sys/arm/;\
     cp ../../archArm/src/archArm/headers/tgt_mem.h ../src/newlib-2.5.0/newlib/libc/sys/arm/;\
     cp ../../archArm/src/archArm/headers/arm5/tgt_io.h ../src/newlib-2.5.0/newlib/libc/sys/arm/;\
-    CFLAGS_FOR_TARGET=\'-Wno-implicit-int -Wno-implicit-function-declaration -w -Os\' ../src/newlib-2.5.0/configure --prefix=' + getProjectDir().getAbsolutePath().replace("\\","/") + '/../aarch64-elf --target=aarch64-elf --disable-multilib --disable-newlib-atexit-dynamic-alloc --disable-werror'
+    CFLAGS_FOR_TARGET=\'-Wno-implicit-int -Wno-implicit-function-declaration -w -Os\' ../src/newlib-2.5.0/configure --prefix=' + rootProject.ext.toolchainRoot + '/aarch64-elf --target=aarch64-elf --disable-multilib --disable-newlib-atexit-dynamic-alloc --disable-werror'
 }
 
 configureNewlibAArch64.dependsOn setupNewlibAArch64

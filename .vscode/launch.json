@@ -1,0 +1,18 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug Pi 2 kernel in QEMU",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "/opt/tinker/arm-eabi/bin/arm-eabi-gdb",
+      "miDebuggerServerAddress": "localhost:1234",
+      "stopAtConnect": true,
+      "preLaunchTask": "Start QEMU for gdb (Pi 2)",
+      "postDebugTask": "Stop QEMU"
+    }
+  ]
+}

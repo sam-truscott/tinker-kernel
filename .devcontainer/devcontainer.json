@@ -1,0 +1,30 @@
+{
+  "name": "Tinker Kernel",
+  // Published by .github/workflows/toolchain-image.yml. To use a local build instead (about an
+  // hour for the toolchain), replace "image" with:
+  //   "build": { "dockerfile": "../Dockerfile", "context": ".." },
+  "image": "ghcr.io/sam-truscott/tinker-kernel-toolchain:latest",
+  "features": {
+    // Non-root user, remapped to your UID so build outputs in the checkout stay owned by you
+    "ghcr.io/devcontainers/features/common-utils:2": {
+      "username": "vscode",
+      "userUid": "automatic",
+      "userGid": "automatic",
+      "installZsh": false,
+      "installOhMyZsh": false,
+      "upgradePackages": false
+    }
+  },
+  "remoteUser": "vscode",
+  "updateRemoteUserUID": true,
+  "mounts": [
+    "source=tinker-gradle-caches,target=/opt/gradle/caches,type=volume"
+  ],
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-vscode.cpptools"
+      ]
+    }
+  }
+}
