@@ -26,7 +26,8 @@ return_t obj_create_semaphore(
 		process_t * const process,
 		object_number_t * objectno,
 		const char * name,
-		const uint32_t initial_count);
+		const uint32_t initial_count,
+		const tinker_object_access_t access);
 
 return_t obj_open_semaphore(
 		registry_t * const reg,

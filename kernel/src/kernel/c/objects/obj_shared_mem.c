@@ -32,6 +32,7 @@ typedef struct object_shm_t
 
 static return_t obj_shm_find_owner(
 		registry_t * const reg,
+		const process_t * const requester,
 		const char * const name,
 		object_shm_t ** const owner);
 
@@ -94,11 +95,16 @@ return_t obj_create_shm(
 		object_number_t * objectno,
 		const char * name,
 		const uint32_t size,
-		void ** address)
+		void ** address,
+		const tinker_object_access_t access)
 {
 	if (!process || !objectno || !address || !size || !name)
 	{
 		return PARAMETERS_NULL;
+	}
+	if (!registry_access_is_valid(access))
+	{
+		return PARAMETERS_INVALID;
 	}
 	mem_pool_info_t * const pool = process_get_mem_pool(process);
 	object_shm_t * const no = (object_shm_t*)mem_alloc(pool, sizeof(object_shm_t));
@@ -141,7 +147,7 @@ return_t obj_create_shm(
 	{
 		obj_initialise_object(&no->object, objno, SHARED_MEMORY_OBJ);
 		/* an owner without its registry entry could later remove someone else's */
-		result = regsitery_add(reg, name, process, objno);
+		result = regsitery_add(reg, name, process, objno, access);
 		if (result != NO_ERROR)
 		{
 			obj_remove_object(table, objno);
@@ -171,7 +177,7 @@ return_t obj_open_shm(
 		return PARAMETERS_NULL;
 	}
 	object_shm_t * owner = NULL;
-	const return_t found = obj_shm_find_owner(reg, name, &owner);
+	const return_t found = obj_shm_find_owner(reg, process, name, &owner);
 	if (found != NO_ERROR)
 	{
 		return found;
@@ -252,14 +258,16 @@ return_t obj_delete_shm(
 
 static return_t obj_shm_find_owner(
 		registry_t * const reg,
+		const process_t * const requester,
 		const char * const name,
 		object_shm_t ** const owner)
 {
 	process_t * owner_process = NULL;
 	object_number_t owner_oid = INVALID_OBJECT_ID;
-	if (registry_get(reg, name, &owner_process, &owner_oid) != NO_ERROR)
+	const return_t found = registry_get(reg, name, requester, &owner_process, &owner_oid);
+	if (found != NO_ERROR)
 	{
-		return OBJECT_NOT_IN_REGISTRY;
+		return found;
 	}
 	object_t * const object = obj_get_object(process_get_object_table(owner_process), owner_oid);
 	if (!object)

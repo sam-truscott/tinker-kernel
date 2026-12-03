@@ -16,15 +16,17 @@ return_t tinker_create_pipe(
 		const char * const name,
 		const tinker_pipe_direction_t direction,
 		const uint32_t message_size,
-		const uint32_t messages)
+		const uint32_t messages,
+		const tinker_object_access_t access)
 {
-	return TINKER_API_CALL_5(
+	return TINKER_API_CALL_6(
 			SYSCALL_CREATE_PIPE,
 			(uint32_t)pipe,
 			(uint32_t)name,
 			direction,
 			message_size,
-			messages);
+			messages,
+			access);
 }
 
 return_t tinker_open_pipe(

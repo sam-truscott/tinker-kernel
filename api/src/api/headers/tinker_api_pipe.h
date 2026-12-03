@@ -35,7 +35,8 @@ return_t tinker_create_pipe(
 		const char * const name,
 		const tinker_pipe_direction_t direction,
 		const uint32_t message_size,
-		const uint32_t messages) TINKER_API_SUFFIX;
+		const uint32_t messages,
+		const tinker_object_access_t access) TINKER_API_SUFFIX;
 
 return_t tinker_open_pipe(
         tinker_pipe_t * pipe,

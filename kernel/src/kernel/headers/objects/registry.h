@@ -19,15 +19,24 @@ typedef struct registry_t registry_t;
 
 registry_t * registry_create(mem_pool_info_t * const pool);
 
+bool_t registry_access_is_valid(const tinker_object_access_t access);
+
 return_t regsitery_add(
 		registry_t * const reg,
 		const char * const name,
 		const process_t * const process,
-		const object_number_t number);
+		const object_number_t number,
+		const tinker_object_access_t access);
 
+/*
+ * Kernel requesters may open anything. Otherwise the entry's access decides:
+ * PUBLIC any process, FAMILY the owner and the processes it (indirectly) started,
+ * PRIVATE the owner only. Anything else returns PERMISSION_DENIED.
+ */
 return_t registry_get(
 		registry_t * const reg,
 		const char * const name,
+		const process_t * const requester,
 		process_t ** process,
 		object_number_t * objno);
 

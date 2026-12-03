@@ -37,6 +37,15 @@ typedef enum thread_state
 
 typedef uint16_t object_number_t;
 
+/* who may open a named object (pipe, shared memory, semaphore), chosen by its creator */
+typedef enum tinker_object_access
+{
+	OBJECT_ACCESS_UNKNOWN = 0,
+	OBJECT_ACCESS_PRIVATE,	/* the creating process only */
+	OBJECT_ACCESS_FAMILY,	/* the creating process and the processes it started, directly or not */
+	OBJECT_ACCESS_PUBLIC	/* any process */
+} tinker_object_access_t;
+
 #define INVALID_OBJECT_ID -1
 
 #endif /* TINKER_API_TYPES_H_ */

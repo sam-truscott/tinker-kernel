@@ -9,13 +9,18 @@
 #include "tinker_api_semaphore.h"
 #include "tinker_api_kernel_interface.h"
 
-return_t tinker_sem_create(tinker_sem_t * semaphore, uint32_t initial_count, char * name)
+return_t tinker_sem_create(
+		tinker_sem_t * semaphore,
+		uint32_t initial_count,
+		char * name,
+		const tinker_object_access_t access)
 {
-	return TINKER_API_CALL_3(
+	return TINKER_API_CALL_4(
 			SYSCALL_CREATE_SEMAPHORE,
 			(uint32_t)semaphore,
 			(uint32_t)name,
-			(uint32_t) initial_count);
+			(uint32_t) initial_count,
+			(uint32_t)access);
 }
 
 return_t tinker_sem_open(tinker_sem_t * semaphore, char * name)

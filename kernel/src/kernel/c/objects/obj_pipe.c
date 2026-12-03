@@ -340,13 +340,18 @@ return_t obj_create_pipe(
 		const char * const name,
 		const tinker_pipe_direction_t direction,
 		const uint32_t message_size,
-		const uint32_t messages)
+		const uint32_t messages,
+		const tinker_object_access_t access)
 {
 	debug_print(PIPE_TRACE, "PipeC: Creating pipe named %s direction %d\n", name, direction);
 
 	if (!process || !objectno)
 	{
 		return PARAMETERS_NULL;
+	}
+	if (!registry_access_is_valid(access))
+	{
+		return PARAMETERS_INVALID;
 	}
 	*objectno = INVALID_OBJECT_ID;
 	const bool_t receives = (direction == PIPE_RECEIVE || direction == PIPE_SEND_RECEIVE);
@@ -359,7 +364,7 @@ return_t obj_create_pipe(
 	if (result == NO_ERROR)
 	{
 		debug_print(PIPE_TRACE, "PipeC: Created pipe at %x\n", no);
-		result = regsitery_add(reg, name, process, no->object.object_number);
+		result = regsitery_add(reg, name, process, no->object.object_number, access);
 		if (result == NO_ERROR)
 		{
 			*objectno = no->object.object_number;
@@ -390,7 +395,7 @@ return_t obj_open_pipe(
 	process_t * other_proc = NULL;
 	object_pipe_t * other_pipe = NULL;
 	object_number_t other_pipe_no = INVALID_OBJECT_ID;
-	result = registry_get(reg, name, &other_proc, &other_pipe_no);
+	result = registry_get(reg, name, process, &other_proc, &other_pipe_no);
 	// check that the pipe is in the registry
 	if (result == NO_ERROR)
 	{
@@ -441,7 +446,7 @@ return_t obj_open_pipe(
 			result = INVALID_OBJECT;
 		}
 	}
-	else
+	else if (result == OBJECT_NOT_IN_REGISTRY)
 	{
 		const return_t waiting = registry_wait_for(reg, thread, name);
 		result = (waiting == NO_ERROR) ? BLOCKED_RETRY : waiting;

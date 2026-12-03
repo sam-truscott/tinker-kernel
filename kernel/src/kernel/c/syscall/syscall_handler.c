@@ -331,7 +331,8 @@ static return_t syscall_create_sema(
 			proc,
 			oid,
 			name,
-			(const uint32_t) tgt_get_syscall_param(context, 3));
+			(const uint32_t) tgt_get_syscall_param(context, 3),
+			(const tinker_object_access_t) tgt_get_syscall_param(context, 4));
 }
 
 static return_t syscall_open_sema(
@@ -431,7 +432,8 @@ static return_t syscall_create_pipe(
 			name,
 			(const tinker_pipe_direction_t) tgt_get_syscall_param(context, 3),
 			(const uint32_t) tgt_get_syscall_param(context, 4),
-			(const uint32_t) tgt_get_syscall_param(context, 5));
+			(const uint32_t) tgt_get_syscall_param(context, 5),
+			(const tinker_object_access_t) tgt_get_syscall_param(context, 6));
 }
 
 static return_t syscall_delete_pipe(
@@ -553,7 +555,8 @@ static return_t syscall_create_shm(
 	}
 	return obj_create_shm(handler->reg, process, oid, name,
 			(uint32_t) tgt_get_syscall_param(context, 3),
-			address);
+			address,
+			(const tinker_object_access_t) tgt_get_syscall_param(context, 5));
 }
 
 static return_t syscall_open_shm(

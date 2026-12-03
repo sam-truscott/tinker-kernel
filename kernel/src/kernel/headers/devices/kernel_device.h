@@ -78,7 +78,8 @@ void * kernel_device_malloc(
 		const mem_t size);
 
 object_pipe_t * kernel_isr_get_pipe(
-		const char * const name);
+		const char * const name,
+		const tinker_object_access_t access);
 
 return_t kernel_isr_write_pipe(
 		object_pipe_t * const pipe,
