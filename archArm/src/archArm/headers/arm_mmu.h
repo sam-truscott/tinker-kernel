@@ -30,6 +30,8 @@ uint32_t arm_get_data_fault_address(void);
 
 uint32_t arm_get_data_fault_status(void);
 
+uint32_t arm_get_instruction_fault_status(void);
+
 void arm_set_domain_access_register(const uint32_t dar);
 
 void arm_set_translation_table_base(tgt_pg_tbl_t * const base);

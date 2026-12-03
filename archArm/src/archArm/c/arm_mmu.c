@@ -125,6 +125,18 @@ static return_t arm_unmap_range(
 
 static bool_t arm_lvl1_has_execute(const uint32_t lvl1);
 
+static bool_t arm_lvl1_in_use(const uint32_t lvl1);
+
+static bool_t arm_pxn_conflict(
+		const uint32_t lvl1,
+		const mmu_privilege_t priv,
+		const mmu_access_t acc);
+
+static void arm_release_stale_pxn(
+		tgt_pg_tbl_t * const table,
+		const uint64_t start,
+		const uint64_t end);
+
 static inline bool_t arm_is_executable(const mmu_access_t acc)
 {
 	return acc == MMU_READ_EXECUTE || acc == MMU_READ_WRITE_EXECUTE;
@@ -348,7 +360,7 @@ tgt_pg_tbl_t * tgt_initialise_page_table(mem_pool_info_t * const pool)
 	return table;
 }
 
-static void arm_map_section(
+static return_t arm_map_section(
 		const mem_section_t * const section,
 		const uint32_t virt,
 		const uint32_t real,
@@ -357,7 +369,7 @@ static void arm_map_section(
 	const mmu_memory_t mem_type = mem_sec_get_mem_type(section);
 	const mmu_privilege_t priv = mem_sec_get_priv(section);
 	const mmu_access_t acc = mem_sec_get_access(section);
-	table->lvl1_entry[ARM_GET_LVL1_SECTION_INDEX(virt)] = arm_generate_lvl1_section(
+	const uint32_t entry = arm_generate_lvl1_section(
 			real,
 			arm_pg_tbl_process_specific,
 			arm_pg_tbl_not_shared,
@@ -370,6 +382,13 @@ static void arm_map_section(
 			arm_wants_pxn(priv, acc),
 			(mem_type == MMU_RANDOM_ACCESS_MEMORY),
 			(mem_type == MMU_RANDOM_ACCESS_MEMORY));
+	const uint32_t previous = table->lvl1_entry[ARM_GET_LVL1_SECTION_INDEX(virt)];
+	/* replacing a megabyte would silently drop what is mapped in it */
+	if (previous != entry && arm_lvl1_in_use(previous))
+	{
+		return PARAMETERS_INVALID;
+	}
+	table->lvl1_entry[ARM_GET_LVL1_SECTION_INDEX(virt)] = entry;
 	if (is_debug_enabled(TARGET))
 	{
 		debug_print(TARGET, "MMU: S [%s]: %8x -> %8x: %8x = %8x\n",
@@ -379,29 +398,7 @@ static void arm_map_section(
 				ARM_GET_LVL1_SECTION_INDEX(virt),
 				table->lvl1_entry[ARM_GET_LVL1_SECTION_INDEX(virt)]);
 	}
-}
-
-/*
- * PXN is per megabyte, so it can't be set where the kernel runs code and
- * a megabyte with code the kernel runs can't be given PXN for user-only code
- */
-static bool_t arm_pxn_conflict(
-		const uint32_t lvl1,
-		const mmu_privilege_t priv,
-		const mmu_access_t acc)
-{
-	if (!ARM_PXN_SUPPORTED)
-	{
-		return false;
-	}
-	if (arm_is_kernel_executable(priv, acc))
-	{
-		return arm_lvl1_has_pxn(lvl1);
-	}
-	return arm_wants_pxn(priv, acc)
-			&& lvl1 != 0
-			&& !arm_lvl1_has_pxn(lvl1)
-			&& arm_lvl1_has_execute(lvl1);
+	return NO_ERROR;
 }
 
 static return_t arm_map_page(
@@ -472,9 +469,12 @@ return_t arm_map_memory(
 	{
 		if (arm_is_1mb_section((uint32_t)virt, real, end))
 		{
-			arm_map_section(section, (uint32_t)virt, real, table);
-			virt += ARM_MMU_SECTION_SIZE;
-			real += ARM_MMU_SECTION_SIZE;
+			ret = arm_map_section(section, (uint32_t)virt, real, table);
+			if (ret == NO_ERROR)
+			{
+				virt += ARM_MMU_SECTION_SIZE;
+				real += ARM_MMU_SECTION_SIZE;
+			}
 		}
 		else
 		{
@@ -566,6 +566,72 @@ void arm_print_page_table(tgt_pg_tbl_t * const table)
 	}
 }
 
+/*
+ * PXN is per megabyte, so it can't be set where the kernel runs code and
+ * a megabyte with code the kernel runs can't be given PXN for user-only code
+ */
+static bool_t arm_pxn_conflict(
+		const uint32_t lvl1,
+		const mmu_privilege_t priv,
+		const mmu_access_t acc)
+{
+	if (!ARM_PXN_SUPPORTED)
+	{
+		return false;
+	}
+	if (arm_is_kernel_executable(priv, acc))
+	{
+		return arm_lvl1_has_pxn(lvl1);
+	}
+	return arm_wants_pxn(priv, acc)
+			&& lvl1 != 0
+			&& !arm_lvl1_has_pxn(lvl1)
+			&& arm_lvl1_has_execute(lvl1);
+}
+
+/* an empty coarse table, left behind when its pages were unmapped, is not in use */
+static bool_t arm_lvl1_in_use(const uint32_t lvl1)
+{
+	if (arm_lvl1_is_section(lvl1))
+	{
+		return true;
+	}
+	if ((lvl1 & 3u) != arm_pg_tbl_second_level)
+	{
+		return false;
+	}
+	const l2_tbl_t * const lvl2 = (const l2_tbl_t*)(lvl1 & 0xFFFFFC00u);
+	for (uint32_t page = 0 ; page < NUM_L2_ENTRIES ; page++)
+	{
+		if (lvl2->l2_tbl[page] != 0)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/* PXN is only ever set for user-only code, so a table with no executable pages left no longer needs it */
+static void arm_release_stale_pxn(
+		tgt_pg_tbl_t * const table,
+		const uint64_t start,
+		const uint64_t end)
+{
+	if (!ARM_PXN_SUPPORTED || end <= start)
+	{
+		return;
+	}
+	const uint64_t last = (end - 1) / ARM_MMU_SECTION_SIZE;
+	for (uint64_t index = start / ARM_MMU_SECTION_SIZE ; index <= last && index < NUM_L1_ENTRIES ; index++)
+	{
+		const uint32_t lvl1 = table->lvl1_entry[index];
+		if (!arm_lvl1_is_section(lvl1) && arm_lvl1_has_pxn(lvl1) && !arm_lvl1_has_execute(lvl1))
+		{
+			table->lvl1_entry[index] = lvl1 & ~ARM_LVL1_COARSE_PXN;
+		}
+	}
+}
+
 static bool_t arm_lvl1_has_execute(const uint32_t lvl1)
 {
 	if (arm_lvl1_is_section(lvl1))
@@ -631,6 +697,7 @@ static return_t arm_unmap_range(
 			virt += MMU_PAGE_SIZE;
 		}
 	}
+	arm_release_stale_pxn(table, start, end);
 	return ret;
 }
 
@@ -713,5 +780,12 @@ uint32_t arm_get_data_fault_status(void)
 {
 	uint32_t r;
 	asm volatile("mrc p15, 0, %[fsr], c5, c0, 0" : [fsr]"=r" (r));
+	return r;
+}
+
+uint32_t arm_get_instruction_fault_status(void)
+{
+	uint32_t r;
+	asm volatile("mrc p15, 0, %[fsr], c5, c0, 1" : [fsr]"=r" (r));
 	return r;
 }

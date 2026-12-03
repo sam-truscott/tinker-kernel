@@ -221,6 +221,8 @@ void kernel_initialise(void)
 			(mmu_privilege_t)MEM_ALL_ACCESS,
 			MMU_READ_WRITE_EXECUTE,
 			"RAM (Kernel)");
+	/* process_create mapped RAM kernel only, the kernel process's threads need user access too, and mapping can't replace a mapping */
+	tgt_unmap_memory(kernel_process, kernel_ram_sec);
 	kernel_assert("Kernel RAM not mapped", tgt_map_memory(kernel_process, kernel_ram_sec) == NO_ERROR);
 
 	kernel_assert("Kernel couldn't start Idle Thread", kernel_idle_thread != NULL);

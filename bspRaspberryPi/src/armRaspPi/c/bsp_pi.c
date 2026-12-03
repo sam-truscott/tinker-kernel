@@ -274,7 +274,8 @@ static void arm_vec_handler(arm_vec_t type, uint32_t contextp)
 		break;
 	case VECTOR_PRETECH_ABORT:
 		error_print("## ------------------S------------------------- ##\n");
-		error_print("Prefetch sp=[%x] pc=[%x], lr=[%x]\n", context->sp, context->pc, context->lr);
+		error_print("Prefetch sp=[%x] pc=[%x], lr=[%x], status=[%x]\n",
+				context->sp, context->pc, context->lr, arm_get_instruction_fault_status());
 		bsp_abort(context);
 		error_print("## ------------------E------------------------- ##\n");
 		break;
