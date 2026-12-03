@@ -25,4 +25,6 @@ SECTIONS{
         *(.bss*)
         *(COMMON)
     } :data
+
+    ASSERT((ADDR(.data) & 0xfff) != 0, "the data must start inside the code's last page for this test to share a page")
 }

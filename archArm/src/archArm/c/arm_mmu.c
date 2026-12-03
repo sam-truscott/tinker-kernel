@@ -785,7 +785,7 @@ uint32_t arm_get_data_fault_status(void)
 
 uint32_t arm_get_instruction_fault_status(void)
 {
-	uint32_t r;
-	asm volatile("mrc p15, 0, %[fsr], c5, c0, 1" : [fsr]"=r" (r));
-	return r;
+	uint32_t status;
+	asm volatile("mrc p15, 0, %[fsr], c5, c0, 1" : [fsr]"=r" (status));
+	return status;
 }

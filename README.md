@@ -216,6 +216,10 @@ These are the things I need to address in a rough order:
 * Caching on at startup causes BSP init failures - Device mappings shouldn't be cached
 * Timer not firing - cache disabled? Or WORD alignment issue due to caching again - can't be if caching disabled
   * Target time is too small, even when increased, didn't fire
+* Kernel: The identity map of RAM is read/write/execute in every process, so the kernel can still run a user process's memory through its physical address
+  * The kernel's own CODE part is declared read-only (no-execute) and only runs because the RWX RAM map is laid over it
+  * Fix: map just what each process needs (kernel text read + execute, kernel data and heaps read/write, no execute) and drop the RWX RAM map in `kernel_initialise`; the kernel process's threads need the kernel text and data accessible at user level
+  * Until then PXN on user-only code is the only barrier (ARMv7 only; the Pi 1 has no PXN)
 * Kernel: Object lifetime across processes - registry holds raw `process_t*` + object number, pipes/semaphores/shm/timers reference each other with no refcount or generation; recurring use-after-free class (shm delete, semaphore dangling, timer UAF)
   * Fix centrally: refcounted objects or generation-tagged handles so stale handles fail cleanly
   * Open: registry waiters - opening a pipe name that isn't registered yet queues a raw `object_thread_t*` (`registry_wait_for`); nothing removes it when the thread/process exits, so a later `registry_add` of that name wakes a freed thread (unprivileged UAF write)

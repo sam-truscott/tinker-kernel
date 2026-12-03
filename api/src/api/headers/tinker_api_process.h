@@ -32,11 +32,11 @@ typedef enum
 /* needs to match mmu_access_t */
 typedef enum
 {
-	MEM_NO_ACCESS	= 0,
-	MEM_READ_ONLY	= 1,
-	MEM_READ_WRITE	= 2,
-	MEM_READ_EXECUTE = 3,
-	MEM_READ_WRITE_EXECUTE = 4
+	MEM_NO_ACCESS			= 0,
+	MEM_READ_ONLY			= 1,
+	MEM_READ_WRITE			= 2,
+	MEM_READ_EXECUTE		= 3,
+	MEM_READ_WRITE_EXECUTE	= 4
 } tinker_access_t;
 
 /**

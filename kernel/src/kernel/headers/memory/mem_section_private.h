@@ -21,11 +21,11 @@ typedef enum
 
 typedef enum
 {
-	MMU_NO_ACCESS	= 0,
-	MMU_READ_ONLY	= 1,
-	MMU_READ_WRITE	= 2,
-	MMU_READ_EXECUTE = 3,
-	MMU_READ_WRITE_EXECUTE = 4
+	MMU_NO_ACCESS			= 0,
+	MMU_READ_ONLY			= 1,
+	MMU_READ_WRITE			= 2,
+	MMU_READ_EXECUTE		= 3,
+	MMU_READ_WRITE_EXECUTE	= 4
 } mmu_access_t;
 
 typedef struct mem_section_t
