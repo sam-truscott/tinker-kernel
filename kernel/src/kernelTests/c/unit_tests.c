@@ -16,6 +16,7 @@
 #include "objects/test_pipe.h"
 #include "objects/test_shm.h"
 #include "objects/test_semaphore.h"
+#include "shell/test_kshell_line.h"
 
 #if defined(UNIT_TESTS)
 void run_unit_tests(void)
@@ -28,5 +29,6 @@ void run_unit_tests(void)
 	test_pipe();
 	test_shm();
 	test_semaphore();
+	test_kshell_line();
 }
 #endif

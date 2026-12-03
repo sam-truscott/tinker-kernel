@@ -23,14 +23,15 @@
 #include "objects/obj_pipe.h"
 #include "process/thread.h"
 #include "utils/collections/hashed_map.h"
+#include "shell/kshell_line.h"
 
-#define MAX_LINE_INPUT 256
+/* largest message the input pipe accepts; the UART sends one character per message */
+#define KSHELL_RX_MESSAGE_SIZE 16
 
 typedef struct kshell_t
 {
 	proc_list_t * proc_list;
-	uint16_t ksh_input_pointer;
-	char ksh_input_buffer[MAX_LINE_INPUT];
+	kshell_line_t * line;
 } kshell_t;
 
 static kshell_t * kshell;
@@ -40,6 +41,8 @@ static char kshell_dev_name[MAX_SHARED_OBJECT_NAME_LENGTH];
 static bool_t kshell_strcmp(const char * a, const char * b);
 
 static void kshell_execute_command(const char* command);
+
+static bool_t kshell_handle_input(const char input);
 
 static void kshell_process_list(void);
 
@@ -110,9 +113,16 @@ void kshell_setup(
 		proc_list_t * const proc_list)
 {
 	kshell = mem_alloc(pool, sizeof(kshell_t));
-	if (kshell)
+	if (!kshell)
 	{
-		kshell->proc_list = proc_list;
+		return;
+	}
+	kshell->proc_list = proc_list;
+	kshell->line = kshell_line_create(pool);
+	if (!kshell->line)
+	{
+		mem_free(pool, kshell);
+		kshell = NULL;
 	}
 }
 
@@ -124,27 +134,30 @@ void kshell_set_input_device(const char * const dev)
 
 void kshell_start(void)
 {
-	kshell->ksh_input_pointer = 0;
+	if (!kshell)
+	{
+		print_out("KSHELL not set up\n");
+		return;
+	}
+	kshell_line_reset(kshell->line);
 	bool_t running = true;
 
 	print_out("Tinker Shell: Starting...\n");
 	print_out("Commands: procs, tasks, objects, mem\n");
 
 	tinker_pipe_t pipe;
-	return_t input_result = tinker_open_pipe(
+	const return_t input_result = tinker_open_pipe(
 			&pipe,
 			kshell_dev_name,
 			PIPE_RECEIVE,
 			1,
-			MAX_LINE_INPUT);
+			KSHELL_RX_MESSAGE_SIZE);
 
 	if (input_result != NO_ERROR)
 	{
 		printp_out("KSHELL failed to open input pipe, error was %d\n", input_result);
 		return;
 	}
-
-	util_memset(kshell->ksh_input_buffer, 0, MAX_LINE_INPUT);
 
 	print_out("Tinker Shell: Ready\n");
 
@@ -154,48 +167,24 @@ void kshell_start(void)
 	// kshell_object_table();
 	while (running)
 	{
-		char received[2];
+		char received[KSHELL_RX_MESSAGE_SIZE];
 		util_memset(received, 0, sizeof(received));
-		uint32_t bytesReceived = 0;
+		uint32_t bytes_received = 0;
 		if (is_debug_enabled(SHELL))
 		{
 			print_out("KSHELL Rx\n");
 		}
-		return_t read_status = tinker_receive_message(pipe, (void*)received, &bytesReceived, MAX_LINE_INPUT, true);
+		const return_t read_status = tinker_receive_message(pipe, (void*)received, &bytes_received, sizeof(received), true);
 		if (is_debug_enabled(SHELL))
 		{
-			printp_out("KSHELL status = %d, got %d bytes: %d\n", read_status, bytesReceived, received[0]);
+			printp_out("KSHELL status = %d, got %d bytes: %d\n", read_status, bytes_received, received[0]);
 		}
 		if (read_status == NO_ERROR)
 		{
-			uint16_t p = 0;
-			while (p < bytesReceived)
+			const uint32_t count = (bytes_received < sizeof(received)) ? bytes_received : sizeof(received);
+			for (uint32_t index = 0 ; index < count && running ; index++)
 			{
-				kshell->ksh_input_buffer[kshell->ksh_input_pointer++] = received[p++];
-			}
-			kshell->ksh_input_pointer--;
-			if (kshell->ksh_input_buffer[kshell->ksh_input_pointer] == '\r'
-					|| kshell->ksh_input_buffer[kshell->ksh_input_pointer] == '\n')
-			{
-				kshell->ksh_input_buffer[kshell->ksh_input_pointer] = '\0';
-				if (kshell->ksh_input_pointer)
-				{
-					if (kshell_strcmp(kshell->ksh_input_buffer, "exit"))
-					{
-						running = false;
-					}
-					else
-					{
-						kshell_execute_command(kshell->ksh_input_buffer);
-						kshell->ksh_input_pointer = 0;
-						util_memset(kshell->ksh_input_buffer, 0, MAX_LINE_INPUT);
-						print_out("> ");
-					}
-				}
-			}
-			else
-			{
-				kshell->ksh_input_pointer++;
+				running = kshell_handle_input(received[index]);
 			}
 		}
 	}
@@ -225,11 +214,41 @@ static void kshell_execute_command(const char* command)
 	}
 }
 
+static bool_t kshell_handle_input(const char input)
+{
+	const kshell_line_state_t state = kshell_line_add(kshell->line, input);
+	switch (state)
+	{
+		case KSHELL_LINE_PENDING:
+		case KSHELL_LINE_EMPTY:
+			break;
+		case KSHELL_LINE_TOO_LONG:
+			printp_out("Line too long, max %d characters\n", KSHELL_MAX_LINE_INPUT - 1);
+			print_out("> ");
+			break;
+		case KSHELL_LINE_READY:
+			if (kshell_strcmp(kshell_line_get(kshell->line), "exit"))
+			{
+				return false;
+			}
+			kshell_execute_command(kshell_line_get(kshell->line));
+			kshell_line_reset(kshell->line);
+			print_out("> ");
+			break;
+		case KSHELL_LINE_INVALID:
+		default:
+			printp_out("KSHELL input error %d\n", state);
+			kshell_line_reset(kshell->line);
+			break;
+	}
+	return true;
+}
+
 static bool_t kshell_strcmp(const char * a, const char * b)
 {
-	const uint32_t length = util_strlen(a, MAX_LINE_INPUT);
+	const uint32_t length = util_strlen(a, KSHELL_MAX_LINE_INPUT);
 
-	if (length != util_strlen(b, MAX_LINE_INPUT))
+	if (length != util_strlen(b, KSHELL_MAX_LINE_INPUT))
 	{
 		return false;
 	}
@@ -237,7 +256,7 @@ static bool_t kshell_strcmp(const char * a, const char * b)
 	uint32_t p;
 	bool_t ok = true;
 
-	for (p = 0 ; p < length && p < MAX_LINE_INPUT && ok ; p++)
+	for (p = 0 ; p < length && p < KSHELL_MAX_LINE_INPUT && ok ; p++)
 	{
 		if (a[p] != b[p])
 		{
