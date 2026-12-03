@@ -37,7 +37,7 @@ void kernel_main(void)
 	debug_print(INITIALISATION, "System: Up - Kernel Version: %s\n", KERNEL_VERSION);
 
 	debug_prints(INITIALISATION, "System: Testing Syscall...\n");
-	TINKER_API_CALL_7(
+	const uint32_t syscall_result = TINKER_API_CALL_7(
 			SYSCALL_TEST,
 			SYSCALL_TEST_1,
 			SYSCALL_TEST_2,
@@ -46,6 +46,7 @@ void kernel_main(void)
 			SYSCALL_TEST_5,
 			SYSCALL_TEST_6,
 			SYSCALL_TEST_7);
+	kernel_assert("Syscall test failed", syscall_result == NO_ERROR);
 	debug_prints(INITIALISATION, "System: Syscall OK\n");
 
 #if defined(UNIT_TESTS)

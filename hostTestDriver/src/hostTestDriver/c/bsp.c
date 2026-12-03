@@ -66,11 +66,25 @@ mem_t tgt_get_vector_page()
 
 void bsp_enable_schedule_timer() {}
 
-unsigned int tgt_get_syscall_param()
+/* a host syscall context is the syscall number then its 7 parameters; the return replaces the number */
+#define HOST_SYSCALL_WORDS 8
+
+unsigned int tgt_get_syscall_param(
+		const unsigned int * const context,
+		const unsigned char param)
 {
-	return 0;
+	return (context && param < HOST_SYSCALL_WORDS) ? context[param] : 0;
 }
-void tgt_set_syscall_return() {}
+
+void tgt_set_syscall_return(
+		unsigned int * const context,
+		const unsigned int ret)
+{
+	if (context)
+	{
+		context[0] = ret;
+	}
+}
 tgt_pg_tbl_t* tgt_initialise_page_table(mem_pool_info_t * const pool) { return mem_alloc(pool, 4); }
 return_t tgt_map_memory() { return NO_ERROR; }
 void tgt_unmap_memory() {}
@@ -102,6 +116,8 @@ void tgt_destroy_context(
 	}
 }
 void tgt_get_context_stack_pointer() {}
+mem_t tgt_get_stack_pointer() { return 0; }
+mem_t tgt_get_pc() { return 0; }
 void bsp_write_debug_char(char c)
 {
 	printf("%c", c);

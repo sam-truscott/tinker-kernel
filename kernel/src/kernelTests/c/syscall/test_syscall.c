@@ -1,0 +1,125 @@
+/*
+ *
+ * TINKER Source Code
+ *
+ *
+ *  [2009] - [2026] Samuel Steven Truscott
+ *  All Rights Reserved.
+ */
+
+#include "syscall/test_syscall.h"
+
+#include "kernel_assert.h"
+#include "tinker_api_kernel_interface.h"
+#include "process/process_list.h"
+#include "process/process_private.h"
+#include "process/thread_private.h"
+#include "scheduler/scheduler.h"
+#include "scheduler/scheduler_private.h"
+#include "syscall/syscall_handler.h"
+#include "utils/util_memset.h"
+
+#define SIZE (1024 * 128)
+/* the host driver reads a context as the syscall number then its parameters, and returns into the first word */
+#define TEST_SYSCALL_WORDS 8
+#define BAD_PARAMETER 0x12345678u
+
+typedef struct test_syscall_context_t
+{
+	uint32_t words[TEST_SYSCALL_WORDS];
+} test_syscall_context_t;
+
+static void test_syscall_fill_test_call(test_syscall_context_t * const context)
+{
+	const uint32_t words[TEST_SYSCALL_WORDS] = {
+			SYSCALL_TEST,
+			SYSCALL_TEST_1,
+			SYSCALL_TEST_2,
+			SYSCALL_TEST_3,
+			SYSCALL_TEST_4,
+			SYSCALL_TEST_5,
+			SYSCALL_TEST_6,
+			SYSCALL_TEST_7 };
+	for (uint32_t word = 0 ; word < TEST_SYSCALL_WORDS ; word++)
+	{
+		context->words[word] = words[word];
+	}
+}
+
+static uint32_t test_syscall_call(
+		syscall_handler_t * const handler,
+		test_syscall_context_t * const context)
+{
+	syscall_handle_system_call(handler, (tgt_context_t*)context);
+	return context->words[0];
+}
+
+static void test_syscall_bad_parameters(syscall_handler_t * const handler);
+
+void test_syscall(void)
+{
+	char * const pool_mem = (char*)mem_alloc(mem_get_default_pool(), SIZE);
+	mem_pool_info_t * pool = NULL;
+	mem_init_memory_pool((mem_t)pool_mem, SIZE, &pool);
+
+	scheduler_t * const sch = sch_create_scheduler(pool);
+	process_t kproc;
+	util_memset(&kproc, 0, sizeof(kproc));
+	kproc.kernel_process = true;
+	kproc.process_id = 1;
+	kproc.parent_pool = pool;
+	kproc.private_pool = pool;
+	proc_list_t * const list = proc_create(pool, sch, NULL);
+	proc_set_kernel_process(list, &kproc);
+	thread_t idle;
+	util_memset(&idle, 0, sizeof(idle));
+	idle.parent = &kproc;
+	sch->curr_thread = &idle;
+	syscall_handler_t * const handler = create_handler(pool, list, NULL, sch, NULL, NULL, NULL);
+	kernel_assert("handler should be created", handler != NULL);
+
+	tinker_meminfo_t meminfo;
+	util_memset(&meminfo, 0, sizeof(meminfo));
+	meminfo.heap_size = 4096;
+	meminfo.stack_size = 4096;
+	process_t * user = NULL;
+	kernel_assert("user process should be created",
+			proc_create_process(list, "user", "task", NULL, 2, &meminfo, 0, NULL, 0, &user) == NO_ERROR);
+
+	/* the user process's thread makes the calls */
+	thread_t * const caller = process_get_main_thread(user);
+	const thread_state_t caller_state = thread_get_state(caller);
+	thread_set_state(caller, THREAD_RUNNING);
+	sch->curr_thread = caller;
+
+	test_syscall_bad_parameters(handler);
+
+	sch->curr_thread = &idle;
+	thread_set_state(caller, caller_state);
+	process_thread_exit(user, caller);
+	process_exit(user);
+	proc_delete_proc(list, user);
+	mem_free(mem_get_default_pool(), pool_mem);
+}
+
+/* wrong values from a user process must return an error, not halt the kernel */
+static void test_syscall_bad_parameters(syscall_handler_t * const handler)
+{
+	test_syscall_context_t context;
+	test_syscall_fill_test_call(&context);
+	kernel_assert("the test syscall should pass with the right values",
+			test_syscall_call(handler, &context) == NO_ERROR);
+
+	for (uint32_t param = 1 ; param < TEST_SYSCALL_WORDS ; param++)
+	{
+		test_syscall_fill_test_call(&context);
+		context.words[param] = BAD_PARAMETER;
+		kernel_assert("a wrong test syscall value should be refused",
+				test_syscall_call(handler, &context) == PARAMETERS_INVALID);
+	}
+
+	util_memset(&context, 0, sizeof(context));
+	context.words[0] = SYSCALL_TEST;
+	kernel_assert("a test syscall without values should be refused",
+			test_syscall_call(handler, &context) == PARAMETERS_INVALID);
+}

@@ -18,6 +18,7 @@
 #include "objects/test_semaphore.h"
 #include "objects/test_object_access.h"
 #include "shell/test_kshell_line.h"
+#include "syscall/test_syscall.h"
 
 #if defined(UNIT_TESTS)
 void run_unit_tests(void)
@@ -32,5 +33,6 @@ void run_unit_tests(void)
 	test_semaphore();
 	test_object_access();
 	test_kshell_line();
+	test_syscall();
 }
 #endif
