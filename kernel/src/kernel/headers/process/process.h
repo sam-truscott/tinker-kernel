@@ -41,6 +41,18 @@ const char * process_get_image(const process_t * const process);
 
 bool_t process_is_kernel(const process_t * const process);
 
+/* the highest priority the process's threads and timers may have, and that it may start processes at */
+priority_t process_get_max_priority(const process_t * const process);
+
+void process_set_max_priority(
+		process_t * const process,
+		const priority_t priority);
+
+/* PARAMETERS_OUT_OF_RANGE if priority is above the process's ceiling; kernel processes have none */
+return_t process_check_priority(
+		const process_t * const process,
+		const priority_t priority);
+
 object_number_t process_get_oid(const process_t * const process);
 
 void process_set_oid(
@@ -62,6 +74,20 @@ mem_t process_memory_needed(const tinker_meminfo_t * const meminfo);
 bool_t process_reserve_memory(process_t * const process, const mem_t size);
 
 void process_release_memory(process_t * const process, const mem_t size);
+
+/* false once a user process owns MAX_NAMED_OBJECTS_PER_PROCESS registry entries */
+bool_t process_reserve_named_object(process_t * const process);
+
+void process_release_named_object(process_t * const process);
+
+uint32_t process_get_named_objects(const process_t * const process);
+
+/* false once a user process has MAX_ALARMS_PER_PROCESS alarms set */
+bool_t process_reserve_alarm(process_t * const process);
+
+void process_release_alarm(process_t * const process);
+
+uint32_t process_get_alarms(const process_t * const process);
 
 /* parent (NULL if started by the kernel) is refunded charged bytes when the process exits */
 void process_set_creator(

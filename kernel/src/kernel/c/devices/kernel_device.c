@@ -51,6 +51,8 @@ return_t kernel_device_map_memory
 			{
 				if (proc != kernel_process)
 				{
+					/* a failure here must not clobber the kernel's address in virt */
+					mem_t proc_virt = 0;
 					process_allocate_vmem(
 							proc,
 							addr,
@@ -58,7 +60,7 @@ return_t kernel_device_map_memory
 							type,
 							MMU_KERNEL_ACCESS,
 							MMU_READ_WRITE,
-							virt,
+							&proc_virt,
 							"DEVICE");
 				}
 				list_it_next(procs, &proc);

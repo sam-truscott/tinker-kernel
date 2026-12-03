@@ -36,6 +36,8 @@ typedef enum debug_subsystem
 
 void print_set_time_manager(time_manager_t * const tm);
 
+time_manager_t * print_get_time_manager(void);
+
 void print_time(void);
 
 void error_print(const char * const msg, ...);

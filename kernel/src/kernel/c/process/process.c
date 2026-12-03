@@ -36,6 +36,23 @@ static mem_t process_user_size(const tinker_meminfo_t * const meminfo)
 	return page_round_up(meminfo->heap_size) + page_round_up(meminfo->stack_size) + PROCESS_EXTRA_MEMORY;
 }
 
+/* a section left behind unmapped would still let the process pass its addresses to syscalls */
+static return_t process_map_vmem(
+		process_t * const process,
+		const mem_section_t * const section,
+		mem_t * const virt_address)
+{
+	const mem_t virt = mem_sec_get_virt_addr(section);
+	const return_t result = tgt_map_memory(process, section);
+	if (result != NO_ERROR)
+	{
+		process_free_vmem(process, virt);
+		return result;
+	}
+	*virt_address = virt;
+	return NO_ERROR;
+}
+
 static void process_free_memory(
 		mem_pool_info_t * const pool,
 		process_t * const process,
@@ -78,6 +95,52 @@ bool_t process_reserve_memory(process_t * const process, const mem_t size)
 void process_release_memory(process_t * const process, const mem_t size)
 {
 	process->budget += size;
+}
+
+bool_t process_reserve_named_object(process_t * const process)
+{
+	if (!process || (!process->kernel_process && process->named_objects >= MAX_NAMED_OBJECTS_PER_PROCESS))
+	{
+		return false;
+	}
+	process->named_objects++;
+	return true;
+}
+
+void process_release_named_object(process_t * const process)
+{
+	if (process && process->named_objects > 0)
+	{
+		process->named_objects--;
+	}
+}
+
+uint32_t process_get_named_objects(const process_t * const process)
+{
+	return process ? process->named_objects : 0;
+}
+
+bool_t process_reserve_alarm(process_t * const process)
+{
+	if (!process || (!process->kernel_process && process->alarms >= MAX_ALARMS_PER_PROCESS))
+	{
+		return false;
+	}
+	process->alarms++;
+	return true;
+}
+
+void process_release_alarm(process_t * const process)
+{
+	if (process && process->alarms > 0)
+	{
+		process->alarms--;
+	}
+}
+
+uint32_t process_get_alarms(const process_t * const process)
+{
+	return process ? process->alarms : 0;
 }
 
 void process_set_creator(
@@ -427,6 +490,34 @@ bool_t process_is_kernel(const process_t * const process)
 	return is_kernel;
 }
 
+priority_t process_get_max_priority(const process_t * const process)
+{
+	return process ? process->max_priority : 0;
+}
+
+void process_set_max_priority(
+		process_t * const process,
+		const priority_t priority)
+{
+	kernel_assert("process is null", process != NULL);
+	process->max_priority = priority;
+}
+
+return_t process_check_priority(
+		const process_t * const process,
+		const priority_t priority)
+{
+	if (!process)
+	{
+		return PARAMETERS_NULL;
+	}
+	if (process->kernel_process || priority <= process->max_priority)
+	{
+		return NO_ERROR;
+	}
+	return PARAMETERS_OUT_OF_RANGE;
+}
+
 mem_pool_info_t * process_get_mem_pool(const process_t * const process)
 {
 	mem_pool_info_t * pool = NULL;
@@ -598,6 +689,8 @@ void process_thread_exit(process_t * const process, thread_t * const thread)
 void process_exit(process_t * const process)
 {
 	kernel_assert("process_exit - check process is not null", process != NULL);
+	/* threads and timers cancel their own, this catches any left so none fires for a freed process */
+	alarm_unset_owner_alarms(process->alarm_manager, process);
 	// thread list - process should only die when this is empty
 	for (uint32_t i = 0 ; i < MAX_THREADS ; i++)
 	{
@@ -868,8 +961,11 @@ return_t process_allocate_vmem(
 						process->first_section = new_section;
 					}
 					mem_sec_set_next(new_section, current);
-					result = tgt_map_memory(process, new_section);
-					*virt_address = vmem_start;
+					result = process_map_vmem(process, new_section, virt_address);
+				}
+				else
+				{
+					result = OUT_OF_MEMORY;
 				}
 				break;
 			}
@@ -893,8 +989,7 @@ return_t process_allocate_vmem(
 				if (new_section)
 				{
 					mem_sec_set_next(prev, new_section);
-					*virt_address = vmem_start;
-					result = tgt_map_memory(process, new_section);
+					result = process_map_vmem(process, new_section, virt_address);
 				}
 				else
 				{

@@ -24,7 +24,6 @@
 #include "objects/obj_timer.h"
 #include "time/time_manager.h"
 #include "console/print_out.h"
-#include "kernel_panic.h"
 
 #define MAX_SYSCALL_ARGS 7
 
@@ -130,7 +129,7 @@ static return_t syscall_tst(tgt_context_t * const context) {
 			|| tgt_get_syscall_param(context, 5) != SYSCALL_TEST_5 || tgt_get_syscall_param(context, 6) != SYSCALL_TEST_6
 			|| tgt_get_syscall_param(context, 7) != SYSCALL_TEST_7)
 	{
-		kernel_panic();
+		return PARAMETERS_INVALID;
 	}
 	return NO_ERROR;
 }
@@ -701,6 +700,7 @@ static return_t syscall_load_elf(
 	}
 	return load_elf(
 		handler->loader,
+		process,
 		data,
 		length,
 		image,

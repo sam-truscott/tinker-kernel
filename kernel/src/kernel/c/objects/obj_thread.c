@@ -32,6 +32,8 @@ typedef struct object_thread_t
 	priority_t original_priority;
 	mem_pool_info_t * pool;
 	uint32_t alarm_id;
+	/* a sleep alarm is set, so exiting must cancel it */
+	bool_t alarm_pending;
 	scheduler_t * scheduler;
 	alarm_manager_t * alarm_manager;
 	/* semaphores this thread holds, once per count, so its exit can give them back */
@@ -80,6 +82,7 @@ return_t obj_create_thread(
 			no->original_priority = thread_get_priority(thread);
 			no->priority_inheritance = 0;
 			no->alarm_id = 0;
+			no->alarm_pending = false;
 			no->alarm_manager = alarm_manager;
 			no->held = NULL;
 
@@ -149,6 +152,13 @@ return_t obj_exit_thread(object_thread_t * const o)
 
 		/* semaphores mustn't keep pointers to a thread that's gone */
 		obj_semaphore_thread_exit(o);
+
+		/* nor may a sleep's alarm, which also counts against the process */
+		if (o->alarm_pending)
+		{
+			alarm_unset_alarm(o->alarm_manager, o->alarm_id);
+			o->alarm_pending = false;
+		}
 
 		const thread_state_t state = thread_get_state(t);
 		if (state != THREAD_TERMINATED
@@ -440,34 +450,41 @@ static void obj_thread_sleep_callback(
 		void * const usr_data)
 {
 	object_thread_t * o = (object_thread_t*)usr_data;
-	if (am && o && o->alarm_id == alarm_id)
+	if (am && o && o->alarm_pending && o->alarm_id == alarm_id)
 	{
+		o->alarm_pending = false;
 		thread_set_state(o->thread, THREAD_READY);
 		sch_notify_resume_thread(o->scheduler, o->thread);
-		alarm_unset_alarm(o->alarm_manager, alarm_id);
 	}
 }
 
 return_t obj_thread_sleep(object_thread_t * const o, const tinker_time_t * const duration)
 {
-	return_t result = NO_ERROR;
-
-	if (o && duration)
+	if (!o || !duration)
 	{
-		alarm_set_alarm(
-				o->alarm_manager,
-				duration,
-				(alarm_call_back*)&obj_thread_sleep_callback,
-				o,
-				&o->alarm_id);
-		thread_set_state(o->thread, THREAD_WAITING);
-		thread_set_waiting_on(o->thread, NULL);
-		sch_notify_pause_thread(o->scheduler, o->thread);
+		return PARAMETERS_NULL;
 	}
-	else
+	/* the thread was woken by something else, so its old alarm must not outlive it */
+	if (o->alarm_pending)
 	{
-		result = PARAMETERS_NULL;
+		alarm_unset_alarm(o->alarm_manager, o->alarm_id);
+		o->alarm_pending = false;
 	}
-
-	return result;
+	/* without an alarm nothing would wake the thread, so it carries on and gets the error */
+	const return_t result = alarm_set_alarm(
+			o->alarm_manager,
+			thread_get_parent(o->thread),
+			duration,
+			(alarm_call_back*)&obj_thread_sleep_callback,
+			o,
+			&o->alarm_id);
+	if (result != NO_ERROR)
+	{
+		return result;
+	}
+	o->alarm_pending = true;
+	thread_set_state(o->thread, THREAD_WAITING);
+	thread_set_waiting_on(o->thread, NULL);
+	sch_notify_pause_thread(o->scheduler, o->thread);
+	return NO_ERROR;
 }

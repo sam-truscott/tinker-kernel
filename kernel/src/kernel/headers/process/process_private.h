@@ -33,11 +33,17 @@ typedef struct process_t
 	struct process_t *		parent;
 	mem_t					charged;
 	mem_t					budget;
+	/* registry entries it owns, limited to MAX_NAMED_OBJECTS_PER_PROCESS */
+	uint32_t				named_objects;
+	/* alarms set for its sleeps and timers, limited to MAX_ALARMS_PER_PROCESS */
+	uint32_t				alarms;
 	object_table_t *		object_table;
 	/* allocated up front so exiting never needs memory from a full pool */
 	map_it_t *				exit_iterator;
 	object_number_t			object_number;
 	bool_t					kernel_process;
+	/* the highest priority its threads, timers and child processes may have */
+	priority_t				max_priority;
 	tgt_mem_t				mem_info;
 	mem_section_t *			first_section;
 	char					image[MAX_PROCESS_IMAGE_LEN + 1];

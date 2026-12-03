@@ -38,6 +38,11 @@ void print_set_time_manager(time_manager_t * const tm)
 	time_manager = tm;
 }
 
+time_manager_t * print_get_time_manager(void)
+{
+	return time_manager;
+}
+
 void print_time(void)
 {
     tinker_time_t now = TINKER_ZERO_TIME;

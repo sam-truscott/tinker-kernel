@@ -102,6 +102,12 @@
 #define MAX_PRIORITY 255
 
 /**
+ * The priority of the apps loaded at boot, and so the highest
+ * priority they (and the processes they start) may use
+ */
+#define BOOT_APP_PRIORITY 128
+
+/**
  * The name of the thread that's the entry point of the process
  */
 #define MAIN_THREAD_NAME "main"
@@ -131,6 +137,11 @@
 #define MAX_SHARED_OBJECT_NAME_LENGTH 64
 
 /**
+ * The maximum number of shared (named) objects a user process may own
+ */
+#define MAX_NAMED_OBJECTS_PER_PROCESS 64
+
+/**
  * The stack size for timers TODO replace with argument?
  */
 #define TIMER_STACK_SIZE 1024
@@ -145,6 +156,16 @@
  * The maximum number of alarms the system can support
  */
 #define MAX_ALARMS 256
+
+/**
+ * The number of the system's alarms only kernel processes may use, so user processes can't starve them
+ */
+#define MAX_KERNEL_RESERVED_ALARMS 32
+
+/**
+ * The maximum number of alarms (sleeps and timers) a user process may have set
+ */
+#define MAX_ALARMS_PER_PROCESS 16
 
 /**
  * The maximum amount of padding to allow in printf-based (printp_out, debug_print)

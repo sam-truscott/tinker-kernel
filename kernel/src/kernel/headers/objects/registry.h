@@ -24,7 +24,7 @@ bool_t registry_access_is_valid(const tinker_object_access_t access);
 return_t regsitery_add(
 		registry_t * const reg,
 		const char * const name,
-		const process_t * const process,
+		process_t * const process,
 		const object_number_t number,
 		const tinker_object_access_t access);
 

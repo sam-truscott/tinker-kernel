@@ -107,7 +107,7 @@ static void test_create_fails_cleanly(
 
 static void test_registry_owner(
 		registry_t * const reg,
-		const process_t * const owner_process,
+		process_t * const owner_process,
 		const process_t * const other_process);
 
 static void test_owner_exits(
@@ -278,7 +278,7 @@ static void test_create_fails_cleanly(
 
 static void test_registry_owner(
 		registry_t * const reg,
-		const process_t * const owner_process,
+		process_t * const owner_process,
 		const process_t * const other_process)
 {
 	const char * const name = "registry-owner";

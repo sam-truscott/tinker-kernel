@@ -13,6 +13,7 @@ model {
 	            lib project: ':kernel', library: 'kernelTests', linkage: 'static'
                     lib project: ':kernel', library: 'kernel', linkage: 'static'
                     lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':libelf', library: 'libelf', linkage: 'static'
                 }
 	    }
         }

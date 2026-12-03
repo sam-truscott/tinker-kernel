@@ -13,10 +13,12 @@
 
 #include "tinker_api_errors.h"
 #include "memory/mem_pool.h"
+#include "host_stubs.h"
 
 /* process.h clashes with the host's headers, so only what the context stubs use */
 typedef struct thread_t thread_t;
 typedef struct process_t process_t;
+typedef struct mem_section_t mem_section_t;
 process_t * thread_get_parent(const thread_t * const thread);
 mem_pool_info_t * process_get_mem_pool(const process_t * const process);
 
@@ -66,13 +68,41 @@ mem_t tgt_get_vector_page()
 
 void bsp_enable_schedule_timer() {}
 
-unsigned int tgt_get_syscall_param()
+/* a host syscall context is the syscall number then its 7 parameters; the return replaces the number */
+#define HOST_SYSCALL_WORDS 8
+
+unsigned int tgt_get_syscall_param(
+		const unsigned int * const context,
+		const unsigned char param)
 {
-	return 0;
+	return (context && param < HOST_SYSCALL_WORDS) ? context[param] : 0;
 }
-void tgt_set_syscall_return() {}
+
+void tgt_set_syscall_return(
+		unsigned int * const context,
+		const unsigned int ret)
+{
+	if (context)
+	{
+		context[0] = ret;
+	}
+}
 tgt_pg_tbl_t* tgt_initialise_page_table(mem_pool_info_t * const pool) { return mem_alloc(pool, 4); }
-return_t tgt_map_memory() { return NO_ERROR; }
+return_t host_map_memory_result = NO_ERROR;
+uint32_t host_map_memory_successes = 0;
+return_t tgt_map_memory(
+		const process_t * const process,
+		const mem_section_t * const section)
+{
+	(void)process;
+	(void)section;
+	if (host_map_memory_successes > 0)
+	{
+		host_map_memory_successes--;
+		return NO_ERROR;
+	}
+	return host_map_memory_result;
+}
 void tgt_unmap_memory() {}
 return_t tgt_initialise_process() { return NO_ERROR; }
 void tgt_load_context() {}
@@ -102,6 +132,12 @@ void tgt_destroy_context(
 	}
 }
 void tgt_get_context_stack_pointer() {}
+mem_t tgt_get_stack_pointer(void) { return 0; }
+mem_t tgt_get_pc(const tgt_context_t * const context)
+{
+	(void)context;
+	return 0;
+}
 void bsp_write_debug_char(char c)
 {
 	printf("%c", c);
