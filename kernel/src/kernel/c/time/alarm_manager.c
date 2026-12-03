@@ -74,6 +74,16 @@ static void alarm_delete(alarm_t * const alarm)
 	}
 }
 
+/* an unknown time (no clock yet) counts as due, so alarms still fire */
+static bool_t alarm_is_due(const alarm_manager_t * const am)
+{
+	tinker_time_t now = TINKER_ZERO_TIME;
+	time_get_system_time(am->time_manager, &now);
+	return !am->time_manager
+			|| tinker_time_eq(&now, &TINKER_ZERO_TIME)
+			|| !tinker_time_lt(&now, alarm_get_time(am->next_alarm));
+}
+
 alarm_manager_t * alarm_initialse(mem_pool_info_t * const pool, time_manager_t * const tm)
 {
 	alarm_manager_t * const am = mem_alloc(pool, sizeof(alarm_manager_t));
@@ -121,7 +131,8 @@ return_t alarm_set_alarm(
 		return PARAMETERS_INVALID;
 	}
 	/* alarms come from the kernel's pool, so each process may only have so many */
-	if (list_size(am->alarm_list) >= MAX_ALARMS || !process_reserve_alarm(owner))
+	const uint32_t limit = process_is_kernel(owner) ? MAX_ALARMS : (MAX_ALARMS - MAX_KERNEL_RESERVED_ALARMS);
+	if (list_size(am->alarm_list) >= limit || !process_reserve_alarm(owner))
 	{
 		return OUT_OF_MEMORY;
 	}
@@ -239,7 +250,12 @@ static void alarm_handle_timer_timeout(tgt_context_t * const context, void * con
 {
 	(void)context; // UNUSED
 	alarm_manager_t * const am = (alarm_manager_t*)param;
-	if (am && am->next_alarm)
+	if (am && am->next_alarm && !alarm_is_due(am))
+	{
+		/* the timer can match early when it can't count that far ahead */
+		alarm_enable_timer(am);
+	}
+	else if (am && am->next_alarm)
 	{
 		debug_prints(ALARM, "Alarms: An alarm needs to fire\n");
 		alarm_fire_callback(am);
@@ -343,13 +359,15 @@ static void alarm_remove(
 	alarm_delete(alarm);
 }
 
-/* the alarm is gone before its callback runs, so a callback mustn't unset it */
+/* the alarm is gone and no longer counted before its callback runs, so a callback mustn't unset it */
 static void alarm_fire_callback(alarm_manager_t * const am)
 {
 	alarm_t * const alarm = am->next_alarm;
 	debug_print(ALARM, "Alarms: Alarm Id %d calling %x\n", alarm->id, alarm->call_back);
 	list_remove_item(am->alarm_list, alarm);
 	am->next_alarm = NULL;
+	process_release_alarm(alarm->owner);
+	alarm->owner = NULL;
 	alarm->call_back(am, alarm->id, alarm->usr_data);
 	alarm_delete(alarm);
 }

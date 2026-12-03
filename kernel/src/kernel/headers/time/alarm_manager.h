@@ -44,7 +44,7 @@ typedef struct
 
 typedef void* alarm_user_data_t;
 
-/* the alarm is removed before its callback is called, so the callback mustn't unset it */
+/* the alarm is removed, and no longer counts against its owner, before its callback is called, so the callback mustn't unset it */
 typedef void(alarm_call_back)(
 		alarm_manager_t * const am,
 		const uint32_t alarm_id,

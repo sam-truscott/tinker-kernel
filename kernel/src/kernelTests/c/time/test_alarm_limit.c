@@ -9,6 +9,7 @@
 
 #include "time/test_alarm_limit.h"
 
+#include "console/print_out.h"
 #include "kernel_assert.h"
 #include "objects/object_table.h"
 #include "objects/obj_thread.h"
@@ -19,6 +20,7 @@
 #include "scheduler/scheduler.h"
 #include "scheduler/scheduler_private.h"
 #include "time/alarm_manager.h"
+#include "time/time_manager.h"
 #include "utils/util_memset.h"
 
 #define SIZE (1024 * 128)
@@ -32,6 +34,8 @@ typedef struct test_alarm_timer_t
 	timer_callback * call_back;
 	void * param;
 	uint32_t fired;
+	uint32_t armed;
+	uint32_t owner_alarms_in_callback;
 	alarm_user_data_t last_fired;
 } test_alarm_timer_t;
 
@@ -47,6 +51,7 @@ static void test_alarm_timer_setup(
 	(void)timeout;
 	test_timer.call_back = call_back;
 	test_timer.param = param;
+	test_timer.armed++;
 }
 
 static void test_alarm_timer_cancel(const timer_param_t usr_data)
@@ -72,6 +77,24 @@ static void test_alarm_callback(
 	(void)alarm_id;
 	test_timer.fired++;
 	test_timer.last_fired = usr_data;
+}
+
+static void test_alarm_count_callback(
+		alarm_manager_t * const am,
+		const uint32_t alarm_id,
+		alarm_user_data_t const usr_data)
+{
+	(void)am;
+	(void)alarm_id;
+	test_timer.owner_alarms_in_callback = process_get_alarms((const process_t*)usr_data);
+}
+
+static uint64_t test_alarm_clock_ns = 0;
+
+static uint64_t test_alarm_clock(void * const user_data)
+{
+	(void)user_data;
+	return test_alarm_clock_ns;
 }
 
 static void test_alarm_timer_callback(const void * const usr_data)
@@ -120,6 +143,14 @@ static void test_alarm_process_exit(
 		proc_list_t * const list,
 		tinker_meminfo_t * const meminfo);
 
+static void test_alarm_not_due(
+		mem_pool_info_t * const pool,
+		process_t * const user);
+
+static void test_alarm_kernel_reserve(
+		mem_pool_info_t * const pool,
+		process_t * const kernel);
+
 static void test_alarm_exit_timer_threads(process_t * const process);
 
 void test_alarm_limit(void)
@@ -163,6 +194,8 @@ void test_alarm_limit(void)
 	test_alarm_sleep(am, user);
 	test_alarm_timers(sch, am, user);
 	test_alarm_process_exit(am, list, &meminfo);
+	test_alarm_not_due(pool, user);
+	test_alarm_kernel_reserve(pool, &kproc);
 
 	process_thread_exit(user, process_get_main_thread(user));
 	process_exit(user);
@@ -198,6 +231,12 @@ static void test_alarm_limit_direct(
 	kernel_assert("the alarm should fire", test_timer.fired == fired + 1);
 	kernel_assert("a fired alarm should free its count", process_get_alarms(user) == MAX_ALARMS_PER_PROCESS - 1);
 	kernel_assert("a fired alarm should be gone", alarm_unset_alarm(am, ids[0]) == ALARM_ID_UNKNOWN);
+
+	const tinker_time_t soon = { .seconds = 1, .nanoseconds = 0 };
+	kernel_assert("an alarm should be set", alarm_set_alarm(am, user, &soon, test_alarm_count_callback, user, NULL) == NO_ERROR);
+	test_timer.owner_alarms_in_callback = MAX_ALARMS_PER_PROCESS;
+	test_alarm_fire();
+	kernel_assert("a firing alarm should not count against its owner", test_timer.owner_alarms_in_callback == MAX_ALARMS_PER_PROCESS - 1);
 
 	/* kernel processes have no limit */
 	for (uint32_t alarm = 0 ; alarm <= MAX_ALARMS_PER_PROCESS ; alarm++)
@@ -370,4 +409,71 @@ static void test_alarm_process_exit(
 	test_alarm_fire();
 	test_alarm_fire();
 	kernel_assert("no alarm of an exited process should fire", test_timer.fired == fired);
+}
+
+/* an alarm whose time hasn't come, such as when the timer matched early, is set again not fired */
+static void test_alarm_not_due(
+		mem_pool_info_t * const pool,
+		process_t * const user)
+{
+	time_manager_t * const previous = print_get_time_manager();
+	time_manager_t * const tm = time_initialise(pool);
+	clock_device_t clock = { .get_time = test_alarm_clock, .user_data = NULL };
+	time_set_system_clock(tm, &clock);
+	timer_t timer;
+	util_memset(&timer, 0, sizeof(timer));
+	timer.timer_setup = test_alarm_timer_setup;
+	timer.timer_cancel = test_alarm_timer_cancel;
+	alarm_manager_t * const am = alarm_initialse(pool, tm);
+	alarm_set_timer(am, &timer);
+
+	test_alarm_clock_ns = 100ull * ONE_SECOND_AS_NANOSECONDS;
+	kernel_assert("an alarm should be set", test_alarm_set(am, user, 10, user, NULL) == NO_ERROR);
+	const uint32_t fired = test_timer.fired;
+	const uint32_t armed = test_timer.armed;
+	test_alarm_fire();
+	kernel_assert("an alarm that isn't due should not fire", test_timer.fired == fired);
+	kernel_assert("an alarm that isn't due should keep its count", process_get_alarms(user) == 1);
+	kernel_assert("an alarm that isn't due should set the timer again", test_timer.armed == armed + 1);
+
+	test_alarm_clock_ns = 110ull * ONE_SECOND_AS_NANOSECONDS;
+	test_alarm_fire();
+	kernel_assert("an alarm that is due should fire", test_timer.fired == fired + 1);
+	kernel_assert("a fired alarm should free its count", process_get_alarms(user) == 0);
+	print_set_time_manager(previous);
+}
+
+/* user processes can't take the alarms held back for the kernel */
+static void test_alarm_kernel_reserve(
+		mem_pool_info_t * const pool,
+		process_t * const kernel)
+{
+	alarm_manager_t * const am = alarm_initialse(pool, NULL);
+	process_t filler;
+	util_memset(&filler, 0, sizeof(filler));
+	uint32_t user_alarms = 0;
+	for (uint32_t attempt = 0 ; attempt < MAX_ALARMS ; attempt++)
+	{
+		/* the count is reset so the per process limit doesn't hide the system's */
+		filler.alarms = 0;
+		if (test_alarm_set(am, &filler, LONG_WAIT, &filler, NULL) != NO_ERROR)
+		{
+			break;
+		}
+		user_alarms++;
+	}
+	kernel_assert("user alarms should stop short of the kernel's reserve",
+			user_alarms == MAX_ALARMS - MAX_KERNEL_RESERVED_ALARMS);
+	uint32_t kernel_alarms = 0;
+	for (uint32_t attempt = 0 ; attempt < MAX_ALARMS ; attempt++)
+	{
+		if (test_alarm_set(am, kernel, LONG_WAIT, kernel, NULL) != NO_ERROR)
+		{
+			break;
+		}
+		kernel_alarms++;
+	}
+	kernel_assert("the kernel should get the reserve", kernel_alarms == MAX_KERNEL_RESERVED_ALARMS);
+	alarm_unset_owner_alarms(am, &filler);
+	alarm_unset_owner_alarms(am, kernel);
 }

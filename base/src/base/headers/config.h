@@ -158,6 +158,11 @@
 #define MAX_ALARMS 256
 
 /**
+ * The number of the system's alarms only kernel processes may use, so user processes can't starve them
+ */
+#define MAX_KERNEL_RESERVED_ALARMS 32
+
+/**
  * The maximum number of alarms (sleeps and timers) a user process may have set
  */
 #define MAX_ALARMS_PER_PROCESS 16

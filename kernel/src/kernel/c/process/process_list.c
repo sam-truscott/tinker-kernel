@@ -209,9 +209,11 @@ return_t proc_create_process(
 		ret = process_check_priority(parent, priority);
 	}
 	const mem_t cost = process_memory_needed(meminfo) + image_size;
-	if (ret == NO_ERROR && parent && !process_reserve_memory(parent, cost))
+	bool_t reserved = false;
+	if (ret == NO_ERROR && parent)
 	{
-		ret = OUT_OF_MEMORY;
+		reserved = process_reserve_memory(parent, cost);
+		ret = reserved ? NO_ERROR : OUT_OF_MEMORY;
 	}
 	object_t * thread_obj = NULL;
 	if (ret == NO_ERROR)
@@ -276,7 +278,7 @@ return_t proc_create_process(
 		{
 			process_exit(proc);
 		}
-		if (parent)
+		if (parent && reserved)
 		{
 			process_release_memory(parent, cost);
 		}

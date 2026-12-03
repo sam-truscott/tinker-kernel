@@ -27,6 +27,8 @@
 #define CLOCK_READ_ATTEMPTS 3
 #define COMPARE_MIN_LEAD_US 10
 #define COMPARE_ATTEMPTS 8
+/* the 32 bit compare is only unambiguous for times less than half its range ahead */
+#define COMPARE_MAX_AHEAD_US 0x80000000u
 
 typedef struct
 {
@@ -236,16 +238,16 @@ clock_device_t * bcm2835_get_clock(void * const base_address, mem_pool_info_t * 
 static uint64_t bcm2835_read_counter(void * const base)
 {
 	uint32_t upper = in_u32((uint32_t*)((uint8_t*)base + CLOCK_UPPER_OFFSET));
-	uint32_t lower = 0;
+	uint32_t lower = in_u32((uint32_t*)((uint8_t*)base + CLOCK_OFFSET));
 	for (uint32_t attempt = 0 ; attempt < CLOCK_READ_ATTEMPTS ; attempt++)
 	{
-		lower = in_u32((uint32_t*)((uint8_t*)base + CLOCK_OFFSET));
 		const uint32_t upper_again = in_u32((uint32_t*)((uint8_t*)base + CLOCK_UPPER_OFFSET));
 		if (upper_again == upper)
 		{
 			break;
 		}
 		upper = upper_again;
+		lower = in_u32((uint32_t*)((uint8_t*)base + CLOCK_OFFSET));
 	}
 	return ((uint64_t)upper << 32) | lower;
 }
@@ -253,7 +255,8 @@ static uint64_t bcm2835_read_counter(void * const base)
 /*
  * a compare only matches when the counter equals it, so a time that has
  * already passed wouldn't match until the counter wraps (~71 minutes); such
- * times are moved just ahead, and moved again if the counter overtook the write
+ * times are moved just ahead, and moved again if the counter overtook the write;
+ * times further ahead than the compare can tell apart are brought forward and re-armed by the alarm manager
  */
 static void bcm2835_timer_set_compare(
 		const bcm2835_timer_usr_data_t * const data,
@@ -264,7 +267,8 @@ static void bcm2835_timer_set_compare(
 	for (uint32_t attempt = 0 ; attempt < COMPARE_ATTEMPTS ; attempt++)
 	{
 		const uint64_t now_us = bcm2835_read_counter(data->base);
-		const uint64_t compare_us = (target_us > now_us + lead_us) ? target_us : now_us + lead_us;
+		const uint64_t wanted_us = (target_us > now_us + lead_us) ? target_us : now_us + lead_us;
+		const uint64_t compare_us = (wanted_us > now_us + COMPARE_MAX_AHEAD_US) ? now_us + COMPARE_MAX_AHEAD_US : wanted_us;
 		out_u32((uint32_t*)(((uint8_t*)data->base) + offset), (uint32_t)compare_us);
 		/* the counter is read before the status so a match between the two reads isn't missed */
 		const bool_t passed = bcm2835_read_counter(data->base) >= compare_us;
@@ -275,5 +279,6 @@ static void bcm2835_timer_set_compare(
 		}
 		lead_us *= 2;
 	}
-	debug_print(TIMER, "BCM2835: Timer instance %d could not be set ahead of the counter\n", data->instance);
+	/* nothing would wake a sleeper or timer again, so stopping is safer than carrying on */
+	kernel_assert("BCM2835 timer could not be set ahead of the counter", false);
 }

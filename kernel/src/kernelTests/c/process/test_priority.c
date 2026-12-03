@@ -170,10 +170,19 @@ static void test_priority_child_process(const priority_fixture_t * const fixture
 	fixture->scheduler->curr_thread = process_get_main_thread(user);
 
 	process_t * child = NULL;
+	const mem_t budget = user->budget;
 	kernel_assert("a child above the ceiling should be refused",
 			proc_create_process(fixture->list, "child", "task", NULL, CEILING + 1, &meminfo, 0, NULL, 0, &child)
 				== PARAMETERS_OUT_OF_RANGE);
 	kernel_assert("a refused child should not exist", child == NULL);
+	kernel_assert("a refused child should not be charged or refunded", user->budget == budget);
+
+	user->budget = 0;
+	kernel_assert("a child over the budget should be refused",
+			proc_create_process(fixture->list, "child", "task", NULL, CEILING - 1, &meminfo, 0, NULL, 0, &child)
+				== OUT_OF_MEMORY);
+	kernel_assert("a child over the budget should not refund what was never taken", user->budget == 0);
+	user->budget = budget;
 
 	kernel_assert("a child below the ceiling should be created",
 			proc_create_process(fixture->list, "child", "task", NULL, CEILING - 1, &meminfo, 0, NULL, 0, &child)
