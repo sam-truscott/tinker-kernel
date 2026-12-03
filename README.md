@@ -256,6 +256,14 @@ These are the things I need to address in a rough order:
 * Kernel: User pointer validation is opt-in per syscall handler (`user_ptr`/`user_str`) - one missed call is a hole; validate centrally from a per-syscall argument description
 * Kernel: Privilege is binary (kernel vs user) - drivers needing `mmap` must be the kernel process, at odds with user-space drivers
 * Arch: AArch64 is a copy of the 32-bit ARM code rather than sharing it; core has 32-bit assumptions (`mem_t` casts, `%x` for pointers)
+* Toolchain: AArch64 toolchain still uses the old approach - `weaveApiAarch64` is untested (it references the 32-bit arm libraries) and the AArch64 newlib configure was switched to stock newlib but never built
+  * Port `installTinkerArm`/`libtinker` to aarch64-elf: an AArch64 syscall/arch glue, `crt0`, and the same gcc `specs` file so a plain `aarch64-elf-gcc` links newlib programs with no extra flags
+  * Needs the AArch64 port to build first (see the AArch64 item above)
+* Toolchain: Upgrade newlib from 2.5.0 (2016) - Tinker no longer patches newlib, so it is mostly a version, URL and SHA-512 change in `newlib/build.gradle`
+  * Extend `elfNewlibTest` first so it covers more than printf/malloc (stdio, `exit`/`abort`, time, `errno`), otherwise a libc regression goes unnoticed
+  * Drop the `-w -Wno-implicit-*` `CFLAGS_FOR_TARGET` hacks if the new release builds cleanly with gcc 16
+  * `crt0` should call `__libc_init_array` (static constructors); newer newlib may also want more stubs (`getentropy`, `_init`/`_fini`)
+  * Check the `--disable-libgloss` / `--disable-newlib-supplied-syscalls` flags still apply, and `struct _reent`/`errno` handling (newer newlib can make them thread-local or smaller)
 * Doc: Doc it with doxygen
 * CI: Claude review agents on PRs (security, simplicity, size, code guidelines)
   * Agents in `.claude/agents/` so they work locally in Claude Code as well as in CI
