@@ -18,6 +18,11 @@ on:
       - newlib/src/newlib/**
       - gdb/build.gradle
       - gradle/wrapper/**
+      - settings.gradle
+      - build.gradle
+      - api/**
+      - base/**
+      - archArm/**
   pull_request:
     paths: *toolchain-paths
 
@@ -62,6 +67,8 @@ jobs:
         with:
           context: .
           platforms: ${{ matrix.platform }}
+          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache-${{ matrix.runner }}
+          cache-to: ${{ env.PUSH == 'true' && format('type=registry,ref={0}:buildcache-{1},mode=max', env.IMAGE, matrix.runner) || '' }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=${{ env.PUSH }}
 
       - name: Export digest
