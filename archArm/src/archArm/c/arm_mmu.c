@@ -26,6 +26,16 @@
 
 #define NUM_L2_ENTRIES 256
 
+/* PXN (privileged execute never) only exists from ARMv7, on ARMv6 the bits are should-be-zero */
+#if __ARM_ARCH >= 7
+#define ARM_PXN_SUPPORTED 1u
+#else
+#define ARM_PXN_SUPPORTED 0u
+#endif
+#define ARM_LVL1_SECTION_PXN 0x1u
+#define ARM_LVL1_COARSE_PXN 0x4u
+#define ARM_LVL1_SECTION_XN 0x10u
+
 #pragma pack(push,1)
 typedef enum arm_pg_tbl_lvl1_entry
 {
@@ -113,13 +123,65 @@ static return_t arm_unmap_range(
 		const uint64_t start,
 		const uint64_t end);
 
+static bool_t arm_lvl1_has_execute(const uint32_t lvl1);
+
+static inline bool_t arm_is_executable(const mmu_access_t acc)
+{
+	return acc == MMU_READ_EXECUTE || acc == MMU_READ_WRITE_EXECUTE;
+}
+
+static inline bool_t arm_is_read_only(const mmu_access_t acc)
+{
+	return acc == MMU_READ_ONLY || acc == MMU_READ_EXECUTE;
+}
+
+static inline uint8_t arm_get_ap(
+		const mmu_privilege_t priv,
+		const mmu_access_t acc)
+{
+	return (acc == MMU_NO_ACCESS) ? 0 : ap_bits[priv];
+}
+
+/* the kernel runs this mapping, so the megabyte it is in can't be PXN */
+static inline bool_t arm_is_kernel_executable(
+		const mmu_privilege_t priv,
+		const mmu_access_t acc)
+{
+	return arm_is_executable(acc) && priv != MMU_USER_ACCESS && priv != MMU_NO_PRIVILEGE;
+}
+
+/* only user mode runs this mapping, so the kernel is stopped from running it through PXN */
+static inline bool_t arm_wants_pxn(
+		const mmu_privilege_t priv,
+		const mmu_access_t acc)
+{
+	return arm_is_executable(acc) && priv == MMU_USER_ACCESS;
+}
+
+static inline bool_t arm_lvl1_is_section(const uint32_t lvl1)
+{
+	/* bit 0 of a section is PXN so only bit 1 identifies it */
+	return (lvl1 & 2u) != 0;
+}
+
+static inline bool_t arm_lvl1_has_pxn(const uint32_t lvl1)
+{
+	if (!ARM_PXN_SUPPORTED)
+	{
+		return false;
+	}
+	return (lvl1 & (arm_lvl1_is_section(lvl1) ? ARM_LVL1_SECTION_PXN : ARM_LVL1_COARSE_PXN)) != 0;
+}
+
 static inline uint32_t arm_generate_lvl1_course(
 		const l2_tbl_t * const base,
 		const uint8_t p,
 		const uint8_t domain,
-		const arm_pg_tbl_lvl1_ns_t ns)
+		const arm_pg_tbl_lvl1_ns_t ns,
+		const bool_t pxn)
 {
 	uint32_t lvl1 = arm_pg_tbl_second_level;
+	lvl1 += (pxn ? ARM_PXN_SUPPORTED : 0u) << 2;
 	lvl1 += (ns << 3);
 	lvl1 += (domain << 5);
 	lvl1 += (p << 9);
@@ -137,10 +199,12 @@ static inline uint32_t arm_generate_lvl1_section(
 		const uint8_t p,
 		const uint8_t domain,
 		const arm_pg_tbl_lvl1_nx_t nx,
+		const bool_t pxn,
 		const bool_t cached,
 		const bool_t buffered)
 {
 	uint32_t lvl1 = arm_pg_tbl_section;
+	lvl1 += (pxn ? ARM_PXN_SUPPORTED : 0u);
 	lvl1 += buffered << 2;
 	lvl1 += cached << 3;
 	lvl1 += nx << 4;
@@ -162,11 +226,12 @@ static inline uint32_t arm_generate_lvl2(
 		const arm_pg_tbl_lvl1_apx_t apx,
 		const uint8_t tex,
 		const uint8_t ap,
+		const arm_pg_tbl_lvl1_nx_t nx,
 		const bool_t cached,
 		const bool_t buffered)
 {
 	uint32_t lvl2 = 0;
-	lvl2 += arm_pg_tbl_4k_execute_entry;
+	lvl2 += (nx == arm_pg_tbl_never_execute) ? arm_pg_tbl_4k_no_execute_entry : arm_pg_tbl_4k_execute_entry;
 	lvl2 += (buffered << 2);
 	lvl2 += (cached << 3);
 	lvl2 += (ap << 4);
@@ -210,6 +275,7 @@ static l2_tbl_t * arm_split_section(
 				(arm_pg_tbl_lvl1_apx_t)((section >> 15) & 1u),
 				(uint8_t)((section >> 12) & 7u),
 				(uint8_t)((section >> 10) & 3u),
+				(arm_pg_tbl_lvl1_nx_t)((section & ARM_LVL1_SECTION_XN) != 0),
 				(section >> 3) & 1u,
 				(section >> 2) & 1u);
 	}
@@ -217,7 +283,8 @@ static l2_tbl_t * arm_split_section(
 			entry,
 			(uint8_t)((section >> 9) & 1u),
 			(uint8_t)((section >> 5) & 0xFu),
-			arm_pg_tbl_not_trust_zone);
+			arm_pg_tbl_not_trust_zone,
+			arm_lvl1_has_pxn(section));
 	return entry;
 }
 
@@ -232,7 +299,7 @@ static l2_tbl_t * arm_get_lvl2_table(
 	{
 		const uint16_t virt_section = ARM_GET_LVL1_SECTION_INDEX(virtual);
 		const uint32_t lvl1 = table->lvl1_entry[virt_section];
-		if ((lvl1 & 3u) == arm_pg_tbl_section)
+		if (arm_lvl1_is_section(lvl1))
 		{
 			if (create_if_missing)
 			{
@@ -252,7 +319,8 @@ static l2_tbl_t * arm_get_lvl2_table(
 						entry,
 						ECC_OFF,
 						DEFAULT_DOMAIN,
-						arm_pg_tbl_not_trust_zone);
+						arm_pg_tbl_not_trust_zone,
+						false);
 			}
 		}
 	}
@@ -293,12 +361,13 @@ static void arm_map_section(
 			real,
 			arm_pg_tbl_process_specific,
 			arm_pg_tbl_not_shared,
-			(acc == MMU_READ_ONLY),
+			arm_is_read_only(acc),
 			DEFAULT_TEX,
-			ap_bits[priv],
+			arm_get_ap(priv, acc),
 			ECC_OFF,
 			DEFAULT_DOMAIN,
-			arm_pg_tbl_execute, // TODO default to execute - may wish to change in future
+			arm_is_executable(acc) ? arm_pg_tbl_execute : arm_pg_tbl_never_execute,
+			arm_wants_pxn(priv, acc),
 			(mem_type == MMU_RANDOM_ACCESS_MEMORY),
 			(mem_type == MMU_RANDOM_ACCESS_MEMORY));
 	if (is_debug_enabled(TARGET))
@@ -312,6 +381,29 @@ static void arm_map_section(
 	}
 }
 
+/*
+ * PXN is per megabyte, so it can't be set where the kernel runs code and
+ * a megabyte with code the kernel runs can't be given PXN for user-only code
+ */
+static bool_t arm_pxn_conflict(
+		const uint32_t lvl1,
+		const mmu_privilege_t priv,
+		const mmu_access_t acc)
+{
+	if (!ARM_PXN_SUPPORTED)
+	{
+		return false;
+	}
+	if (arm_is_kernel_executable(priv, acc))
+	{
+		return arm_lvl1_has_pxn(lvl1);
+	}
+	return arm_wants_pxn(priv, acc)
+			&& lvl1 != 0
+			&& !arm_lvl1_has_pxn(lvl1)
+			&& arm_lvl1_has_execute(lvl1);
+}
+
 static return_t arm_map_page(
 		const mem_section_t * const section,
 		mem_pool_info_t * const pool,
@@ -319,39 +411,40 @@ static return_t arm_map_page(
 		const uint32_t virt,
 		const uint32_t real)
 {
-	l2_tbl_t * const lvl2_tbl = arm_get_lvl2_table(virt, true, pool, table);
-	if (lvl2_tbl)
+	const mmu_privilege_t priv = mem_sec_get_priv(section);
+	const mmu_access_t acc = mem_sec_get_access(section);
+	const uint16_t virt_section = ARM_GET_LVL1_SECTION_INDEX(virt);
+	if (arm_pxn_conflict(table->lvl1_entry[virt_section], priv, acc))
 	{
-		uint32_t * const lvl2_entry = ARM_GET_LVL2_ENTRY(virt, lvl2_tbl);
-		if (lvl2_entry)
-		{
-			const mmu_privilege_t priv = mem_sec_get_priv(section);
-			const mmu_access_t acc = mem_sec_get_access(section);
-			const mmu_memory_t mem_type = mem_sec_get_mem_type(section);
-			*lvl2_entry = arm_generate_lvl2(
-					real,
-					arm_pg_tbl_process_specific,
-					arm_pg_tbl_not_shared,
-					(acc == MMU_READ_ONLY),
-					DEFAULT_TEX,
-					ap_bits[priv],
-					(mem_type == MMU_RANDOM_ACCESS_MEMORY),
-					(mem_type == MMU_RANDOM_ACCESS_MEMORY));
-			if (is_debug_enabled(TARGET))
-			{
-				debug_print(TARGET, "MMU: P [%s]: %8x -> %8x: %8x = %8x\n", mem_sec_get_name(section), real, virt, lvl2_entry, *lvl2_entry);
-			}
-			return NO_ERROR;
-		}
-		else
-		{
-			return OUT_OF_MEMORY;
-		}
+		return PARAMETERS_INVALID;
 	}
-	else
+	l2_tbl_t * const lvl2_tbl = arm_get_lvl2_table(virt, true, pool, table);
+	if (!lvl2_tbl)
 	{
 		return OUT_OF_MEMORY;
 	}
+	uint32_t * const lvl2_entry = ARM_GET_LVL2_ENTRY(virt, lvl2_tbl);
+	const mmu_memory_t mem_type = mem_sec_get_mem_type(section);
+	*lvl2_entry = arm_generate_lvl2(
+			real,
+			arm_pg_tbl_process_specific,
+			arm_pg_tbl_not_shared,
+			arm_is_read_only(acc),
+			DEFAULT_TEX,
+			arm_get_ap(priv, acc),
+			arm_is_executable(acc) ? arm_pg_tbl_execute : arm_pg_tbl_never_execute,
+			(mem_type == MMU_RANDOM_ACCESS_MEMORY),
+			(mem_type == MMU_RANDOM_ACCESS_MEMORY));
+	if (arm_wants_pxn(priv, acc))
+	{
+		/* PXN covers the whole megabyte the coarse table is for */
+		table->lvl1_entry[virt_section] |= (ARM_PXN_SUPPORTED * ARM_LVL1_COARSE_PXN);
+	}
+	if (is_debug_enabled(TARGET))
+	{
+		debug_print(TARGET, "MMU: P [%s]: %8x -> %8x: %8x = %8x\n", mem_sec_get_name(section), real, virt, lvl2_entry, *lvl2_entry);
+	}
+	return NO_ERROR;
 }
 
 return_t arm_map_memory(
@@ -430,7 +523,14 @@ void arm_print_page_table(tgt_pg_tbl_t * const table)
 	}
 	for (uint16_t section = 0 ; section < NUM_L1_ENTRIES ; section++)
 	{
-		if ((table->lvl1_entry[section] & 1) == 1)
+		if (arm_lvl1_is_section(table->lvl1_entry[section]))
+		{
+			if (is_debug_enabled(TARGET))
+			{
+				debug_print(TARGET, "%d: Section entry\n", section);
+			}
+		}
+		else if ((table->lvl1_entry[section] & 1) == 1)
 		{
 			if (is_debug_enabled(TARGET))
 			{
@@ -443,11 +543,8 @@ void arm_print_page_table(tgt_pg_tbl_t * const table)
 					table);
 			for (uint16_t page = 0 ; page < NUM_L2_ENTRIES ; page++)
 			{
-				if ((lvl2->l2_tbl[page] & 1) == 1)
-				{
-					debug_prints(TARGET, "64K entry\n");
-				}
-				else if ((lvl2->l2_tbl[page] & 2) == 2)
+				/* bit 0 of a 4K entry is XN, so only bit 1 tells it from a 64K entry */
+				if ((lvl2->l2_tbl[page] & 2) == 2)
 				{
 					if (is_debug_enabled(TARGET))
 					{
@@ -460,16 +557,34 @@ void arm_print_page_table(tgt_pg_tbl_t * const table)
 								(lvl2->l2_tbl[page] >> 6) & 0x7);
 					}
 				}
-			}
-		}
-		else if ((table->lvl1_entry[section] & 2) == 2)
-		{
-			if (is_debug_enabled(TARGET))
-			{
-				debug_print(TARGET, "%d: Section entry\n", section);
+				else if ((lvl2->l2_tbl[page] & 1) == 1)
+				{
+					debug_prints(TARGET, "64K entry\n");
+				}
 			}
 		}
 	}
+}
+
+static bool_t arm_lvl1_has_execute(const uint32_t lvl1)
+{
+	if (arm_lvl1_is_section(lvl1))
+	{
+		return (lvl1 & ARM_LVL1_SECTION_XN) == 0;
+	}
+	if ((lvl1 & 3u) != arm_pg_tbl_second_level)
+	{
+		return false;
+	}
+	const l2_tbl_t * const lvl2 = (const l2_tbl_t*)(lvl1 & 0xFFFFFC00u);
+	for (uint32_t page = 0 ; page < NUM_L2_ENTRIES ; page++)
+	{
+		if ((lvl2->l2_tbl[page] & 3u) == arm_pg_tbl_4k_execute_entry)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 /*
@@ -490,7 +605,7 @@ static return_t arm_unmap_range(
 		const uint16_t virt_section = ARM_GET_LVL1_SECTION_INDEX((uint32_t)virt);
 		const uint32_t lvl1 = table->lvl1_entry[virt_section];
 		const uint64_t next_section = (virt & ~(uint64_t)(ARM_MMU_SECTION_SIZE - 1)) + ARM_MMU_SECTION_SIZE;
-		const bool_t is_section = ((lvl1 & 3u) == arm_pg_tbl_section);
+		const bool_t is_section = arm_lvl1_is_section(lvl1);
 		if (lvl1 == 0)
 		{
 			virt = next_section;
