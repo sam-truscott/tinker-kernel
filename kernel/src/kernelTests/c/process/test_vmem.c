@@ -39,6 +39,7 @@ static uint32_t test_vmem_section_count(const process_t * const process)
 }
 
 static void test_vmem_map_failure(process_t * const process);
+static void test_vmem_access(process_t * const process);
 static void test_vmem_device_map(
 		proc_list_t * const list,
 		process_t * const driver_owner);
@@ -72,6 +73,7 @@ void test_vmem(void)
 			proc_create_process(list, "user", "task", NULL, 2, &meminfo, 0, NULL, 0, &user) == NO_ERROR);
 
 	test_vmem_map_failure(user);
+	test_vmem_access(user);
 	test_vmem_device_map(list, user);
 
 	process_thread_exit(user, process_get_main_thread(user));
@@ -107,6 +109,33 @@ static void test_vmem_map_failure(process_t * const process)
 	kernel_assert("a failed mapping should leave no section", test_vmem_section_count(process) == sections);
 	kernel_assert("the process should not reach a failed mapping", process_user_range(process, virt, 1, false) == 0);
 	kernel_assert("a failed mapping should free its memory", mem_get_allocd_size(pool) == pool_used);
+}
+
+/* the pointers a process passes to syscalls follow the permissions of the section they are in */
+static void test_vmem_access(process_t * const process)
+{
+	const mem_t real = process->region;
+	mem_t virt = 0;
+	kernel_assert("a read execute mapping should work",
+			process_allocate_vmem(process, real, MMU_PAGE_SIZE, MMU_RANDOM_ACCESS_MEMORY,
+					MMU_USER_ACCESS, MMU_READ_EXECUTE, &virt, "TEST") == NO_ERROR);
+	kernel_assert("read execute should be readable", process_user_range(process, virt, 1, false) == real);
+	kernel_assert("read execute should not be writable", process_user_range(process, virt, 1, true) == 0);
+	process_free_vmem(process, virt);
+
+	kernel_assert("a read write execute mapping should work",
+			process_allocate_vmem(process, real, MMU_PAGE_SIZE, MMU_RANDOM_ACCESS_MEMORY,
+					MMU_USER_ACCESS, MMU_READ_WRITE_EXECUTE, &virt, "TEST") == NO_ERROR);
+	kernel_assert("read write execute should be readable", process_user_range(process, virt, 1, false) == real);
+	kernel_assert("read write execute should be writable", process_user_range(process, virt, 1, true) == real);
+	process_free_vmem(process, virt);
+
+	kernel_assert("a no access mapping should work",
+			process_allocate_vmem(process, real, MMU_PAGE_SIZE, MMU_RANDOM_ACCESS_MEMORY,
+					MMU_USER_ACCESS, MMU_NO_ACCESS, &virt, "TEST") == NO_ERROR);
+	kernel_assert("no access should not be readable", process_user_range(process, virt, 1, false) == 0);
+	kernel_assert("no access should not be writable", process_user_range(process, virt, 1, true) == 0);
+	process_free_vmem(process, virt);
 }
 
 /* process 'other' failing to map a device must not change the address the driver's process got */

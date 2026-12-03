@@ -101,11 +101,13 @@ static const char ksh_mem_priv[4][5] =
 		"ALL "
 };
 
-static const char ksh_mem_acc[3][4] =
+static const char ksh_mem_acc[5][4] =
 {
 		"N/A",
 		"RO ",
-		"RW "
+		"RW ",
+		"RX ",
+		"RWX"
 };
 
 void kshell_setup(

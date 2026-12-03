@@ -207,7 +207,7 @@ void kernel_initialise(void)
 			(32 * (1024 * 1024)) - ram_start,
 			MMU_RANDOM_ACCESS_MEMORY,
 			(mmu_privilege_t)MEM_ALL_ACCESS,
-			MMU_READ_WRITE,
+			MMU_READ_WRITE_EXECUTE,
 			"RAM (Kernel)");
 	kernel_assert("Kernel RAM not mapped", tgt_map_memory(kernel_process, kernel_ram_sec) == NO_ERROR);
 
