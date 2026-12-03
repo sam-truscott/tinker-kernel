@@ -12,6 +12,7 @@
 /* the page table code is ARM only, so the host can only make tgt_map_memory fail as a whole */
 #if defined(IS_HOST_UNIT_TEST)
 
+#include "devices/kernel_device.h"
 #include "host_stubs.h"
 #include "kernel_assert.h"
 #include "process/process_list.h"
@@ -38,6 +39,9 @@ static uint32_t test_vmem_section_count(const process_t * const process)
 }
 
 static void test_vmem_map_failure(process_t * const process);
+static void test_vmem_device_map(
+		proc_list_t * const list,
+		process_t * const driver_owner);
 
 void test_vmem(void)
 {
@@ -68,6 +72,7 @@ void test_vmem(void)
 			proc_create_process(list, "user", "task", NULL, 2, &meminfo, 0, NULL, 0, &user) == NO_ERROR);
 
 	test_vmem_map_failure(user);
+	test_vmem_device_map(list, user);
 
 	process_thread_exit(user, process_get_main_thread(user));
 	process_exit(user);
@@ -102,6 +107,34 @@ static void test_vmem_map_failure(process_t * const process)
 	kernel_assert("a failed mapping should leave no section", test_vmem_section_count(process) == sections);
 	kernel_assert("the process should not reach a failed mapping", process_user_range(process, virt, 1, false) == 0);
 	kernel_assert("a failed mapping should free its memory", mem_get_allocd_size(pool) == pool_used);
+}
+
+/* process 'other' failing to map a device must not change the address the driver's process got */
+static void test_vmem_device_map(
+		proc_list_t * const list,
+		process_t * const driver_owner)
+{
+	tinker_meminfo_t meminfo;
+	util_memset(&meminfo, 0, sizeof(meminfo));
+	meminfo.heap_size = 4096;
+	meminfo.stack_size = 4096;
+	process_t * other = NULL;
+	kernel_assert("another process should be created",
+			proc_create_process(list, "other", "task", NULL, 3, &meminfo, 0, NULL, 0, &other) == NO_ERROR);
+	kernel_device_init(driver_owner, NULL, list);
+	host_map_memory_result = OUT_OF_MEMORY;
+	host_map_memory_successes = 1;
+	mem_t virt = 0;
+	const return_t result = kernel_device_map_memory(driver_owner->region, MMU_PAGE_SIZE, MMU_RANDOM_ACCESS_MEMORY, &virt);
+	host_map_memory_result = NO_ERROR;
+	host_map_memory_successes = 0;
+	kernel_device_init(NULL, NULL, NULL);
+	kernel_assert("the device should be mapped for the driver", result == NO_ERROR);
+	kernel_assert("another process failing to map must not clear the driver's address", virt != 0);
+	process_free_vmem(driver_owner, virt);
+	process_thread_exit(other, process_get_main_thread(other));
+	process_exit(other);
+	proc_delete_proc(list, other);
 }
 
 #else

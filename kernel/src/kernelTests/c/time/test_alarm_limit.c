@@ -264,6 +264,14 @@ static void test_alarm_sleep(
 	kernel_assert("the sleep should end", thread_get_state(thread) == THREAD_READY);
 	kernel_assert("the ended sleep should free its count", process_get_alarms(user) == 0);
 
+	kernel_assert("a sleep should start again", obj_thread_sleep(sleeper, &nap) == NO_ERROR);
+	thread_set_state(thread, THREAD_READY);
+	kernel_assert("a sleep while one is pending should start", obj_thread_sleep(sleeper, &nap) == NO_ERROR);
+	kernel_assert("only the latest sleep should count", process_get_alarms(user) == 1);
+	test_alarm_fire();
+	kernel_assert("the latest sleep should end", thread_get_state(thread) == THREAD_READY);
+	kernel_assert("the replaced sleep should be gone", process_get_alarms(user) == 0);
+
 	kernel_assert("another sleep should start", obj_thread_sleep(sleeper, &nap) == NO_ERROR);
 	const object_number_t oid = obj_thread_get_oid(sleeper);
 	process_thread_exit(user, thread);

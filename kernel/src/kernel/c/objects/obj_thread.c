@@ -464,6 +464,12 @@ return_t obj_thread_sleep(object_thread_t * const o, const tinker_time_t * const
 	{
 		return PARAMETERS_NULL;
 	}
+	/* the thread was woken by something else, so its old alarm must not outlive it */
+	if (o->alarm_pending)
+	{
+		alarm_unset_alarm(o->alarm_manager, o->alarm_id);
+		o->alarm_pending = false;
+	}
 	/* without an alarm nothing would wake the thread, so it carries on and gets the error */
 	const return_t result = alarm_set_alarm(
 			o->alarm_manager,

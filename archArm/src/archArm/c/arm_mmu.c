@@ -107,7 +107,7 @@ static const uint8_t ap_bits[4] =
 #define ARM_GET_LVL2_ENTRY(v, t) \
 		&t->l2_tbl[ARM_GET_LVL2_PAGE_INDEX(v)];
 
-static void arm_unmap_range(
+static return_t arm_unmap_range(
 		mem_pool_info_t * const pool,
 		tgt_pg_tbl_t * const table,
 		const uint64_t start,
@@ -395,8 +395,8 @@ return_t arm_map_memory(
 	}
 	if (ret != NO_ERROR)
 	{
-		/* all or nothing: callers never see part of a section mapped */
-		arm_unmap_range(pool, table, first, virt);
+		/* all or nothing: the pages mapped so far were split out, so unmapping them needs no allocation */
+		(void)arm_unmap_range(pool, table, first, virt);
 	}
 	arm_invalidate_all_tlbs();
 	return ret;
@@ -410,11 +410,14 @@ void arm_unmap_memory(
 	if (table && section)
 	{
 		const uint32_t vstart = mem_sec_get_virt_addr(section);
-		arm_unmap_range(
+		if (arm_unmap_range(
 				pool,
 				table,
 				vstart & ~(MMU_PAGE_SIZE - 1),
-				(uint64_t)vstart + mem_sec_get_size(section));
+				(uint64_t)vstart + mem_sec_get_size(section)) != NO_ERROR)
+		{
+			debug_prints(TARGET, "MMU: out of memory splitting a section, part of the region is still mapped\n");
+		}
 		arm_invalidate_all_tlbs();
 	}
 }
@@ -469,13 +472,18 @@ void arm_print_page_table(tgt_pg_tbl_t * const table)
 	}
 }
 
-/* the caller invalidates the TLBs */
-static void arm_unmap_range(
+/*
+ * The caller invalidates the TLBs.
+ * A section only partly in the range that can't be split is left mapped (clearing it
+ * would unmap its neighbours) and OUT_OF_MEMORY is returned once the rest is unmapped.
+ */
+static return_t arm_unmap_range(
 		mem_pool_info_t * const pool,
 		tgt_pg_tbl_t * const table,
 		const uint64_t start,
 		const uint64_t end)
 {
+	return_t ret = NO_ERROR;
 	uint64_t virt = start;
 	while (virt < end)
 	{
@@ -495,8 +503,7 @@ static void arm_unmap_range(
 		}
 		else if (is_section && !arm_split_section(virt_section, pool, table))
 		{
-			/* no memory to split it: unmap all of the section rather than leave part of the region mapped */
-			table->lvl1_entry[virt_section] = 0;
+			ret = OUT_OF_MEMORY;
 			virt = next_section;
 		}
 		else
@@ -509,6 +516,7 @@ static void arm_unmap_range(
 			virt += MMU_PAGE_SIZE;
 		}
 	}
+	return ret;
 }
 
 #pragma GCC optimize ("-O0")
