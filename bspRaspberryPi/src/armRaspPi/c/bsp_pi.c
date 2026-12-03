@@ -113,7 +113,7 @@ void bsp_initialise(void)
 					0x08000000 - ram_start,
 					MMU_RANDOM_ACCESS_MEMORY,
 					MMU_ALL_ACCESS,
-					MMU_READ_WRITE,
+					MMU_READ_WRITE_EXECUTE,
 					"RAM");
 			const return_t map_result = arm_map_memory(boot_pool, pg_table, &sec);
 			kernel_assert("Boot memory not mapped", map_result == NO_ERROR);
@@ -128,7 +128,7 @@ void bsp_initialise(void)
 					MMU_PAGE_SIZE,
 					MMU_RANDOM_ACCESS_MEMORY,
 					MMU_KERNEL_ACCESS,
-					MMU_READ_ONLY,
+					MMU_READ_EXECUTE,
 					"VECTORS");
 			const return_t map_result = arm_map_memory(boot_pool, pg_table, &sec);
 			kernel_assert("Boot memory not mapped", map_result == NO_ERROR);
@@ -274,7 +274,8 @@ static void arm_vec_handler(arm_vec_t type, uint32_t contextp)
 		break;
 	case VECTOR_PRETECH_ABORT:
 		error_print("## ------------------S------------------------- ##\n");
-		error_print("Prefetch sp=[%x] pc=[%x], lr=[%x]\n", context->sp, context->pc, context->lr);
+		error_print("Prefetch sp=[%x] pc=[%x], lr=[%x], status=[%x]\n",
+				context->sp, context->pc, context->lr, arm_get_instruction_fault_status());
 		bsp_abort(context);
 		error_print("## ------------------E------------------------- ##\n");
 		break;

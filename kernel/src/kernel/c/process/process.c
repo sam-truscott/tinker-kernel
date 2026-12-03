@@ -330,7 +330,7 @@ return_t process_create(
 			(end_of_ram + 1) - ram_start,
 			MMU_RANDOM_ACCESS_MEMORY,
 			MMU_KERNEL_ACCESS,
-			MMU_READ_WRITE,
+			MMU_READ_WRITE_EXECUTE,
 			"RAM") : NULL;
 	/* kernel access for the process - mapped but not as a section, freed with the private pool */
 	ok = ok && kernel_ram_sec && (tgt_map_memory(new_proc, kernel_ram_sec) == NO_ERROR);
@@ -345,7 +345,7 @@ return_t process_create(
 				MMU_PAGE_SIZE,
 				MMU_RANDOM_ACCESS_MEMORY,
 				MMU_KERNEL_ACCESS,
-				MMU_READ_ONLY,
+				MMU_READ_EXECUTE,
 				"VECTORS");
 		ok = process_add_mem_sec(new_proc, vector_sec)
 				&& (tgt_map_memory(new_proc, vector_sec) == NO_ERROR);
@@ -430,7 +430,7 @@ return_t process_create(
 				(const uint32_t)(eapi - api),
 				MMU_RANDOM_ACCESS_MEMORY,
 				MMU_ALL_ACCESS,
-				MMU_READ_ONLY,
+				MMU_READ_EXECUTE,
 				"SYSCALL API"));
 
 	debug_print(PROCESS, "Process: Calling target initialisation for process: %s\n", name);
@@ -858,8 +858,10 @@ static mem_t process_user_bytes(
 		if (virt >= start && (virt - start) < mem_sec_get_size(section))
 		{
 			const mmu_privilege_t priv = mem_sec_get_priv(section);
+			const mmu_access_t access = mem_sec_get_access(section);
 			if ((priv != MMU_USER_ACCESS && priv != MMU_ALL_ACCESS)
-					|| (write && mem_sec_get_access(section) != MMU_READ_WRITE))
+					|| access == MMU_NO_ACCESS
+					|| (write && access != MMU_READ_WRITE && access != MMU_READ_WRITE_EXECUTE))
 			{
 				return 0;
 			}

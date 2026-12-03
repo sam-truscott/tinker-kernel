@@ -165,16 +165,16 @@ Use `bspRaspberryPi/build/exe/armRaspPi/debug/armRaspPi` for the Pi 1 kernel.
 The image is the kernel as a raw binary (from 0x8000, where the Pi firmware loads 'kernel.img') followed by an application table at the word aligned end of the kernel (`__text_end`):
 
 * word 0: bytes from the start of the table to the end of the last application (0 if there are none)
-* words 1..n: offset of each application ELF from the start of the table
-* word n+1: 0
+* for each application: a word with the offset of its ELF from the start of the table, then its name in 32 bytes (the file name, cut to 31 characters, zero padded)
+* a final word of 0
 
-Applications are page aligned in the image. At start-up the kernel loads each ELF as a process and starts its memory pool after the last application.
+Applications are page aligned in the image. At start-up the kernel loads each ELF as a process named after its file and starts its memory pool after the last application.
 
 To boot the image in QEMU it must be loaded at 0x8000 like the Pi firmware does, so use `-bios`, not `-kernel` (`-kernel` places a raw image at 0x10000):
 
     qemu-system-arm -bios kernel.img -machine raspi2b -serial stdio -display none -no-reboot
 
-The app prints `hello world` and exits. The kernel shell's `procs` command lists running processes; apps are named `app`.
+The app prints `hello world` and exits. The kernel shell's `procs` command lists running processes; apps are named after their file.
 
 # Hello World (no C library)
 
@@ -197,6 +197,16 @@ A hello world that uses newlib's printf, then checks malloc, realloc and free wo
 Package `elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest` with utilBuilder (see above) to run it.
 It needs the toolchain's newlib built against the current Tinker API (`makeInstallNewlibArm weaveApiArm`).
 
+# Memory permissions
+
+Every mapping is no-execute (XN) unless it asks for execute: `READ_EXECUTE` / `READ_WRITE_EXECUTE` (`MMU_` in the kernel, `MEM_` in the user API). The kernel's RAM, the vector page and the syscall API page are executable; heap, stacks, shared memory and devices never are.
+
+The loader maps each ELF `PT_LOAD` segment from its flags (R, RW, RX, RWX), so a segment marked RWX is allowed to be written then run. Segments sharing a 4K page get the union of their permissions, so link code and data on separate pages (see `elfNewlibTest`'s linker script) to keep read + execute and read + write apart.
+
+On ARMv7 (Pi 2) a megabyte with user-only code is also marked PXN so the kernel can't run it; mapping kernel and user-only code in one megabyte is refused. ARMv6 (Pi 1) has no PXN. The kernel's identity map of RAM is still executable in every process, so user memory can still be run by the kernel through its physical address.
+
+`elfNxTest` has the apps the QEMU boot test uses to check this: one writes to its code, one runs code from its heap (both must be aborted without a kernel panic) and one has code and data in the same page (it must run).
+
 # Issues / TODO
 
 These are the things I need to address in a rough order:
@@ -206,6 +216,10 @@ These are the things I need to address in a rough order:
 * Caching on at startup causes BSP init failures - Device mappings shouldn't be cached
 * Timer not firing - cache disabled? Or WORD alignment issue due to caching again - can't be if caching disabled
   * Target time is too small, even when increased, didn't fire
+* Kernel: The identity map of RAM is read/write/execute in every process, so the kernel can still run a user process's memory through its physical address
+  * The kernel's own CODE part is declared read-only (no-execute) and only runs because the RWX RAM map is laid over it
+  * Fix: map just what each process needs (kernel text read + execute, kernel data and heaps read/write, no execute) and drop the RWX RAM map in `kernel_initialise`; the kernel process's threads need the kernel text and data accessible at user level
+  * Until then PXN on user-only code is the only barrier (ARMv7 only; the Pi 1 has no PXN)
 * Kernel: Object lifetime across processes - registry holds raw `process_t*` + object number, pipes/semaphores/shm/timers reference each other with no refcount or generation; recurring use-after-free class (shm delete, semaphore dangling, timer UAF)
   * Fix centrally: refcounted objects or generation-tagged handles so stale handles fail cleanly
   * Open: registry waiters - opening a pipe name that isn't registered yet queues a raw `object_thread_t*` (`registry_wait_for`); nothing removes it when the thread/process exits, so a later `registry_add` of that name wakes a freed thread (unprivileged UAF write)

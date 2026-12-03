@@ -21,6 +21,11 @@ public class Binary implements Application {
 	}
 
 	@Override
+	public String getName() {
+		return this.binary.getName();
+	}
+
+	@Override
 	public String toString() {
 		return this.binary.getName().toString();
 	}

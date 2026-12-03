@@ -29,6 +29,10 @@ jobs:
     env:
       LOADER_APP: elfLoaderTest/build/exe/elfLoaderTest/tinkerArm4Soft/debug/elfLoaderTest
       NEWLIB_APP: elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest
+      # apps that check the memory permissions: the first two break the rules and must be aborted
+      WRITE_CODE_APP: elfNxTest/build/exe/elfWriteCodeTest/debug/elfWriteCodeTest
+      EXEC_HEAP_APP: elfNxTest/build/exe/elfExecHeapTest/debug/elfExecHeapTest
+      SHARED_PAGE_APP: elfNxTest/build/exe/elfSharedPageTest/debug/elfSharedPageTest
       UTIL_BUILDER: utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar
     steps:
       - uses: actions/checkout@v4
@@ -54,7 +58,8 @@ jobs:
         run: |
           # Re-weave the image's libc with this commit's Tinker API before building the newlib app
           ./gradlew --no-daemon weaveApiArm
-          ./gradlew --no-daemon elfLoaderTestTinkerArm4SoftDebugExecutable elfNewlibTestDebugExecutable
+          ./gradlew --no-daemon elfLoaderTestTinkerArm4SoftDebugExecutable elfNewlibTestDebugExecutable \
+            elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable
 
       # utilBuilder is the only build that downloads from Maven Central, which rate-limits (429)
       # shared runner IPs. PRs restore the cache master saved; a PR's own save only helps its re-runs.
@@ -90,8 +95,22 @@ jobs:
             local kernel=$1
             local machine=$2
             echo "::group::$kernel on $machine"
-            java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "$LOADER_APP" "$NEWLIB_APP"
-            scripts/qemu-boot-test.sh kernel.img "$machine" 60 ': hello world$' 'hello world from newlib' 'malloc test passed'
+            java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" \
+              "$LOADER_APP" "$NEWLIB_APP" "$WRITE_CODE_APP" "$EXEC_HEAP_APP" "$SHARED_PAGE_APP"
+            # An app writing to its code or running code from its heap must get an abort that ends it, not a panic;
+            # one with code and data sharing a page must run (the page gets both permissions).
+            # QEMU's ARM1176 (Pi 1) ignores the XN bit, so only the Pi 2 can be checked for running from the heap.
+            local fail='nx-test: FAILED, wrote to code'
+            local exec_checks=()
+            if [ "$machine" = raspi2b ]; then
+              fail='nx-test: FAILED'
+              exec_checks=('nx-test: running code from the heap' 'Prefetch sp=.*status=\[[df]\]' 'Fatal Fault: process: elfExecHeapTest')
+            fi
+            BOOT_FAIL_REGEX=$fail scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
+              ': hello world$' 'hello world from newlib' 'malloc test passed' \
+              'nx-test: shared page ok' \
+              'nx-test: writing to code' 'Data Abort .*status=\[80[df]\]' 'Fatal Fault: process: elfWriteCodeTest' \
+              ${exec_checks[@]+"${exec_checks[@]}"}
             echo "::endgroup::"
           }
           boot armRaspPi2/debug/armRaspPi2 raspi2b

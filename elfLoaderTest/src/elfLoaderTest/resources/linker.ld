@@ -12,18 +12,12 @@ SECTIONS{
 
     . = 0x10000000; /* outside the kernel's identity mapped RAM */
 
-    /* code */
+    /* code and read only data share the read + execute pages */
     .text ALIGN (0x1000) : {
         *(.text)
         *(.api)
     }
 
-    /* Block Started by Symbol */
-    .bss : {
-        *(COMMON)
-        *(.bss)
-    }
-    
     /* read only data */
     .rodata : {
         *(.rodata)
@@ -31,21 +25,29 @@ SECTIONS{
         *(.eh_frame)
         *(.eh_frame_hdr)
     }
-    
+
+    /* the writable sections start on a new page so no page is both writable and executable */
+
     /* Small Block Started by Symbol */
-    .sbss : {
+    .sbss ALIGN (0x1000) : {
         *(.sbss)
     }
-    
+
     /* static data */
     .sdata : {
         *(.sdata)
     }
-    
+
     /* data */
     .data : {
         *(.data.*)
         *(.got2)
         *(.fixup)
     }
-}
+
+    /* Block Started by Symbol */
+    .bss : {
+        *(COMMON)
+        *(.bss)
+    }
+}

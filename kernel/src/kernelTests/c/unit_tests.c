@@ -23,6 +23,7 @@
 #include "process/test_priority.h"
 #include "objects/test_named_limit.h"
 #include "time/test_alarm_limit.h"
+#include "loader/test_loader_access.h"
 
 #if defined(UNIT_TESTS)
 void run_unit_tests(void)
@@ -42,5 +43,6 @@ void run_unit_tests(void)
 	test_priority();
 	test_named_limit();
 	test_alarm_limit();
+	test_loader_access();
 }
 #endif

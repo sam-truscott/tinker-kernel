@@ -9,4 +9,9 @@ public interface Application {
 	void validate() throws ApplicationException;
 	
 	int length();
+
+	/** The name the kernel gives the process, null for the default */
+	default String getName() {
+		return null;
+	}
 }

@@ -3,6 +3,7 @@ package uk.co.wumpus.tinker.builder.apps;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,8 +21,9 @@ import uk.co.wumpus.tinker.builder.util.IntToByte;
  * The table starts at the word aligned end of the kernel binary (__text_end):
  * <ul>
  * <li>word 0: bytes from the start of the table to the end of the last application (0 if none)</li>
- * <li>words 1..n: offset of each application from the start of the table</li>
- * <li>word n+1: 0</li>
+ * <li>for each application: a word with its offset from the start of the table,
+ * then its name (NAME_LENGTH bytes, zero padded, always zero terminated)</li>
+ * <li>a final word of 0</li>
  * </ul>
  * Applications are page aligned within the image. The kernel reads the table in
  * kernel_initialise.c and starts its memory pool after the last application.
@@ -31,6 +33,9 @@ public class Payload implements AutoCloseable {
 	private static final Logger LOG = LoggerFactory.getLogger(Payload.class);
 	static final int WORD_SIZE = 4;
 	static final int PAGE_SIZE = 4096;
+	static final int NAME_LENGTH = 32;
+	static final int ENTRY_SIZE = WORD_SIZE + NAME_LENGTH;
+	static final String DEFAULT_NAME = "app";
 	@Nonnull private final RandomAccessFile fileWriter;
 	@Nonnull private final Application kernel;
 	@Nonnull private final Endian endian;
@@ -70,7 +75,7 @@ public class Payload implements AutoCloseable {
 		padTo(align(length(), WORD_SIZE));
 
 		final int tableStart = length();
-		final int tableEnd = tableStart + (WORD_SIZE * (this.apps.size() + 2));
+		final int tableEnd = tableStart + WORD_SIZE + (ENTRY_SIZE * this.apps.size()) + WORD_SIZE;
 		LOG.info("Application table at 0x{} to 0x{}",
 				Integer.toString(tableStart, 16),
 				Integer.toString(tableEnd, 16));
@@ -91,8 +96,9 @@ public class Payload implements AutoCloseable {
 				Integer.toString(payloadSize, 16));
 
 		write(IntToByte.intToByteArray(payloadSize, this.endian));
-		for (final Integer appStart : appStarts) {
-			write(IntToByte.intToByteArray(appStart.intValue() - tableStart, this.endian));
+		for (int i = 0; i < this.apps.size(); i++) {
+			write(IntToByte.intToByteArray(appStarts.get(i).intValue() - tableStart, this.endian));
+			write(entryName(this.apps.get(i)));
 		}
 		write(IntToByte.intToByteArray(0, this.endian));
 
@@ -103,6 +109,15 @@ public class Payload implements AutoCloseable {
 			LOG.info("Writing {} to 0x{}", app, Integer.toString(length(), 16));
 			app.copyTo(this);
 		}
+	}
+
+	/** A zero padded name that always ends in a zero byte, so it is NAME_LENGTH - 1 characters at most */
+	static byte[] entryName(@Nonnull final Application app) {
+		final String name = app.getName();
+		final byte[] bytes = (name == null || name.isEmpty() ? DEFAULT_NAME : name).getBytes(StandardCharsets.US_ASCII);
+		final byte[] entry = new byte[NAME_LENGTH];
+		System.arraycopy(bytes, 0, entry, 0, Math.min(bytes.length, NAME_LENGTH - 1));
+		return entry;
 	}
 
 	private void padTo(final int offset) throws IOException {
