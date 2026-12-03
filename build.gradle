@@ -77,7 +77,6 @@ allprojects {
 		            "-DKERNEL_SHELL",     /* enable internal shell */
                             "-DKERNEL_SHELL_DEBUG" /* enable shell debugging */
 		        assembler.args "-g"       /* line info for .S files */
-		        linker.args  "-fno-lto"   /* for now, disable lto */
 		    } else if (buildType == buildTypes.release) {
 		        cCompiler.args "-Oz",     /* aggressively optimize for size */
 		        	"-s",				  /* strip */
@@ -85,7 +84,6 @@ allprojects {
 		            "-UKERNEL_DEBUGGING", /* no debugging */
 		            "-DKERNEL_SHELL",     /* enable shell */
 		            "-UKERNEL_SHELL_DEBUG" /* no shell debugging */
-                        linker.args  "-flto"   /* enable lto */
 		    }
 	        }
 	    }

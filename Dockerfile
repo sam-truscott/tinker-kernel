@@ -5,7 +5,8 @@
 #   docker run --rm -it -v "$PWD":/work tinker-toolchain
 #
 # The toolchain is installed in /opt/tinker and Gradle is pointed at it (toolchainDir), so
-# weaveApiArm run from a mounted checkout re-weaves the image's libc rather than <repo>/arm-eabi.
+# installTinkerArm run from a mounted checkout reinstalls the Tinker runtime into the image's
+# toolchain rather than <repo>/arm-eabi.
 
 ARG DEBIAN_VERSION=trixie
 
@@ -35,33 +36,31 @@ COPY docker/toolchain-build.gradle build.gradle
 RUN chmod +x gradlew
 
 # One stage per layer so a failure late in the build doesn't throw away the earlier stages. Sources
-# are copied just before the stage that reads them, so a change only rebuilds from that point on:
-# newlib is built with the Tinker API, so a change to the API sources it copies (the files listed
-# in newlib/build.gradle, keep these in step) rebuilds newlib, gcc stage 3 and the weave, but not
-# binutils, gcc stage 1 or gdb. Other kernel/base/arch changes, and changes to the root
-# settings.gradle or build.gradle, only re-run the weave. The other subprojects are absent until
-# the final copy.
+# are copied just before the stage that reads them, so a change only rebuilds from that point on.
+# newlib is stock and knows nothing about Tinker, so the toolchain layers only change with the
+# toolchain build files; the Tinker runtime (libtinker.a, crt0.o, headers, default link specs) is
+# installed last, so any kernel/API change only re-runs that. The other subprojects are absent
+# until the final copy.
 COPY binutils binutils
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallBintutilsArm
 COPY gcc gcc
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGccStage1Arm
 COPY gdb gdb
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGdbArm
-COPY api/src/api/headers api/src/api/headers
-COPY api/src/api/c api/src/api/c
-COPY base/src/base/headers/tgt_types.h base/src/base/headers/tgt_types.h
-COPY archArm/src/archArm/headers/tgt_mem.h archArm/src/archArm/headers/tgt_mem.h
-COPY archArm/src/archArm/headers/arm5/tgt_io.h archArm/src/archArm/headers/arm5/tgt_io.h
 COPY newlib newlib
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallNewlibArm
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGccStage3Arm
+# The host executables (cc1, gdb, ...) carry debug info that is most of the toolchain's size;
+# only the ELF executables are stripped, never the arm-eabi libraries
+RUN find /opt/tinker/arm-eabi/bin /opt/tinker/arm-eabi/libexec /opt/tinker/arm-eabi/arm-eabi/bin \
+      -type f -perm -u+x -exec sh -c 'file -b "$1" | grep -q "^ELF" && strip --strip-unneeded "$1"' _ {} \;
 
-# The weave needs the whole tree to build the API libraries
+# The runtime install needs the whole tree to build the API libraries
 COPY . .
 RUN chmod +x gradlew
-RUN ./gradlew --no-daemon weaveApiArm
+RUN ./gradlew --no-daemon installTinkerArm
 
-# Writable so the toolchain can be re-woven, and Gradle used, when running as a non-root user
+# Writable so the Tinker runtime can be reinstalled, and Gradle used, when running as a non-root user
 RUN chmod -R a+rwX /opt/tinker /opt/gradle
 
 

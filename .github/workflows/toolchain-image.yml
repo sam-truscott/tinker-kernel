@@ -15,7 +15,7 @@ on:
       - binutils/build.gradle
       - gcc/build.gradle
       - newlib/build.gradle
-      - newlib/src/newlib/**
+      - libtinker/**
       - gdb/build.gradle
       - gradle/wrapper/**
       - settings.gradle

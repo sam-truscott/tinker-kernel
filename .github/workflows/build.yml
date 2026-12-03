@@ -56,8 +56,8 @@ jobs:
 
       - name: Build apps
         run: |
-          # Re-weave the image's libc with this commit's Tinker API before building the newlib app
-          ./gradlew --no-daemon weaveApiArm
+          # Install this commit's Tinker runtime (libtinker.a, crt0.o) into the image's toolchain before building the newlib app
+          ./gradlew --no-daemon installTinkerArm
           ./gradlew --no-daemon elfLoaderTestTinkerArm4SoftDebugExecutable elfNewlibTestDebugExecutable \
             elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable
 

@@ -1,0 +1,34 @@
+apply plugin: 'c'
+
+/* The C runtime glue between newlib and the Tinker API: newlib's system call stubs and crt0.
+   installTinkerArm (gcc/build.gradle) installs it into the toolchain beside libc.a. */
+model {
+    components {
+        libtinker(NativeLibrarySpec) {
+            targetPlatform "tinkerArm4Soft"
+            binaries.withType(SharedLibraryBinarySpec) {
+                buildable = false
+            }
+            sources {
+                c {
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archArm', library: 'archArm', linkage: 'static'
+                }
+            }
+        }
+    }
+}
+
+/* Installs the runtime into the toolchain, replacing nothing in newlib. Lives here rather than in
+   gcc/build.gradle so changing it doesn't rebuild the toolchain layers of the Dockerfile. */
+task installTinkerArm (type:Exec, dependsOn: [
+    ':api:apiTinkerArm4SoftDebugStaticLibrary',
+    ':archArm:archArmTinkerArm4SoftDebugStaticLibrary',
+    ':libtinker:libtinkerDebugStaticLibrary']) {
+    workingDir projectDir
+    commandLine 'bash',
+        'install-tinker-arm.sh',
+        rootDir.absolutePath.replace("\\", "/"),
+        rootProject.ext.toolchainRoot
+}
