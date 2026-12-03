@@ -26,7 +26,14 @@ ENV GRADLE_USER_HOME=/opt/gradle \
 ARG JOBS=
 
 WORKDIR /src
-COPY . .
+# Only what the toolchain build reads, so changes to the kernel/API sources don't invalidate the
+# slow binutils/gcc/newlib/gdb layers (the other subprojects are absent until the weave step)
+COPY gradle gradle
+COPY gradlew settings.gradle build.gradle gradle.properties ./
+COPY binutils binutils
+COPY gcc gcc
+COPY newlib newlib
+COPY gdb gdb
 RUN chmod +x gradlew
 
 # One stage per layer so a failure late in the build doesn't throw away the earlier stages
@@ -34,8 +41,12 @@ RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallBintutilsArm
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGccStage1Arm
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallNewlibArm
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGccStage3Arm
-RUN ./gradlew --no-daemon weaveApiArm
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGdbArm
+
+# Last, so an API change only re-runs the weave
+COPY . .
+RUN chmod +x gradlew
+RUN ./gradlew --no-daemon weaveApiArm
 
 # Writable so the toolchain can be re-woven, and Gradle used, when running as a non-root user
 RUN chmod -R a+rwX /opt/tinker /opt/gradle
