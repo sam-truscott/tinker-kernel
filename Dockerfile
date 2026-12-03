@@ -32,18 +32,21 @@ RUN chmod +x gradlew
 
 # One stage per layer so a failure late in the build doesn't throw away the earlier stages. Sources
 # are copied just before the stage that reads them, so a change only rebuilds from that point on:
-# newlib is built with the Tinker API (api, base, archArm) so an API change rebuilds newlib,
-# gcc stage 3 and the weave, but not binutils, gcc stage 1 or gdb. The other subprojects are
-# absent until the final copy.
+# newlib is built with the Tinker API, so a change to the API sources it copies (the files listed
+# in newlib/build.gradle, keep these in step) rebuilds newlib, gcc stage 3 and the weave, but not
+# binutils, gcc stage 1 or gdb. Other kernel/base/arch changes only re-run the weave. The other
+# subprojects are absent until the final copy.
 COPY binutils binutils
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallBintutilsArm
 COPY gcc gcc
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGccStage1Arm
 COPY gdb gdb
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGdbArm
-COPY api api
-COPY base base
-COPY archArm archArm
+COPY api/src/api/headers api/src/api/headers
+COPY api/src/api/c api/src/api/c
+COPY base/src/base/headers/tgt_types.h base/src/base/headers/tgt_types.h
+COPY archArm/src/archArm/headers/tgt_mem.h archArm/src/archArm/headers/tgt_mem.h
+COPY archArm/src/archArm/headers/arm5/tgt_io.h archArm/src/archArm/headers/arm5/tgt_io.h
 COPY newlib newlib
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallNewlibArm
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGccStage3Arm
