@@ -245,6 +245,11 @@ These are the things I need to address in a rough order:
 * Kernel: User pointer validation is opt-in per syscall handler (`user_ptr`/`user_str`) - one missed call is a hole; validate centrally from a per-syscall argument description
 * Kernel: Privilege is binary (kernel vs user) - drivers needing `mmap` must be the kernel process, at odds with user-space drivers
 * Arch: AArch64 is a copy of the 32-bit ARM code rather than sharing it; core has 32-bit assumptions (`mem_t` casts, `%x` for pointers)
+* Toolchain: Build stock newlib and move Tinker out of it - the newlib overlay () and the API copied into  are compiled into , so any API change rebuilds newlib and gcc stage 3, and  patches the result afterwards
+  * Build unmodified newlib () once; it then only depends on the newlib version and configure flags, so the Docker layer stays cached
+  * New  holds the API,  and a  implementing newlib's stubs (, , , , ...) over the API; userland links 
+  * Drops /,  and the  lines before newlib in the ; AArch64 needs no newlib patching at all
+  * Needs thought: porting the overlay / logic, / handling (per-thread if threads share libc), stale members in , and whether to move off newlib 2.5.0 at the same time
 * Doc: Doc it with doxygen
 * CI: Claude review agents on PRs (security, simplicity, size, code guidelines)
   * Agents in `.claude/agents/` so they work locally in Claude Code as well as in CI
