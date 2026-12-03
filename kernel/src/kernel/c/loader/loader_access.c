@@ -24,6 +24,24 @@ static inline uint64_t loader_page_end(
 	return ((uint64_t)address + size + (MMU_PAGE_SIZE - 1)) & ~(uint64_t)(MMU_PAGE_SIZE - 1);
 }
 
+static void loader_add_range(
+		loader_range_t * const ranges,
+		uint32_t * const count,
+		const mem_t start,
+		const mem_t end,
+		const uint32_t flags)
+{
+	if (*count > 0 && ranges[*count - 1].flags == flags && ranges[*count - 1].start + ranges[*count - 1].size == start)
+	{
+		ranges[*count - 1].size += end - start;
+		return;
+	}
+	ranges[*count].start = start;
+	ranges[*count].size = end - start;
+	ranges[*count].flags = flags;
+	(*count)++;
+}
+
 tinker_access_t loader_access_for_flags(const uint32_t flags)
 {
 	const bool_t write = (flags & PF_W) != 0;
@@ -58,4 +76,36 @@ uint32_t loader_flags_for_shared_pages(
 	const bool_t shared = loader_page_start(vaddr) < loader_page_end(other_vaddr, other_size)
 			&& loader_page_start(other_vaddr) < loader_page_end(vaddr, size);
 	return shared ? (flags | (other_flags & LOADER_ACCESS_MASK)) : flags;
+}
+
+uint32_t loader_split_segment(
+		const mem_t vaddr,
+		const mem_t size,
+		const uint32_t flags,
+		const uint32_t head_flags,
+		const uint32_t tail_flags,
+		loader_range_t * const ranges)
+{
+	uint32_t count = 0;
+	if (size == 0)
+	{
+		loader_add_range(ranges, &count, vaddr, vaddr, flags);
+		return count;
+	}
+	const mem_t end = vaddr + size;
+	const mem_t head_end = (mem_t)loader_page_start(vaddr) + MMU_PAGE_SIZE;
+	const mem_t tail_start = (mem_t)loader_page_start(end - 1);
+	if (head_end > tail_start)
+	{
+		/* one page */
+		loader_add_range(ranges, &count, vaddr, end, head_flags);
+		return count;
+	}
+	loader_add_range(ranges, &count, vaddr, head_end, head_flags);
+	if (tail_start > head_end)
+	{
+		loader_add_range(ranges, &count, head_end, tail_start, flags);
+	}
+	loader_add_range(ranges, &count, tail_start, end, tail_flags);
+	return count;
 }

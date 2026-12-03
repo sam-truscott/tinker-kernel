@@ -46,9 +46,18 @@ static bool fpread(el_ctx *ctx, void *dest, size_t nb, size_t offset)
 	return true;
 }
 
-static uint32_t loader_segment_flags(
+static bool_t loader_add_parts(
 		el_ctx * const ctx,
-		const Elf_Phdr * const segment);
+		const Elf_Phdr * const segment,
+		const mem_t real_offset,
+		mem_pool_info_t * const pool,
+		const char * const name,
+		tinker_mempart_t ** const first_part,
+		tinker_mempart_t ** const last_part);
+
+static void loader_free_parts(
+		mem_pool_info_t * const pool,
+		tinker_mempart_t * const first_part);
 
 static bool_t loader_segment_allowed(const mem_t vaddr, const mem_t size)
 {
@@ -205,28 +214,11 @@ return_t load_elf(
 						util_strcat(name, "R", 32);
 					}
 				}
-				tinker_mempart_t * new_part = (tinker_mempart_t*)mem_alloc(loader->pool, sizeof(tinker_mempart_t));
-				if (new_part)
+				if (!loader_add_parts(&ctx, &addr, (mem_t)buffer - min_vaddr, loader->pool, name, &first_part, &current_part))
 				{
-					util_memset(new_part, 0, sizeof(tinker_mempart_t));
-					if (current_part)
-					{
-						current_part->next = new_part;
-					}
-					current_part = new_part;
-					current_part->real = ((mem_t)buffer + (addr.p_vaddr - min_vaddr));
-					current_part->virt = addr.p_vaddr;
-					current_part->size = addr.p_memsz;
-					current_part->mem_type = MEM_RANDOM_ACCESS_MEMORY;
-					/* user only: the kernel never runs code from a user segment, so PXN can cover it */
-					current_part->priv = MEM_USER_ACCESS;
-					util_strcpy(current_part->name, name, 32);
-					current_part->access = loader_access_for_flags(loader_segment_flags(&ctx, &addr));
-					current_part->next = NULL;
-					if (first_part == NULL)
-					{
-						first_part = current_part;
-					}
+					loader_free_parts(loader->pool, first_part);
+					mem_free(loader->pool, buffer);
+					return OUT_OF_MEMORY;
 				}
 			}
 		}
@@ -259,13 +251,7 @@ return_t load_elf(
 				buffer,
 				load_size,
 				&proc);
-		current_part = first_part;
-		while (current_part)
-		{
-			tinker_mempart_t * const next = current_part->next;
-			mem_free(loader->pool, current_part);
-			current_part = next;
-		}
+		loader_free_parts(loader->pool, first_part);
 	}
 	else
 	{
@@ -278,10 +264,11 @@ return_t load_elf(
 	return ret;
 }
 
-/* the segment's flags plus those of every segment it shares a page with, so each page gets the union */
-static uint32_t loader_segment_flags(
+/* the segment's flags plus those of every segment it shares the page with */
+static uint32_t loader_page_flags(
 		el_ctx * const ctx,
-		const Elf_Phdr * const segment)
+		const Elf_Phdr * const segment,
+		const mem_t page)
 {
 	uint32_t flags = segment->p_flags;
 	Elf_Phdr other;
@@ -289,8 +276,8 @@ static uint32_t loader_segment_flags(
 	while (el_findphdr(ctx, &other, PT_LOAD, &index) == EL_OK && index != (unsigned)-1)
 	{
 		flags = loader_flags_for_shared_pages(
-				segment->p_vaddr,
-				segment->p_memsz,
+				page,
+				MMU_PAGE_SIZE,
 				flags,
 				other.p_vaddr,
 				other.p_memsz,
@@ -298,4 +285,71 @@ static uint32_t loader_segment_flags(
 		index++;
 	}
 	return flags;
+}
+
+static void loader_free_parts(
+		mem_pool_info_t * const pool,
+		tinker_mempart_t * const first_part)
+{
+	tinker_mempart_t * part = first_part;
+	while (part)
+	{
+		tinker_mempart_t * const next = part->next;
+		mem_free(pool, part);
+		part = next;
+	}
+}
+
+/*
+ * A page has one set of permissions so a page two segments share needs both segments'
+ * permissions, but the rest of each segment keeps its own: a segment becomes up to
+ * three parts. The parts are user only: the kernel never runs code from a user segment,
+ * so PXN can cover it.
+ */
+static bool_t loader_add_parts(
+		el_ctx * const ctx,
+		const Elf_Phdr * const segment,
+		const mem_t real_offset,
+		mem_pool_info_t * const pool,
+		const char * const name,
+		tinker_mempart_t ** const first_part,
+		tinker_mempart_t ** const last_part)
+{
+	loader_range_t ranges[LOADER_MAX_RANGES];
+	const mem_t end = segment->p_vaddr + segment->p_memsz;
+	const mem_t first_page = segment->p_vaddr & ~(mem_t)(MMU_PAGE_SIZE - 1);
+	const mem_t last_page = (segment->p_memsz ? (end - 1) : segment->p_vaddr) & ~(mem_t)(MMU_PAGE_SIZE - 1);
+	const uint32_t count = loader_split_segment(
+			segment->p_vaddr,
+			segment->p_memsz,
+			segment->p_flags,
+			loader_page_flags(ctx, segment, first_page),
+			loader_page_flags(ctx, segment, last_page),
+			ranges);
+	for (uint32_t range = 0 ; range < count ; range++)
+	{
+		tinker_mempart_t * const part = (tinker_mempart_t*)mem_alloc(pool, sizeof(tinker_mempart_t));
+		if (!part)
+		{
+			return false;
+		}
+		util_memset(part, 0, sizeof(tinker_mempart_t));
+		part->real = ranges[range].start + real_offset;
+		part->virt = ranges[range].start;
+		part->size = ranges[range].size;
+		part->mem_type = MEM_RANDOM_ACCESS_MEMORY;
+		part->priv = MEM_USER_ACCESS;
+		part->access = loader_access_for_flags(ranges[range].flags);
+		util_strcpy(part->name, name, 32);
+		if (*last_part)
+		{
+			(*last_part)->next = part;
+		}
+		else
+		{
+			*first_part = part;
+		}
+		*last_part = part;
+	}
+	return true;
 }

@@ -21,6 +21,11 @@
 #define TEST_PAGE 4096u
 #define TEST_BASE 0x10000000u
 
+static void test_loader_access_flags(void);
+static void test_loader_access_shared_page(void);
+static void test_loader_access_split_single(void);
+static void test_loader_access_split_shared(void);
+
 static void test_loader_access_values(void)
 {
 	kernel_assert("no access values should match", (int)MMU_NO_ACCESS == (int)MEM_NO_ACCESS);
@@ -28,6 +33,65 @@ static void test_loader_access_values(void)
 	kernel_assert("read write values should match", (int)MMU_READ_WRITE == (int)MEM_READ_WRITE);
 	kernel_assert("read execute values should match", (int)MMU_READ_EXECUTE == (int)MEM_READ_EXECUTE);
 	kernel_assert("read write execute values should match", (int)MMU_READ_WRITE_EXECUTE == (int)MEM_READ_WRITE_EXECUTE);
+}
+
+void test_loader_access(void)
+{
+	test_loader_access_values();
+	test_loader_access_flags();
+	test_loader_access_shared_page();
+	test_loader_access_split_single();
+	test_loader_access_split_shared();
+}
+
+static void test_loader_access_split_single(void)
+{
+	const uint32_t code = TEST_PF_R | TEST_PF_X;
+	const uint32_t both = TEST_PF_R | TEST_PF_W | TEST_PF_X;
+	loader_range_t ranges[LOADER_MAX_RANGES];
+
+	kernel_assert("an unshared segment should be one range",
+			loader_split_segment(TEST_BASE, 2 * TEST_PAGE, code, code, code, ranges) == 1);
+	kernel_assert("the range should start with the segment", ranges[0].start == TEST_BASE);
+	kernel_assert("the range should cover the segment", ranges[0].size == 2 * TEST_PAGE);
+	kernel_assert("the range should have the segment's flags", ranges[0].flags == code);
+
+	kernel_assert("a segment in one page should be one range",
+			loader_split_segment(TEST_BASE + 0x100, 0x200, code, both, both, ranges) == 1);
+	kernel_assert("the range should be the whole segment", ranges[0].start == TEST_BASE + 0x100 && ranges[0].size == 0x200);
+	kernel_assert("the range should have the page's flags", ranges[0].flags == both);
+
+	kernel_assert("an empty segment should be one empty range",
+			loader_split_segment(TEST_BASE, 0, code, code, code, ranges) == 1);
+	kernel_assert("the empty range should be empty", ranges[0].size == 0);
+}
+
+/* only the pages that are shared get more permissions, the rest of the segment must keep its own */
+static void test_loader_access_split_shared(void)
+{
+	const uint32_t code = TEST_PF_R | TEST_PF_X;
+	const uint32_t both = TEST_PF_R | TEST_PF_W | TEST_PF_X;
+	loader_range_t ranges[LOADER_MAX_RANGES];
+
+	kernel_assert("code ending in a shared page should be two ranges",
+			loader_split_segment(TEST_BASE, TEST_PAGE + 0x800, code, code, both, ranges) == 2);
+	kernel_assert("the first page should keep the code's flags",
+			ranges[0].start == TEST_BASE && ranges[0].size == TEST_PAGE && ranges[0].flags == code);
+	kernel_assert("the shared page should have both",
+			ranges[1].start == TEST_BASE + TEST_PAGE && ranges[1].size == 0x800 && ranges[1].flags == both);
+
+	kernel_assert("a segment shared at both ends should be three ranges",
+			loader_split_segment(TEST_BASE + 0x100, (3 * TEST_PAGE) - 0x200, code, both, both, ranges) == 3);
+	kernel_assert("the head should be the rest of the first page",
+			ranges[0].start == TEST_BASE + 0x100 && ranges[0].size == TEST_PAGE - 0x100 && ranges[0].flags == both);
+	kernel_assert("the middle should keep the segment's flags",
+			ranges[1].start == TEST_BASE + TEST_PAGE && ranges[1].size == TEST_PAGE && ranges[1].flags == code);
+	kernel_assert("the tail should be the start of the last page",
+			ranges[2].start == TEST_BASE + (2 * TEST_PAGE) && ranges[2].size == TEST_PAGE - 0x100 && ranges[2].flags == both);
+
+	kernel_assert("a segment of two shared pages should be one range",
+			loader_split_segment(TEST_BASE, 2 * TEST_PAGE, code, both, both, ranges) == 1);
+	kernel_assert("the range should cover both pages", ranges[0].size == 2 * TEST_PAGE && ranges[0].flags == both);
 }
 
 static void test_loader_access_flags(void)
@@ -71,11 +135,4 @@ static void test_loader_access_shared_page(void)
 			loader_flags_for_shared_pages(TEST_BASE, 0x800, code, TEST_BASE + (4 * TEST_PAGE), 0x100, data) == code);
 	kernel_assert("only the permission flags are merged",
 			loader_flags_for_shared_pages(TEST_BASE, 0x800, code, TEST_BASE + 0x900, 0x100, data | 0x100000u) == both);
-}
-
-void test_loader_access(void)
-{
-	test_loader_access_values();
-	test_loader_access_flags();
-	test_loader_access_shared_page();
 }

@@ -29,4 +29,28 @@ uint32_t loader_flags_for_shared_pages(
 		const mem_t other_size,
 		const uint32_t other_flags);
 
+/* a first page, last page and everything between can have three different permissions */
+#define LOADER_MAX_RANGES 3
+
+typedef struct loader_range_t
+{
+	mem_t start;
+	mem_t size;
+	uint32_t flags;
+} loader_range_t;
+
+/*
+ * Splits a segment so only the pages it shares with another segment get the extra permissions:
+ * head_flags are those of the page it starts in, tail_flags the page it ends in (the flags
+ * unchanged if they are not shared). Fills ranges (LOADER_MAX_RANGES entries) with consecutive
+ * ranges that cover the segment exactly, joining neighbours with the same flags, and returns how many.
+ */
+uint32_t loader_split_segment(
+		const mem_t vaddr,
+		const mem_t size,
+		const uint32_t flags,
+		const uint32_t head_flags,
+		const uint32_t tail_flags,
+		loader_range_t * const ranges);
+
 #endif /* LOADER_ACCESS_H_ */
