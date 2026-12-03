@@ -36,6 +36,8 @@
 #include "memory/mem_section.h"
 
 #define UART_DEVICE_NAME "/dev/char/bcm2835_uart"
+/* only kernel processes (e.g. the shell) may read console input */
+#define UART_INPUT_ACCESS OBJECT_ACCESS_PRIVATE
 /* the boot page table and a pool for its second level tables, past the end of usable memory */
 #define BOOT_PAGE_TABLE_ADDRESS 0x02000000u
 #define BOOT_POOL_SIZE (16 * 1024)
@@ -179,7 +181,7 @@ void bsp_setup(
 	arm_invalidate_all_tlbs();
 
 	// init uart before setting the page table
-	bcm2835_uart_get_device((void*)0x20201000, &uart, UART_DEVICE_NAME);
+	bcm2835_uart_get_device((void*)0x20201000, &uart, UART_DEVICE_NAME, UART_INPUT_ACCESS);
 #if defined(KERNEL_SHELL)
 	// FIXME use object
 	kshell_set_input_device(UART_DEVICE_NAME);

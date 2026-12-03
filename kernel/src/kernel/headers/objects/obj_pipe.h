@@ -30,7 +30,8 @@ return_t obj_create_pipe(
 		const char * const name,
 		const tinker_pipe_direction_t direction,
 		const uint32_t message_size,
-		const uint32_t messages);
+		const uint32_t messages,
+		const tinker_object_access_t access);
 
 return_t obj_open_pipe(
 		registry_t * const reg,

@@ -275,7 +275,7 @@ Pipes are used to send messages between processes and can register as interrupt 
 
 Once a message has been read by the application, it must be acknowledged. This is because the read gets a pointer to the buffer and the acknowledment frees that memory so another can write into it.
 
-There's a built in Pipe in the kernel called 'in' which can be used to read characters from the character input device (like a UART or keyboard).
+There's a built in Pipe in the kernel called 'in' which can be used to read characters from the character input device (like a UART or keyboard). Its access is chosen by the BSP (`UART_INPUT_ACCESS`), see the registry below.
 ## Semaphores
 Nothing special here. Support priority inheritance.
 ## Shared Memory
@@ -284,6 +284,18 @@ Nothing special here.
 Nothing special here.
 ## Objects (the registry)
 The register stores objects by name so they can be looked up by different processes.
+
+Pipes, semaphores and shared memory choose who may open them when they are created, using a `tinker_object_access_t`:
+
+| Access | Who can open it |
+| --- | --- |
+| `OBJECT_ACCESS_PRIVATE` | the creating process only |
+| `OBJECT_ACCESS_FAMILY` | the creating process and every process it started, directly or indirectly |
+| `OBJECT_ACCESS_PUBLIC` | any process |
+
+`OBJECT_ACCESS_UNKNOWN` is rejected with `PARAMETERS_INVALID`. Kernel processes can open anything. An open the access level refuses returns `PERMISSION_DENIED` straight away and never waits for the name, so opening a pipe that doesn't exist yet is still the only open that blocks. A process's family is its chain of creators; once a creator exits the chain is cut there, so its descendants are no longer in its family.
+
+The BSP decides who can read the console: it creates the UART input pipe as `OBJECT_ACCESS_PRIVATE`, owned by the kernel, so only kernel processes (the kernel shell) can open it.
 ## Drivers
 Drivers are written as userland services with MMIO through the MMU.
 

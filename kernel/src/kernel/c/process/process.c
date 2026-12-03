@@ -100,6 +100,11 @@ void process_forget_parent(process_t * const process, const process_t * const pa
 	}
 }
 
+const process_t * process_get_creator(const process_t * const process)
+{
+	return process ? process->parent : NULL;
+}
+
 static bool_t process_add_mem_sec(
 		process_t * const process,
 		mem_section_t * const section)

@@ -20,6 +20,7 @@ typedef struct registry_entry
 {
 	const process_t * process;
 	object_number_t objno;
+	tinker_object_access_t access;
 } registry_entry_t;
 
 typedef char registry_key_t[MAX_SHARED_OBJECT_NAME_LENGTH];
@@ -30,6 +31,21 @@ typedef struct registry_t
 	map_t * registry;
 	map_t * registry_waiting_map;
 } registry_t;
+
+static bool_t registry_is_ancestor(
+		const process_t * const ancestor,
+		const process_t * const descendant);
+
+static bool_t registry_may_open(
+		const registry_entry_t * const entry,
+		const process_t * const requester);
+
+bool_t registry_access_is_valid(const tinker_object_access_t access)
+{
+	return access == OBJECT_ACCESS_PRIVATE
+			|| access == OBJECT_ACCESS_FAMILY
+			|| access == OBJECT_ACCESS_PUBLIC;
+}
 
 registry_t * registry_create(mem_pool_info_t * const pool)
 {
@@ -61,10 +77,15 @@ return_t regsitery_add(
 		registry_t * const reg,
 		const char * const name,
 		const process_t * const process,
-		const object_number_t number)
+		const object_number_t number,
+		const tinker_object_access_t access)
 {
 	return_t ret = NO_ERROR;
 	debug_print(REGISTRY, "Registry: Adding entry %s with object %d from process %x\n", name, number, process);
+	if (!registry_access_is_valid(access))
+	{
+		return PARAMETERS_INVALID;
+	}
 	if (reg)
 	{
 		registry_key_t key;
@@ -81,6 +102,7 @@ return_t regsitery_add(
 			util_memset(entry, 0, sizeof(registry_entry_t));
 			entry->process = process;
 			entry->objno = number;
+			entry->access = access;
 
 			const bool_t added = map_put(reg->registry, key, entry);
 			if (!added)
@@ -128,12 +150,13 @@ return_t regsitery_add(
 return_t registry_get(
 		registry_t * const reg,
 		const char * const name,
+		const process_t * const requester,
 		process_t ** process,
 		object_number_t * objno)
 {
 	debug_print(REGISTRY, "Registry: Getting entry %s\n", name);
 	return_t ret = NO_ERROR;
-	if (reg)
+	if (reg && requester)
 	{
 		registry_key_t key;
 		util_memset(key, 0, sizeof(key));
@@ -143,21 +166,26 @@ return_t registry_get(
 		{
 			registry_entry_t  * entry;
 			const bool_t retrieved = map_get(reg->registry, key, (void*)&entry);
-			if (retrieved)
+			if (!retrieved)
+			{
+				ret = OBJECT_NOT_RETRIEVED_FROM_REGISTRY;
+			}
+			else if (registry_may_open(entry, requester))
 			{
 				*process = (process_t*)entry->process;
 				*objno = entry->objno;
 			}
 			else
 			{
-				ret = OBJECT_NOT_RETRIEVED_FROM_REGISTRY;
+				debug_print(REGISTRY, "Registry: Process %x denied access to %s\n", requester, name);
+				ret = PERMISSION_DENIED;
 			}
 		}
 		else
 		{
 			ret = OBJECT_NOT_IN_REGISTRY;
 		}
-		debug_print(REGISTRY, "Registry: Get entry %s, ret %d, objno %d\n", name, ret, *objno);
+		debug_print(REGISTRY, "Registry: Get entry %s, ret %d\n", name, ret);
 	}
 	else
 	{
@@ -240,4 +268,43 @@ return_t registry_remove(
 		ret = PARAMETERS_NULL;
 	}
 	return ret;
+}
+
+/* bounded by the process count so a corrupt creator chain can't hang the kernel */
+static bool_t registry_is_ancestor(
+		const process_t * const ancestor,
+		const process_t * const descendant)
+{
+	const process_t * creator = process_get_creator(descendant);
+	for (uint32_t depth = 0 ; creator && depth < MAX_PROCESSES ; depth++)
+	{
+		if (creator == ancestor)
+		{
+			return true;
+		}
+		creator = process_get_creator(creator);
+	}
+	return false;
+}
+
+static bool_t registry_may_open(
+		const registry_entry_t * const entry,
+		const process_t * const requester)
+{
+	if (process_is_kernel(requester))
+	{
+		return true;
+	}
+	switch (entry->access)
+	{
+	case OBJECT_ACCESS_PUBLIC:
+		return true;
+	case OBJECT_ACCESS_PRIVATE:
+		return entry->process == requester;
+	case OBJECT_ACCESS_FAMILY:
+		return entry->process == requester || registry_is_ancestor(entry->process, requester);
+	case OBJECT_ACCESS_UNKNOWN:
+	default:
+		return false;
+	}
 }

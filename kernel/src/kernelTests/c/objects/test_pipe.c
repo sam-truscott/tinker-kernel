@@ -104,17 +104,17 @@ void test_pipe(void)
 	/* ring buffers: sizes that overflow, are empty or don't fit are rejected */
 	object_number_t oid = INVALID_OBJECT_ID;
 	kernel_assert("overflowing ring should be rejected",
-			obj_create_pipe(reg, receiver, &oid, "huge", PIPE_RECEIVE, 0x40000000u, 4) == PARAMETERS_OUT_OF_RANGE);
+			obj_create_pipe(reg, receiver, &oid, "huge", PIPE_RECEIVE, 0x40000000u, 4, OBJECT_ACCESS_PUBLIC) == PARAMETERS_OUT_OF_RANGE);
 	kernel_assert("empty ring should be rejected",
-			obj_create_pipe(reg, receiver, &oid, "none", PIPE_RECEIVE, 8, 0) == PARAMETERS_OUT_OF_RANGE);
+			obj_create_pipe(reg, receiver, &oid, "none", PIPE_RECEIVE, 8, 0, OBJECT_ACCESS_PUBLIC) == PARAMETERS_OUT_OF_RANGE);
 	kernel_assert("ring larger than pipe memory should be rejected",
-			obj_create_pipe(reg, receiver, &oid, "large", PIPE_RECEIVE, 4096, 16) == PARAMETERS_OUT_OF_RANGE);
+			obj_create_pipe(reg, receiver, &oid, "large", PIPE_RECEIVE, 4096, 16, OBJECT_ACCESS_PUBLIC) == PARAMETERS_OUT_OF_RANGE);
 
 	/* opening counts each slot's size word: 1024 4-byte messages need two pages, not one */
 	object_number_t tx_oid = INVALID_OBJECT_ID;
 	object_number_t big_oid = INVALID_OBJECT_ID;
 	kernel_assert("sender pipe should be created",
-			obj_create_pipe(reg, sender, &tx_oid, "tx", PIPE_SEND, 4, 1) == NO_ERROR);
+			obj_create_pipe(reg, sender, &tx_oid, "tx", PIPE_SEND, 4, 1, OBJECT_ACCESS_PUBLIC) == NO_ERROR);
 	const uint32_t pages_before = mem_pages_used(rx_pages);
 	kernel_assert("receiver should open",
 			obj_open_pipe(reg, receiver, rx_thread, &big_oid, "tx", PIPE_RECEIVE, 4, 1024) == NO_ERROR);
@@ -126,7 +126,7 @@ void test_pipe(void)
 	object_number_t rx_oid = INVALID_OBJECT_ID;
 	object_number_t send_oid = INVALID_OBJECT_ID;
 	kernel_assert("receiver pipe should be created",
-			obj_create_pipe(reg, receiver, &rx_oid, "rx", PIPE_RECEIVE, 8, 2) == NO_ERROR);
+			obj_create_pipe(reg, receiver, &rx_oid, "rx", PIPE_RECEIVE, 8, 2, OBJECT_ACCESS_PUBLIC) == NO_ERROR);
 	kernel_assert("sender should open",
 			obj_open_pipe(reg, sender, main_thread_object(sender), &send_oid, "rx", PIPE_SEND, 8, 2) == NO_ERROR);
 	object_pipe_t * const rx = pipe_object(receiver, rx_oid);
@@ -175,7 +175,7 @@ void test_pipe(void)
 	void * shm_virt = NULL;
 	object_number_t shm_oid = INVALID_OBJECT_ID;
 	kernel_assert("shm should be created",
-			obj_create_shm(reg, receiver, &shm_oid, "shm", MMU_PAGE_SIZE, &shm_virt) == NO_ERROR);
+			obj_create_shm(reg, receiver, &shm_oid, "shm", MMU_PAGE_SIZE, &shm_virt, OBJECT_ACCESS_PUBLIC) == NO_ERROR);
 	uint8_t * const shm_real = (uint8_t*)process_user_range(receiver, (mem_t)shm_virt, MMU_PAGE_SIZE, true);
 	kernel_assert("shm should be user memory", shm_real != NULL);
 	util_memset(shm_real, FILL, SIZE_OFFSET + sizeof(uint32_t));

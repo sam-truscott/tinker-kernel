@@ -14,7 +14,11 @@
 
 typedef object_number_t tinker_sem_t;
 
-return_t tinker_sem_create(tinker_sem_t * semaphore, uint32_t initial_count, char * name) TINKER_API_SUFFIX;
+return_t tinker_sem_create(
+		tinker_sem_t * semaphore,
+		uint32_t initial_count,
+		char * name,
+		const tinker_object_access_t access) TINKER_API_SUFFIX;
 
 return_t tinker_sem_open(tinker_sem_t * semaphore, char * name) TINKER_API_SUFFIX;
 

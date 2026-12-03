@@ -28,7 +28,8 @@ return_t obj_create_shm(
 		object_number_t * objectno,
 		const char * name,
 		const uint32_t size,
-		void ** address);
+		void ** address,
+		const tinker_object_access_t access);
 
 return_t obj_open_shm(
 		registry_t * const reg,

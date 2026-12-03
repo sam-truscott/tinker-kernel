@@ -72,6 +72,9 @@ void process_set_creator(
 
 void process_forget_parent(process_t * const process, const process_t * const parent);
 
+/* NULL if started by the kernel, or once the creator has exited */
+const process_t * process_get_creator(const process_t * const process);
+
 /* moves the heap break by increment, returning the old break's virtual address */
 return_t process_sbrk(
 		process_t * const process,

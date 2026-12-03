@@ -200,7 +200,7 @@ static void create_sema(
 	handle->process = process;
 	handle->oid = INVALID_OBJECT_ID;
 	kernel_assert("semaphore should be created",
-			obj_create_semaphore(reg, process, &handle->oid, name, 1) == NO_ERROR);
+			obj_create_semaphore(reg, process, &handle->oid, name, 1, OBJECT_ACCESS_PUBLIC) == NO_ERROR);
 	kernel_assert("semaphore should be in the table", sema_object(handle) != NULL);
 }
 

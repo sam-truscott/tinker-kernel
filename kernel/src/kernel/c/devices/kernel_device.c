@@ -76,7 +76,8 @@ void * kernel_device_malloc(
 }
 
 object_pipe_t * kernel_isr_get_pipe(
-		const char * const name)
+		const char * const name,
+		const tinker_object_access_t access)
 {
 	object_pipe_t * pipe = NULL;
 	object_pipe_t * other_pipe = NULL;
@@ -88,7 +89,8 @@ object_pipe_t * kernel_isr_get_pipe(
 			name,
 			PIPE_SEND,
 			4,
-			256))
+			256,
+			access))
 	{
 		const object_table_t * const table = process_get_object_table(kernel_process);
 		object_t * const other_obj = obj_get_object(table, other_pipe_no);

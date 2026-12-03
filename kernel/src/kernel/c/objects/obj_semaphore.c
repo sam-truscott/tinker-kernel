@@ -56,6 +56,7 @@ typedef struct object_sema_t
 
 static return_t sema_find_owner(
 		registry_t * const reg,
+		const process_t * const requester,
 		const char * const name,
 		object_sema_t ** const owner);
 
@@ -168,11 +169,16 @@ return_t obj_create_semaphore(
 		process_t * const process,
 		object_number_t * objectno,
 		const char * name,
-		const uint32_t initial_count)
+		const uint32_t initial_count,
+		const tinker_object_access_t access)
 {
 	if (!objectno || !process || !name)
 	{
 		return PARAMETERS_NULL;
+	}
+	if (!registry_access_is_valid(access))
+	{
+		return PARAMETERS_INVALID;
 	}
 	object_table_t * const table = process_get_object_table(process);
 	if (!table)
@@ -204,7 +210,7 @@ return_t obj_create_semaphore(
 		return result;
 	}
 	obj_initialise_object(&no->object, objno, SEMAPHORE_OBJ);
-	const return_t reg_result = regsitery_add(reg, name, process, objno);
+	const return_t reg_result = regsitery_add(reg, name, process, objno, access);
 	if (reg_result != NO_ERROR)
 	{
 		obj_remove_object(table, objno);
@@ -231,7 +237,7 @@ return_t obj_open_semaphore(
 		return PARAMETERS_OUT_OF_RANGE;
 	}
 	object_sema_t * owner = NULL;
-	const return_t found = sema_find_owner(reg, name, &owner);
+	const return_t found = sema_find_owner(reg, process, name, &owner);
 	if (found != NO_ERROR)
 	{
 		return found;
@@ -436,14 +442,16 @@ priority_t obj_get_sema_highest_priority(const object_sema_t * const sema)
 
 static return_t sema_find_owner(
 		registry_t * const reg,
+		const process_t * const requester,
 		const char * const name,
 		object_sema_t ** const owner)
 {
 	process_t * owner_process = NULL;
 	object_number_t owner_oid = INVALID_OBJECT_ID;
-	if (registry_get(reg, name, &owner_process, &owner_oid) != NO_ERROR)
+	const return_t found = registry_get(reg, name, requester, &owner_process, &owner_oid);
+	if (found != NO_ERROR)
 	{
-		return OBJECT_NOT_IN_REGISTRY;
+		return found;
 	}
 	object_t * const object = obj_get_object(process_get_object_table(owner_process), owner_oid);
 	if (!object)

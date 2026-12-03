@@ -24,6 +24,7 @@ void early_uart_put(const char * c);
 void bcm2835_uart_get_device(
 		const uint8_t * const base_address,
 		kernel_device_t * const device,
-		const char * const name);
+		const char * const name,
+		const tinker_object_access_t access);
 
 #endif // #ifndef UART_H_

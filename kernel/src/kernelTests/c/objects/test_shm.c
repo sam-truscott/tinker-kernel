@@ -170,7 +170,7 @@ static void create_shm(
 	handle->oid = INVALID_OBJECT_ID;
 	handle->virt = NULL;
 	kernel_assert("shm should be created",
-			obj_create_shm(reg, process, &handle->oid, name, MMU_PAGE_SIZE, &handle->virt) == NO_ERROR);
+			obj_create_shm(reg, process, &handle->oid, name, MMU_PAGE_SIZE, &handle->virt, OBJECT_ACCESS_PUBLIC) == NO_ERROR);
 	kernel_assert("shm should be mapped", shm_bytes(handle) != NULL);
 }
 
@@ -261,10 +261,10 @@ static void test_create_fails_cleanly(
 	const uint32_t objects_before = object_count(client_process);
 	shm_handle_t failed;
 	kernel_assert("taken name should be rejected",
-			obj_create_shm(reg, client_process, &failed.oid, name, MMU_PAGE_SIZE, &failed.virt)
+			obj_create_shm(reg, client_process, &failed.oid, name, MMU_PAGE_SIZE, &failed.virt, OBJECT_ACCESS_PUBLIC)
 				== OBJECT_NAME_EXISTS_IN_REGISTRY);
 	kernel_assert("too large should be rejected",
-			obj_create_shm(reg, client_process, &failed.oid, "shm-too-large", 0x40000000u, &failed.virt)
+			obj_create_shm(reg, client_process, &failed.oid, "shm-too-large", 0x40000000u, &failed.virt, OBJECT_ACCESS_PUBLIC)
 				== OUT_OF_MEMORY);
 	kernel_assert("failed creates should leave no objects", object_count(client_process) == objects_before);
 	kernel_assert("failed creates should leave no pages", mem_pages_used(pages) == pages_before);
@@ -285,15 +285,15 @@ static void test_registry_owner(
 	const object_number_t oid = 5;
 	process_t * found = NULL;
 	object_number_t found_oid = INVALID_OBJECT_ID;
-	kernel_assert("name should register", regsitery_add(reg, name, owner_process, oid) == NO_ERROR);
+	kernel_assert("name should register", regsitery_add(reg, name, owner_process, oid, OBJECT_ACCESS_PUBLIC) == NO_ERROR);
 	kernel_assert("another process should not remove it",
 			registry_remove(reg, name, other_process, oid) == OBJECT_NOT_IN_REGISTRY);
 	kernel_assert("another object should not remove it",
 			registry_remove(reg, name, owner_process, oid + 1) == OBJECT_NOT_IN_REGISTRY);
 	kernel_assert("entry should remain",
-			registry_get(reg, name, &found, &found_oid) == NO_ERROR && found == owner_process && found_oid == oid);
+			registry_get(reg, name, other_process, &found, &found_oid) == NO_ERROR && found == owner_process && found_oid == oid);
 	kernel_assert("owner should remove it", registry_remove(reg, name, owner_process, oid) == NO_ERROR);
-	kernel_assert("entry should be gone", registry_get(reg, name, &found, &found_oid) == OBJECT_NOT_IN_REGISTRY);
+	kernel_assert("entry should be gone", registry_get(reg, name, other_process, &found, &found_oid) == OBJECT_NOT_IN_REGISTRY);
 }
 
 static void test_owner_exits(
