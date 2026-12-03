@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Boots a packaged kernel.img in QEMU and passes once the serial console matches every expected pattern.
 # Fails on a kernel panic or assert, if QEMU exits, or if the patterns don't all appear in time.
+# BOOT_FAIL_REGEX, if set, is another pattern that fails the boot as soon as it appears.
 #
 #   scripts/qemu-boot-test.sh <kernel.img> <qemu machine> <timeout seconds> <expected regex>...
 set -uo pipefail
@@ -13,6 +14,7 @@ image=$1
 machine=$2
 timeout_secs=$3
 shift 3
+fail_regex="KERNEL PANIC|ASSERT FAILED${BOOT_FAIL_REGEX:+|$BOOT_FAIL_REGEX}"
 
 log=$(mktemp)
 qemu-system-arm -bios "$image" -machine "$machine" -serial stdio -display none -no-reboot \
@@ -29,8 +31,8 @@ all_found() {
 
 result="timed out after ${timeout_secs}s"
 for ((tick = 0; tick < timeout_secs * 10; tick++)); do
-    if grep -aqE "KERNEL PANIC|ASSERT FAILED" "$log"; then
-        result="kernel panic"
+    if grep -aqE "$fail_regex" "$log"; then
+        result="kernel panic or failure pattern"
         break
     fi
     if all_found "$@"; then

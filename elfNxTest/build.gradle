@@ -1,0 +1,56 @@
+apply plugin: 'c'
+
+/*
+ * Apps that check the permissions the kernel maps (see scripts/qemu-boot-test.sh):
+ *  - elfWriteCodeTest and elfExecHeapTest break the rules and must be aborted
+ *  - elfSharedPageTest has code and data in one page and must be given both permissions
+ */
+model {
+    components {
+        elfWriteCodeTest(NativeExecutableSpec) {
+            targetPlatform "tinkerArm4Soft"
+            binaries.all {
+                linker.args "-lgcc",
+                     "-T",
+                     projectDir.path + "/src/elfNxTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archArm', library: 'archArm', linkage: 'static'
+                }
+            }
+        }
+        elfExecHeapTest(NativeExecutableSpec) {
+            targetPlatform "tinkerArm4Soft"
+            binaries.all {
+                linker.args "-lgcc",
+                     "-T",
+                     projectDir.path + "/src/elfNxTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archArm', library: 'archArm', linkage: 'static'
+                }
+            }
+        }
+        elfSharedPageTest(NativeExecutableSpec) {
+            targetPlatform "tinkerArm4Soft"
+            binaries.all {
+                linker.args "-lgcc",
+                     "-T",
+                     projectDir.path + "/src/elfNxTest/resources/linker_shared_page.ld"
+            }
+            sources {
+                c {
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archArm', library: 'archArm', linkage: 'static'
+                }
+            }
+        }
+    }
+}

@@ -197,6 +197,16 @@ A hello world that uses newlib's printf, then checks malloc, realloc and free wo
 Package `elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest` with utilBuilder (see above) to run it.
 It needs the toolchain's newlib built against the current Tinker API (`makeInstallNewlibArm weaveApiArm`).
 
+# Memory permissions
+
+Every mapping is no-execute (XN) unless it asks for execute: `READ_EXECUTE` / `READ_WRITE_EXECUTE` (`MMU_` in the kernel, `MEM_` in the user API). The kernel's RAM, the vector page and the syscall API page are executable; heap, stacks, shared memory and devices never are.
+
+The loader maps each ELF `PT_LOAD` segment from its flags (R, RW, RX, RWX), so a segment marked RWX is allowed to be written then run. Segments sharing a 4K page get the union of their permissions, so link code and data on separate pages (see `elfNewlibTest`'s linker script) to keep read + execute and read + write apart.
+
+On ARMv7 (Pi 2) a megabyte with user-only code is also marked PXN so the kernel can't run it; mapping kernel and user-only code in one megabyte is refused. ARMv6 (Pi 1) has no PXN. The kernel's identity map of RAM is still executable in every process, so user memory can still be run by the kernel through its physical address.
+
+`elfNxTest` has the apps the QEMU boot test uses to check this: one writes to its code, one runs code from its heap (both must be aborted without a kernel panic) and one has code and data in the same page (it must run).
+
 # Issues / TODO
 
 These are the things I need to address in a rough order:
