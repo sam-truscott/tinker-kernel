@@ -9,7 +9,6 @@
 #include "arm_mmu.h"
 #include "tgt_types.h"
 #include "utils/util_memset.h"
-#include "kernel_panic.h"
 #include "console/print_out.h"
 
 // http://www.embedded-bits.co.uk/2011/mmucode/
@@ -108,6 +107,12 @@ static const uint8_t ap_bits[4] =
 #define ARM_GET_LVL2_ENTRY(v, t) \
 		&t->l2_tbl[ARM_GET_LVL2_PAGE_INDEX(v)];
 
+static void arm_unmap_range(
+		mem_pool_info_t * const pool,
+		tgt_pg_tbl_t * const table,
+		const uint64_t start,
+		const uint64_t end);
+
 static inline uint32_t arm_generate_lvl1_course(
 		const l2_tbl_t * const base,
 		const uint8_t p,
@@ -176,11 +181,10 @@ static inline uint32_t arm_generate_lvl2(
 static l2_tbl_t * arm_alloc_lvl2_table(mem_pool_info_t * const pool)
 {
 	l2_tbl_t * const entry = mem_alloc_aligned(pool, sizeof(l2_tbl_t), PAGE_ENTRY_ALIGNMENT);
-	if (!entry)
+	if (entry)
 	{
-		kernel_panic();
+		util_memset(entry, 0, sizeof(l2_tbl_t));
 	}
-	util_memset(entry, 0, sizeof(l2_tbl_t));
 	return entry;
 }
 
@@ -190,8 +194,12 @@ static l2_tbl_t * arm_split_section(
 		mem_pool_info_t * const pool,
 		tgt_pg_tbl_t * const table)
 {
-	const uint32_t section = table->lvl1_entry[virt_section];
 	l2_tbl_t * const entry = arm_alloc_lvl2_table(pool);
+	if (!entry)
+	{
+		return NULL;
+	}
+	const uint32_t section = table->lvl1_entry[virt_section];
 	const uint32_t real = section & 0xFFF00000u;
 	for (uint32_t page = 0 ; page < NUM_L2_ENTRIES ; page++)
 	{
@@ -238,11 +246,14 @@ static l2_tbl_t * arm_get_lvl2_table(
 		else if (lvl1 == 0 && create_if_missing)
 		{
 			entry = arm_alloc_lvl2_table(pool);
-			table->lvl1_entry[virt_section] = arm_generate_lvl1_course(
-					entry,
-					ECC_OFF,
-					DEFAULT_DOMAIN,
-					arm_pg_tbl_not_trust_zone);
+			if (entry)
+			{
+				table->lvl1_entry[virt_section] = arm_generate_lvl1_course(
+						entry,
+						ECC_OFF,
+						DEFAULT_DOMAIN,
+						arm_pg_tbl_not_trust_zone);
+			}
 		}
 	}
 	return entry;
@@ -360,7 +371,8 @@ return_t arm_map_memory(
 		return PARAMETERS_INVALID;
 	}
 	const uint64_t end = (uint64_t)vstart + mem_sec_get_size(section);
-	uint64_t virt = vstart & ~(MMU_PAGE_SIZE - 1);
+	const uint64_t first = vstart & ~(MMU_PAGE_SIZE - 1);
+	uint64_t virt = first;
 	uint32_t real = rstart & ~(MMU_PAGE_SIZE - 1);
 	return_t ret = NO_ERROR;
 	while (virt < end && ret == NO_ERROR)
@@ -374,9 +386,17 @@ return_t arm_map_memory(
 		else
 		{
 			ret = arm_map_page(section, pool, table, (uint32_t)virt, real);
-			virt += MMU_PAGE_SIZE;
-			real += MMU_PAGE_SIZE;
+			if (ret == NO_ERROR)
+			{
+				virt += MMU_PAGE_SIZE;
+				real += MMU_PAGE_SIZE;
+			}
 		}
+	}
+	if (ret != NO_ERROR)
+	{
+		/* all or nothing: callers never see part of a section mapped */
+		arm_unmap_range(pool, table, first, virt);
 	}
 	arm_invalidate_all_tlbs();
 	return ret;
@@ -390,34 +410,11 @@ void arm_unmap_memory(
 	if (table && section)
 	{
 		const uint32_t vstart = mem_sec_get_virt_addr(section);
-		const uint64_t end = (uint64_t)vstart + mem_sec_get_size(section);
-		uint64_t virt = vstart & ~(MMU_PAGE_SIZE - 1);
-		while (virt < end)
-		{
-			const uint16_t virt_section = ARM_GET_LVL1_SECTION_INDEX((uint32_t)virt);
-			const uint32_t lvl1 = table->lvl1_entry[virt_section];
-			const uint64_t next_section = (virt & ~(uint64_t)(ARM_MMU_SECTION_SIZE - 1)) + ARM_MMU_SECTION_SIZE;
-			if (lvl1 == 0)
-			{
-				virt = next_section;
-			}
-			else if (((lvl1 & 3u) == arm_pg_tbl_section) && (next_section - virt) == ARM_MMU_SECTION_SIZE && next_section <= end)
-			{
-				// the whole section is in the region
-				table->lvl1_entry[virt_section] = 0;
-				virt = next_section;
-			}
-			else
-			{
-				// splits a section that is only partly in the region
-				l2_tbl_t * const lvl2_tbl = arm_get_lvl2_table((uint32_t)virt, true, pool, table);
-				if (lvl2_tbl)
-				{
-					lvl2_tbl->l2_tbl[ARM_GET_LVL2_PAGE_INDEX((uint32_t)virt)] = 0;
-				}
-				virt += MMU_PAGE_SIZE;
-			}
-		}
+		arm_unmap_range(
+				pool,
+				table,
+				vstart & ~(MMU_PAGE_SIZE - 1),
+				(uint64_t)vstart + mem_sec_get_size(section));
 		arm_invalidate_all_tlbs();
 	}
 }
@@ -468,6 +465,48 @@ void arm_print_page_table(tgt_pg_tbl_t * const table)
 			{
 				debug_print(TARGET, "%d: Section entry\n", section);
 			}
+		}
+	}
+}
+
+/* the caller invalidates the TLBs */
+static void arm_unmap_range(
+		mem_pool_info_t * const pool,
+		tgt_pg_tbl_t * const table,
+		const uint64_t start,
+		const uint64_t end)
+{
+	uint64_t virt = start;
+	while (virt < end)
+	{
+		const uint16_t virt_section = ARM_GET_LVL1_SECTION_INDEX((uint32_t)virt);
+		const uint32_t lvl1 = table->lvl1_entry[virt_section];
+		const uint64_t next_section = (virt & ~(uint64_t)(ARM_MMU_SECTION_SIZE - 1)) + ARM_MMU_SECTION_SIZE;
+		const bool_t is_section = ((lvl1 & 3u) == arm_pg_tbl_section);
+		if (lvl1 == 0)
+		{
+			virt = next_section;
+		}
+		else if (is_section && (next_section - virt) == ARM_MMU_SECTION_SIZE && next_section <= end)
+		{
+			// the whole section is in the region
+			table->lvl1_entry[virt_section] = 0;
+			virt = next_section;
+		}
+		else if (is_section && !arm_split_section(virt_section, pool, table))
+		{
+			/* no memory to split it: unmap all of the section rather than leave part of the region mapped */
+			table->lvl1_entry[virt_section] = 0;
+			virt = next_section;
+		}
+		else
+		{
+			l2_tbl_t * const lvl2_tbl = arm_get_lvl2_table((uint32_t)virt, false, pool, table);
+			if (lvl2_tbl)
+			{
+				lvl2_tbl->l2_tbl[ARM_GET_LVL2_PAGE_INDEX((uint32_t)virt)] = 0;
+			}
+			virt += MMU_PAGE_SIZE;
 		}
 	}
 }

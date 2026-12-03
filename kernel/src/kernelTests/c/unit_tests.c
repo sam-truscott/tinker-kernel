@@ -19,6 +19,7 @@
 #include "objects/test_object_access.h"
 #include "shell/test_kshell_line.h"
 #include "syscall/test_syscall.h"
+#include "process/test_vmem.h"
 
 #if defined(UNIT_TESTS)
 void run_unit_tests(void)
@@ -34,5 +35,6 @@ void run_unit_tests(void)
 	test_object_access();
 	test_kshell_line();
 	test_syscall();
+	test_vmem();
 }
 #endif

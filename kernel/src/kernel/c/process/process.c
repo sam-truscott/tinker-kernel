@@ -36,6 +36,23 @@ static mem_t process_user_size(const tinker_meminfo_t * const meminfo)
 	return page_round_up(meminfo->heap_size) + page_round_up(meminfo->stack_size) + PROCESS_EXTRA_MEMORY;
 }
 
+/* a section left behind unmapped would still let the process pass its addresses to syscalls */
+static return_t process_map_vmem(
+		process_t * const process,
+		const mem_section_t * const section,
+		mem_t * const virt_address)
+{
+	const mem_t virt = mem_sec_get_virt_addr(section);
+	const return_t result = tgt_map_memory(process, section);
+	if (result != NO_ERROR)
+	{
+		process_free_vmem(process, virt);
+		return result;
+	}
+	*virt_address = virt;
+	return NO_ERROR;
+}
+
 static void process_free_memory(
 		mem_pool_info_t * const pool,
 		process_t * const process,
@@ -868,8 +885,11 @@ return_t process_allocate_vmem(
 						process->first_section = new_section;
 					}
 					mem_sec_set_next(new_section, current);
-					result = tgt_map_memory(process, new_section);
-					*virt_address = vmem_start;
+					result = process_map_vmem(process, new_section, virt_address);
+				}
+				else
+				{
+					result = OUT_OF_MEMORY;
 				}
 				break;
 			}
@@ -893,8 +913,7 @@ return_t process_allocate_vmem(
 				if (new_section)
 				{
 					mem_sec_set_next(prev, new_section);
-					*virt_address = vmem_start;
-					result = tgt_map_memory(process, new_section);
+					result = process_map_vmem(process, new_section, virt_address);
 				}
 				else
 				{

@@ -13,6 +13,7 @@
 
 #include "tinker_api_errors.h"
 #include "memory/mem_pool.h"
+#include "host_stubs.h"
 
 /* process.h clashes with the host's headers, so only what the context stubs use */
 typedef struct thread_t thread_t;
@@ -86,7 +87,8 @@ void tgt_set_syscall_return(
 	}
 }
 tgt_pg_tbl_t* tgt_initialise_page_table(mem_pool_info_t * const pool) { return mem_alloc(pool, 4); }
-return_t tgt_map_memory() { return NO_ERROR; }
+return_t host_map_memory_result = NO_ERROR;
+return_t tgt_map_memory() { return host_map_memory_result; }
 void tgt_unmap_memory() {}
 return_t tgt_initialise_process() { return NO_ERROR; }
 void tgt_load_context() {}
