@@ -222,6 +222,7 @@ These are the things I need to address in a rough order:
   * Until then PXN on user-only code is the only barrier (ARMv7 only; the Pi 1 has no PXN)
 * Kernel: Object lifetime across processes - registry holds raw `process_t*` + object number, pipes/semaphores/shm/timers reference each other with no refcount or generation; recurring use-after-free class (shm delete, semaphore dangling, timer UAF)
   * Fix centrally: refcounted objects or generation-tagged handles so stale handles fail cleanly
+  * Object ids wrap round once the 16-bit range is used up, so a stale id can name a newer object in the same process; generation tags would catch that too
   * Open: registry waiters - opening a pipe name that isn't registered yet queues a raw `object_thread_t*` (`registry_wait_for`); nothing removes it when the thread/process exits, so a later `registry_add` of that name wakes a freed thread (unprivileged UAF write)
 * Kernel: Heap allocation on scheduler/IPC hot paths (`list_it_create` in `insert_lower_priority_queue_to_stack`, queue nodes, alarms) - unbounded latency and OOM inside the scheduler (unchecked)
   * Scheduler allocates from the global default pool, so one process exhausting the kernel heap affects all
@@ -232,6 +233,16 @@ These are the things I need to address in a rough order:
   * AArch64: GCC uses SIMD/FP registers for `memcpy`/struct copies - needs `-mgeneral-regs-only` or FP save/restore
   * Fix: enable FPU at boot, lazy FP switching via the undefined-instruction trap; build the kernel soft-float / general-regs-only
 
+## Smaller follow-ups
+
+* Arch: Undefined-instruction, reset and reserved exceptions taken in a privileged mode don't panic - only aborts (`bsp_abort`) check the mode, so a kernel fault of those kinds is treated like a user one
+* Arch: Every exception mode (FIQ, IRQ, undefined, abort, SVC) uses the same stack (`__ivtse` in `boot.S`/`boot2.S`), so an exception taken while another mode is still on that stack overwrites it
+* Arch: AArch64 vectors are still at address 0 - page 0 is unmapped on 32-bit ARM, the AArch64 port needs the same (`VBAR_EL1` pointing at a kernel-only page)
+* Kernel: `mem_init_memory_pool` ignores the result of `create_mspace_with_base` and always returns true, so a pool too small for its header is used anyway
+* Kernel: Syscalls cast priorities to 8 bits (`priority_t`) before the ceiling check, so an out-of-range value silently becomes a different priority instead of `PARAMETERS_OUT_OF_RANGE`
+* Kernel: The unwind paths added for allocation failures (`process_create`, `thread_create`, `arm_map_memory`) are mostly untested; only a few host tests force a failure
+* BSP: `bsp_pi.c` and `bsp_pi2.c` are largely duplicated - share the common parts
+
 ## Longer term
 
 * Multicore not supported; hence why works on Pi1 but not Pi2 
@@ -240,8 +251,6 @@ These are the things I need to address in a rough order:
 * Kernel: Add DMA support for pipes
 * Kernel: Timeouts on pipe (open/read/write)
 * Kernel: Scheduler queue stack is complex with a linear search (FIXME) - replace with a 256-bit ready bitmap + clz for O(1) selection
-* Kernel: Object ids are never reused - `obj_add_object` searches `next_id` to `MAP_CAPACITY` without wrapping, so ~65k creations leaves a process permanently `OBJECT_TABLE_FULL`
-  * `MAP_CAPACITY` is 65535 but the header says it must be a power of 2
 * Kernel: User pointer validation is opt-in per syscall handler (`user_ptr`/`user_str`) - one missed call is a hole; validate centrally from a per-syscall argument description
 * Kernel: Privilege is binary (kernel vs user) - drivers needing `mmap` must be the kernel process, at odds with user-space drivers
 * Arch: AArch64 is a copy of the 32-bit ARM code rather than sharing it; core has 32-bit assumptions (`mem_t` casts, `%x` for pointers)

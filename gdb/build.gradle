@@ -4,6 +4,7 @@ apply plugin: 'c'
 task downloadGdb(type: Downloader) {
     sourceUrl = 'https://ftp.gnu.org/gnu/gdb/gdb-13.2.tar.gz'
     target = file('gdb-13.2.tar.gz')
+    sha512 = '6f5e029cbd0334a458cfac1ca7e48f204c060e905a1b2c055837ea32b404fcb6a96b2368eb213529df5a87553391174e34033f40cf9d5d24c2a9084603f53aa8'
 }
 
 task untarGdb (type: Copy) {
@@ -59,9 +60,13 @@ task cleanGdb(type:Exec) {
 cleanGdb.outputs.upToDateWhen {false}
 clean.finalizedBy(cleanGdb)
 
+// Downloads sourceUrl and checks it against the release's published SHA-512 (its sha512.sum)
 class Downloader extends DefaultTask {
     @Input
     String sourceUrl
+
+    @Input
+    String sha512
 
     @OutputFile
     File target
@@ -69,6 +74,13 @@ class Downloader extends DefaultTask {
     @TaskAction
     void download() {
         ant.get(src: sourceUrl, dest: target)
+        def digest = java.security.MessageDigest.getInstance('SHA-512')
+        target.eachByte(65536) { buffer, length -> digest.update(buffer, 0, length) }
+        def actual = digest.digest().encodeHex().toString()
+        if (actual != sha512.toLowerCase()) {
+            target.delete()
+            throw new GradleException("${target.name} doesn't match its published SHA-512: expected ${sha512}, got ${actual}")
+        }
     }
 }
 

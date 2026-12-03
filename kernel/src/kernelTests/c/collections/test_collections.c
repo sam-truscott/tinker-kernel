@@ -108,7 +108,7 @@ static void test_hashmap(mem_pool_info_t * const pool)
 		values[i] = i;
 	}
 	map_t * map = map_create(hash_basic_integer, pool, sizeof(uint32_t));
-	kernel_assert("size match", map_capacity(map) == 65535);
+	kernel_assert("size match", map_capacity(map) == 65536);
 	kernel_assert("size should be 0", map_size(map) == 0);
 
 	kernel_assert("should return true", map_put(map, &key_zero, &values[0]));

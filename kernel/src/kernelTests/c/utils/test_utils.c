@@ -15,6 +15,7 @@
 #include "utils/util_reverse_string.h"
 #include "utils/util_streq.h"
 #include "utils/util_strlen.h"
+#include "utils/util_strcpy.h"
 #include "utils/util_trim.h"
 
 static void test_streq(void)
@@ -78,6 +79,22 @@ static void test_strlen(void)
 	kernel_assert("should be 1", 1 == util_strlen("A", 1));
 	kernel_assert("should be 1", 1 == util_strlen("A\0B", 3));
 	kernel_assert("should be 2", 2 == util_strlen("AB", 2));
+}
+
+static void test_strcpy(void)
+{
+	char buffer[5];
+	util_memset(buffer, 'X', sizeof(buffer));
+	util_strcpy(buffer, "AB", 4);
+	kernel_assert("short copy should be terminated", buffer[2] == '\0' && util_streq("AB", buffer, 4));
+
+	util_memset(buffer, 'X', sizeof(buffer));
+	util_strcpy(buffer, "ABCDEFG", 4);
+	kernel_assert("long copy should be cut at max and terminated", buffer[4] == '\0' && util_streq("ABCD", buffer, 4));
+
+	util_memset(buffer, 'X', sizeof(buffer));
+	util_strcpy(buffer, "", 4);
+	kernel_assert("empty copy should be terminated", buffer[0] == '\0');
 }
 
 static void test_trim(void)
@@ -162,6 +179,7 @@ void test_utils(void)
 	test_case();
 	test_memcpy_memset();
 	test_strlen();
+	test_strcpy();
 	test_trim();
 	test_reverse();
 	test_i_to_a();

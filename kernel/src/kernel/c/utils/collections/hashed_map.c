@@ -17,9 +17,12 @@
 #include "kernel_assert.h"
 
 #define MAP_BUCKET_SIZE 32
-#define MAP_CAPACITY 65535
+#define MAP_CAPACITY 65536
 #define MAP_BUCKET_COUNT (MAP_CAPACITY/MAP_BUCKET_SIZE)
 #define MAP_MAX_KEY_LENGTH 64
+
+/* the bucket index is the hash masked with MAP_BUCKET_COUNT - 1, so only a power of 2 reaches every bucket */
+static_assert((MAP_BUCKET_COUNT & (MAP_BUCKET_COUNT - 1)) == 0, "MAP_BUCKET_COUNT must be a power of 2");
 
 #if defined (DEBUG_COLLECTIONS)
 #define HASH_MAP_DEBUG debug_print

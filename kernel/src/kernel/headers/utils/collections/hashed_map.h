@@ -37,9 +37,9 @@
  * the address of the values, not the actual value, because if it's
  * a complex type (struct) then the code will fall over.
  *
- * MAP_CAPACITY must be a power of 2 but this isn't enforced
- * by this code (yet). This is for the hashing algorithms
- * (technically it's the indexing part to ensure it's in range).
+ * MAP_CAPACITY / MAP_BUCKET_SIZE (the bucket count) must be a power of 2,
+ * which is checked when it's compiled, as the bucket index is the hash
+ * masked with the bucket count - 1.
  *
  * First an abstract data type must be created or, if declared statically,
  * initialised using _create or _initialise.

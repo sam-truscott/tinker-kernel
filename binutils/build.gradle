@@ -4,6 +4,7 @@ apply plugin: 'c'
 task downloadBinutils(type: Downloader) {
     sourceUrl = 'https://ftp.gnu.org/gnu/binutils/binutils-2.46.0.tar.gz'
     target = file('binutils-2.46.0.tar.gz')
+    sha512 = '30d24f7461d459dcbd04e506bb74e487a92748ed411878aacf7388a79ac5b73f968569f43385c9f12c669a5c0b0295d3083a8a4f3ab1be1bb826b3a15ec1f029'
 }
 
 task untarBinutils (type: Copy) {
@@ -99,9 +100,13 @@ task cleanBinUtils(type:Exec) {
 cleanBinUtils.outputs.upToDateWhen {false}
 clean.finalizedBy(cleanBinUtils)
 
+// Downloads sourceUrl and checks it against the release's published SHA-512 (its sha512.sum)
 class Downloader extends DefaultTask {
     @Input
     String sourceUrl
+
+    @Input
+    String sha512
 
     @OutputFile
     File target
@@ -109,6 +114,13 @@ class Downloader extends DefaultTask {
     @TaskAction
     void download() {
         ant.get(src: sourceUrl, dest: target)
+        def digest = java.security.MessageDigest.getInstance('SHA-512')
+        target.eachByte(65536) { buffer, length -> digest.update(buffer, 0, length) }
+        def actual = digest.digest().encodeHex().toString()
+        if (actual != sha512.toLowerCase()) {
+            target.delete()
+            throw new GradleException("${target.name} doesn't match its published SHA-512: expected ${sha512}, got ${actual}")
+        }
     }
 }
 

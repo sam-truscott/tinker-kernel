@@ -96,6 +96,12 @@ typedef struct l2_tbl
 #define PAGE_ENTRY_ALIGNMENT 4 * 1024
 #define ARM_TTBR_BASE_MASK 0xFFFFC000u
 
+#define ARM_SCTLR_MMU 0x1u
+#define ARM_SCTLR_DCACHE 0x4u
+#define ARM_SCTLR_ICACHE 0x1000u
+/* selects the ARMv6 extended page table format used by this file */
+#define ARM_SCTLR_XP 0x800000u
+
 // mmu_privilege_t -> AP
 static const uint8_t ap_bits[4] =
 {
@@ -124,6 +130,16 @@ static return_t arm_unmap_range(
 		const uint64_t end);
 
 static bool_t arm_lvl1_has_execute(const uint32_t lvl1);
+
+static inline void arm_set_cp15_c1(const uint32_t sctlr)
+{
+	asm volatile("mcr p15, 0, %[sctlr], c1, c0, 0" :: [sctlr]"r" (sctlr) : "memory");
+}
+
+static inline void arm_set_translation_control(const uint32_t ctl)
+{
+	asm volatile("mcr p15, 0, %[ctl], c2, c0, 2" :: [ctl]"r" (ctl) : "memory");
+}
 
 static bool_t arm_lvl1_in_use(const uint32_t lvl1);
 
@@ -701,45 +717,26 @@ static return_t arm_unmap_range(
 	return ret;
 }
 
-#pragma GCC optimize ("-O0")
-
 void arm_invalidate_all_tlbs(void)
 {
-	asm volatile("mov r0, #0x0");
-	asm volatile("mcr p15, 0, r0, c8, c5, 0");	// invalidate instruction
-	asm volatile("mcr p15, 0, r0, c8, c6, 0");	// invalidate data
-	asm volatile("mcr p15, 0, r0, c8, c7, 0");	// invalidate unified
+	const uint32_t zero = 0;
+	asm volatile(
+			"mcr p15, 0, %[zero], c8, c5, 0\n\t"	/* instruction */
+			"mcr p15, 0, %[zero], c8, c6, 0\n\t"	/* data */
+			"mcr p15, 0, %[zero], c8, c7, 0"		/* unified */
+			:: [zero]"r" (zero) : "memory");
 }
 
 void arm_disable_mmu(void)
 {
-	asm volatile("mrc p15, 0, r0, c1, c0, 0");
-	asm volatile("ldr r1, =0x1005");
-	asm volatile("bic r0, r0, r1");		// disable Instruction & Data cache, disable MMU
-	asm volatile("mcr p15, 0, r0, c1, c0, 0");
+	arm_set_cp15_c1(arm_get_cp15_c1() & ~(ARM_SCTLR_MMU | ARM_SCTLR_DCACHE | ARM_SCTLR_ICACHE));
 }
 
 void arm_enable_mmu(const bool_t cache)
 {
 	// the domain access register is set by the caller (client mode, so AP bits apply)
-	asm volatile("mrc p15, 0, r0, c1, c0, 0");
-	// XP (bit 23) selects the ARMv6 extended page table format used by this file
-	if (cache)
-	{
-		asm volatile("ldr r1, =0x801005");
-	}
-	else
-	{
-		asm volatile("ldr r1, =0x800001");
-	}
-	asm volatile("orr r0, r0, r1");			// enable Instruction & Data cache, enable MMU
-	asm volatile("mcr p15, 0, r0, c1, c0, 0");
-}
-
-static inline void arm_set_translation_control(const uint32_t ctl)
-{
-	(void)ctl;
-	asm volatile("mcr p15, 0, r0, c2, c0, 2"); 	// TTBCR, r0 -> ctl
+	const uint32_t caches = cache ? (ARM_SCTLR_DCACHE | ARM_SCTLR_ICACHE) : 0u;
+	arm_set_cp15_c1(arm_get_cp15_c1() | ARM_SCTLR_XP | ARM_SCTLR_MMU | caches);
 }
 
 void arm_set_domain_access_register(const uint32_t dar)
@@ -749,9 +746,8 @@ void arm_set_domain_access_register(const uint32_t dar)
 
 void arm_set_translation_table_base(tgt_pg_tbl_t * const base)
 {
-	(void)base;
-	asm volatile("" ::: "memory");
-	asm volatile("mcr p15, 0, r0, c2, c0, 0");	// TTBR0, r0 -> base
+	/* the memory clobber makes the page table writes land before the switch */
+	asm volatile("mcr p15, 0, %[base], c2, c0, 0" :: [base]"r" (base) : "memory");
 	arm_set_translation_control(0);
 }
 

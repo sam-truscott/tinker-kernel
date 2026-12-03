@@ -14,6 +14,8 @@
 
 char * util_strcpy (char * destination, const char * source, const uint32_t max)
 {
-	util_memcpy(destination, source, util_strlen(source, max));
+	const uint32_t length = util_strlen(source, max);
+	util_memcpy(destination, source, length);
+	destination[length] = '\0';
 	return destination;
 }
