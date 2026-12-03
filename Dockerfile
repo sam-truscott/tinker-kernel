@@ -27,15 +27,20 @@ ARG JOBS=
 
 WORKDIR /src
 COPY gradle gradle
-COPY gradlew settings.gradle build.gradle gradle.properties ./
+COPY gradlew gradle.properties ./
+# Toolchain-only settings and build files, so adding a subproject or changing the compiler flags
+# doesn't rebuild the toolchain; the real ones arrive with the final copy
+COPY docker/toolchain-settings.gradle settings.gradle
+COPY docker/toolchain-build.gradle build.gradle
 RUN chmod +x gradlew
 
 # One stage per layer so a failure late in the build doesn't throw away the earlier stages. Sources
 # are copied just before the stage that reads them, so a change only rebuilds from that point on:
 # newlib is built with the Tinker API, so a change to the API sources it copies (the files listed
 # in newlib/build.gradle, keep these in step) rebuilds newlib, gcc stage 3 and the weave, but not
-# binutils, gcc stage 1 or gdb. Other kernel/base/arch changes only re-run the weave. The other
-# subprojects are absent until the final copy.
+# binutils, gcc stage 1 or gdb. Other kernel/base/arch changes, and changes to the root
+# settings.gradle or build.gradle, only re-run the weave. The other subprojects are absent until
+# the final copy.
 COPY binutils binutils
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallBintutilsArm
 COPY gcc gcc
