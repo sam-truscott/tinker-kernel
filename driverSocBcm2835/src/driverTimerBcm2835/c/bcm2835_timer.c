@@ -23,6 +23,10 @@
 #define CLOCK_TIMER_COMPARE_1 0x10
 #define CLOCK_TIMER_COMPARE_2 0x14
 #define CLOCK_TIMER_COMPARE_3 0x18
+#define CLOCK_UPPER_OFFSET 8
+#define CLOCK_READ_ATTEMPTS 3
+#define COMPARE_MIN_LEAD_US 10
+#define COMPARE_ATTEMPTS 8
 
 typedef struct
 {
@@ -31,6 +35,19 @@ typedef struct
 	void * base;
 	void * param;
 } bcm2835_timer_usr_data_t;
+
+static void bcm2835_timer_set_compare(
+		const bcm2835_timer_usr_data_t * const data,
+		const uint8_t offset,
+		const uint64_t target_us);
+
+static uint64_t bcm2835_read_counter(void * const base);
+
+static uint64_t bcm2835_time_as_us(const tinker_time_t * const time)
+{
+	return ((uint64_t)(uint32_t)time->seconds * ONE_SECOND_AS_US)
+			+ ((uint32_t)time->nanoseconds / ONE_NS_AS_US);
+}
 
 static void bcm2835_timer_setup(
 		const timer_param_t usr_data,
@@ -71,7 +88,7 @@ static void bcm2835_timer_setup(
 							data->instance, data->base, CONTROL_OFFSET, old_control, new_control);
 				}
 			}
-			const uint32_t timeAsUs = tinker_timer_get_microseconds(timeout);
+			const uint64_t target_us = bcm2835_time_as_us(timeout);
 #if defined (KERNEL_DEBUGGING)
 			if (is_debug_enabled(TIMER))
 			{
@@ -80,11 +97,11 @@ static void bcm2835_timer_setup(
 						data->instance,
 						data->base,
 						offset,
-						timeAsUs,
+						(uint32_t)target_us,
 						current);
 			}
 #endif
-			out_u32((uint32_t*)(((uint8_t*)data->base) + offset), timeAsUs);
+			bcm2835_timer_set_compare(data, offset, target_us);
 		}
 	}
 }
@@ -198,21 +215,8 @@ void bcm2835_get_timer(mem_pool_info_t * const pool, timer_t * const timer, void
 
 static uint64_t bcm2835_get_time(void * const user_data)
 {
-	//volatile uint64_t * const timer = (volatile uint64_t*)((uint8_t*)user_data + CLOCK_OFFSET);
-	uint32_t timer_upper1 = in_u32((uint32_t *)(((uint8_t*)user_data + CLOCK_OFFSET + CLOCK_OFFSET)));
-	uint32_t timer_lower = in_u32((uint32_t *)(((uint8_t*)user_data + CLOCK_OFFSET)));
-	uint32_t timer_upper2 = in_u32((uint32_t *)(((uint8_t*)user_data + CLOCK_OFFSET + CLOCK_OFFSET)));
-	while (timer_upper1 != timer_upper2)
-	{
-		timer_upper1 = in_u32((uint32_t *)((uint8_t*)user_data + CLOCK_OFFSET + CLOCK_OFFSET));
-		timer_lower = in_u32((uint32_t *)((uint8_t*)user_data + CLOCK_OFFSET));
-		timer_upper2 = in_u32((uint32_t *)((uint8_t*)user_data + CLOCK_OFFSET + CLOCK_OFFSET));
-	}
-	uint64_t timer = timer_upper1;
-	timer = timer << 32;
-	timer += timer_lower;
 	// 1Mhz timer
-	return (timer * 1000);
+	return bcm2835_read_counter(user_data) * ONE_US_AS_NANOSECONDS;
 }
 
 clock_device_t * bcm2835_get_clock(void * const base_address, mem_pool_info_t * const pool)
@@ -226,4 +230,50 @@ clock_device_t * bcm2835_get_clock(void * const base_address, mem_pool_info_t * 
 		clock->get_time = bcm2835_get_time;
 	}
 	return clock;
+}
+
+/* the upper half is read either side of the lower half to catch a carry between them */
+static uint64_t bcm2835_read_counter(void * const base)
+{
+	uint32_t upper = in_u32((uint32_t*)((uint8_t*)base + CLOCK_UPPER_OFFSET));
+	uint32_t lower = 0;
+	for (uint32_t attempt = 0 ; attempt < CLOCK_READ_ATTEMPTS ; attempt++)
+	{
+		lower = in_u32((uint32_t*)((uint8_t*)base + CLOCK_OFFSET));
+		const uint32_t upper_again = in_u32((uint32_t*)((uint8_t*)base + CLOCK_UPPER_OFFSET));
+		if (upper_again == upper)
+		{
+			break;
+		}
+		upper = upper_again;
+	}
+	return ((uint64_t)upper << 32) | lower;
+}
+
+/*
+ * a compare only matches when the counter equals it, so a time that has
+ * already passed wouldn't match until the counter wraps (~71 minutes); such
+ * times are moved just ahead, and moved again if the counter overtook the write
+ */
+static void bcm2835_timer_set_compare(
+		const bcm2835_timer_usr_data_t * const data,
+		const uint8_t offset,
+		const uint64_t target_us)
+{
+	uint32_t lead_us = COMPARE_MIN_LEAD_US;
+	for (uint32_t attempt = 0 ; attempt < COMPARE_ATTEMPTS ; attempt++)
+	{
+		const uint64_t now_us = bcm2835_read_counter(data->base);
+		const uint64_t compare_us = (target_us > now_us + lead_us) ? target_us : now_us + lead_us;
+		out_u32((uint32_t*)(((uint8_t*)data->base) + offset), (uint32_t)compare_us);
+		/* the counter is read before the status so a match between the two reads isn't missed */
+		const bool_t passed = bcm2835_read_counter(data->base) >= compare_us;
+		const uint32_t control = in_u32((uint32_t*)(((uint8_t*)data->base) + CONTROL_OFFSET));
+		if (!passed || (control & (1 << data->instance)))
+		{
+			return;
+		}
+		lead_us *= 2;
+	}
+	debug_print(TIMER, "BCM2835: Timer instance %d could not be set ahead of the counter\n", data->instance);
 }
