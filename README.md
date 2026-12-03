@@ -165,16 +165,16 @@ Use `bspRaspberryPi/build/exe/armRaspPi/debug/armRaspPi` for the Pi 1 kernel.
 The image is the kernel as a raw binary (from 0x8000, where the Pi firmware loads 'kernel.img') followed by an application table at the word aligned end of the kernel (`__text_end`):
 
 * word 0: bytes from the start of the table to the end of the last application (0 if there are none)
-* words 1..n: offset of each application ELF from the start of the table
-* word n+1: 0
+* for each application: a word with the offset of its ELF from the start of the table, then its name in 32 bytes (the file name, cut to 31 characters, zero padded)
+* a final word of 0
 
-Applications are page aligned in the image. At start-up the kernel loads each ELF as a process and starts its memory pool after the last application.
+Applications are page aligned in the image. At start-up the kernel loads each ELF as a process named after its file and starts its memory pool after the last application.
 
 To boot the image in QEMU it must be loaded at 0x8000 like the Pi firmware does, so use `-bios`, not `-kernel` (`-kernel` places a raw image at 0x10000):
 
     qemu-system-arm -bios kernel.img -machine raspi2b -serial stdio -display none -no-reboot
 
-The app prints `hello world` and exits. The kernel shell's `procs` command lists running processes; apps are named `app`.
+The app prints `hello world` and exits. The kernel shell's `procs` command lists running processes; apps are named after their file.
 
 # Hello World (no C library)
 

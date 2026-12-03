@@ -29,10 +29,19 @@
 /*
  * utilBuilder appends an app table at the word aligned end of the kernel image:
  *   word 0:      bytes from the table start to the end of the last app (0 if none)
- *   word 1..n:   offset of each app ELF from the table start
- *   word n + 1:  0
+ *   per app:     a word with the offset of the app ELF from the table start,
+ *                then its name (APP_NAME_LENGTH bytes, zero terminated)
+ *   last:        a word of 0
  * The apps stay below the memory pool so they survive it being zeroed.
  */
+#define APP_NAME_LENGTH 32
+
+typedef struct app_entry_t
+{
+	mem_t offset;
+	char name[APP_NAME_LENGTH];
+} app_entry_t;
+
 static mem_t app_table_start(void)
 {
 	return (bsp_get_usable_memory_start() + (sizeof(mem_t) - 1)) & ~(mem_t)(sizeof(mem_t) - 1);
@@ -44,16 +53,19 @@ static void load_processes(
 		const process_t * const kernel_process)
 {
 	const mem_t payload_size = *(const mem_t*)app_table;
-	const mem_t * app_offset = ((const mem_t*)app_table) + 1;
-	while (*app_offset)
+	const app_entry_t * entry = (const app_entry_t*)(app_table + sizeof(mem_t));
+	while (entry->offset)
 	{
-		const mem_t app_end = app_offset[1] ? app_offset[1] : payload_size;
-		kernel_assert("App outside of the payload", *app_offset < app_end && app_end <= payload_size);
-		debug_print(ELF_LOADER, "Loader: Loading app at %8x\n", app_table + *app_offset);
-		const return_t elf_error = load_elf(loader, kernel_process, (void*) (app_table + *app_offset), app_end - *app_offset, "app", BOOT_APP_PRIORITY, 0);
+		const mem_t app_end = entry[1].offset ? entry[1].offset : payload_size;
+		kernel_assert("App outside of the payload", entry->offset < app_end && app_end <= payload_size);
+		char name[APP_NAME_LENGTH];
+		util_memset(name, 0, APP_NAME_LENGTH);
+		util_strcpy(name, entry->name, APP_NAME_LENGTH - 1);
+		debug_print(ELF_LOADER, "Loader: Loading %s at %8x\n", name, app_table + entry->offset);
+		const return_t elf_error = load_elf(loader, kernel_process, (void*) (app_table + entry->offset), app_end - entry->offset, name, BOOT_APP_PRIORITY, 0);
 		debug_print(ELF_LOADER, "Loader: Loading result: %d\n", elf_error);
 		kernel_assert("Failed to load ELF", elf_error == NO_ERROR);
-		app_offset++;
+		entry++;
 	}
 }
 

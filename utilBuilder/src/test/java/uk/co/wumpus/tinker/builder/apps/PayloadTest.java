@@ -68,18 +68,51 @@ public class PayloadTest {
 
 		final ByteBuffer data = ByteBuffer.wrap(Files.readAllBytes(image.toPath())).order(ByteOrder.LITTLE_ENDIAN);
 		final int tableStart = 4100; /* kernel padded to a word */
+		final int entry = Payload.ENTRY_SIZE;
 		Assert.assertEquals(0, data.get(4099));
 		final int app1Start = 8192;
 		final int app2Start = 16384; /* 8192 + 5000 rounded up to a page */
 		Assert.assertEquals(app2Start + 10 - tableStart, data.getInt(tableStart));
 		Assert.assertEquals(app1Start - tableStart, data.getInt(tableStart + 4));
-		Assert.assertEquals(app2Start - tableStart, data.getInt(tableStart + 8));
-		Assert.assertEquals(0, data.getInt(tableStart + 12));
+		Assert.assertEquals(app2Start - tableStart, data.getInt(tableStart + 4 + entry));
+		Assert.assertEquals(0, data.getInt(tableStart + 4 + (2 * entry)));
+		Assert.assertEquals(truncated(app1File.getName()), name(data, tableStart + 8));
+		Assert.assertEquals(truncated(app2File.getName()), name(data, tableStart + 8 + entry));
 		Assert.assertEquals(0x22, data.get(app1Start));
 		Assert.assertEquals(0x22, data.get(app1Start + 4999));
 		Assert.assertEquals(0, data.get(app1Start + 5000));
 		Assert.assertEquals(0x33, data.get(app2Start));
 		Assert.assertEquals(app2Start + 10, data.capacity());
+	}
+
+	private static String truncated(final String name) {
+		return name.substring(0, Math.min(name.length(), Payload.NAME_LENGTH - 1));
+	}
+
+	private static String name(final ByteBuffer data, final int offset) {
+		final StringBuilder name = new StringBuilder();
+		for (int i = 0; i < Payload.NAME_LENGTH && data.get(offset + i) != 0; i++) {
+			name.append((char) data.get(offset + i));
+		}
+		return name.toString();
+	}
+
+	@Test
+	public void testEntryNames() throws Exception {
+		final Application unnamed = Mockito.mock(Application.class);
+		final Application empty = Mockito.mock(Application.class);
+		Mockito.when(empty.getName()).thenReturn("");
+		final Application longName = Mockito.mock(Application.class);
+		Mockito.when(longName.getName()).thenReturn("a".repeat(100));
+		final Application named = Mockito.mock(Application.class);
+		Mockito.when(named.getName()).thenReturn("elfWriteCodeTest");
+		Assert.assertEquals(Payload.DEFAULT_NAME, new String(Payload.entryName(unnamed), 0, 3));
+		Assert.assertEquals(Payload.NAME_LENGTH, Payload.entryName(unnamed).length);
+		Assert.assertEquals(Payload.DEFAULT_NAME, new String(Payload.entryName(empty), 0, 3));
+		final byte[] truncated = Payload.entryName(longName);
+		Assert.assertEquals('a', truncated[Payload.NAME_LENGTH - 2]);
+		Assert.assertEquals(0, truncated[Payload.NAME_LENGTH - 1]);
+		Assert.assertEquals("elfWriteCodeTest", new String(Payload.entryName(named), 0, 16));
 	}
 
 	@Test
