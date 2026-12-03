@@ -8,6 +8,7 @@
  */
 
 #include "loader/loader.h"
+#include "loader/loader_access.h"
 #include "elfload.h"
 #include "utils/util_memcpy.h"
 #include "utils/util_memset.h"
@@ -44,6 +45,10 @@ static bool fpread(el_ctx *ctx, void *dest, size_t nb, size_t offset)
 	util_memcpy(dest, (const uint8_t*)loader->current_data + offset, nb);
 	return true;
 }
+
+static uint32_t loader_segment_flags(
+		el_ctx * const ctx,
+		const Elf_Phdr * const segment);
 
 static bool_t loader_segment_allowed(const mem_t vaddr, const mem_t size)
 {
@@ -213,25 +218,10 @@ return_t load_elf(
 					current_part->virt = addr.p_vaddr;
 					current_part->size = addr.p_memsz;
 					current_part->mem_type = MEM_RANDOM_ACCESS_MEMORY;
-					current_part->priv = MEM_ALL_ACCESS;
+					/* user only: the kernel never runs code from a user segment, so PXN can cover it */
+					current_part->priv = MEM_USER_ACCESS;
 					util_strcpy(current_part->name, name, 32);
-					// TODO add exec
-					if (addr.p_flags & PF_X)
-					{
-						current_part->access = MEM_READ_WRITE;
-					}
-					else if (addr.p_flags & PF_W)
-					{
-						current_part->access = MEM_READ_WRITE;
-					}
-					else if (addr.p_flags & PF_R)
-					{
-						current_part->access = MEM_READ_ONLY;
-					}
-					else
-					{
-						current_part->access = MEM_NO_ACCESS;
-					}
+					current_part->access = loader_access_for_flags(loader_segment_flags(&ctx, &addr));
 					current_part->next = NULL;
 					if (first_part == NULL)
 					{
@@ -286,4 +276,26 @@ return_t load_elf(
 		mem_free(loader->pool, buffer);
 	}
 	return ret;
+}
+
+/* the segment's flags plus those of every segment it shares a page with, so each page gets the union */
+static uint32_t loader_segment_flags(
+		el_ctx * const ctx,
+		const Elf_Phdr * const segment)
+{
+	uint32_t flags = segment->p_flags;
+	Elf_Phdr other;
+	unsigned index = 0;
+	while (el_findphdr(ctx, &other, PT_LOAD, &index) == EL_OK && index != (unsigned)-1)
+	{
+		flags = loader_flags_for_shared_pages(
+				segment->p_vaddr,
+				segment->p_memsz,
+				flags,
+				other.p_vaddr,
+				other.p_memsz,
+				other.p_flags);
+		index++;
+	}
+	return flags;
 }

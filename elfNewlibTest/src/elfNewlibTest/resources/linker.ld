@@ -28,7 +28,7 @@ SECTIONS{
         *(.ARM.exidx*)
     }
 
-    /* data */
+    /* the writable sections start on a new page so no page is both writable and executable */
     .data ALIGN (0x1000) : {
         *(.data*)
         *(.got*)
