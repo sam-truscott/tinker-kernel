@@ -2,8 +2,9 @@ apply plugin: 'assembler'
 apply plugin: 'c'
 
 task downloadNewlib(type: Downloader) {
-    sourceUrl = 'ftp://sourceware.org/pub/newlib/newlib-2.5.0.tar.gz'
+    sourceUrl = 'https://sourceware.org/pub/newlib/newlib-2.5.0.tar.gz'
     target = file('newlib-2.5.0.tar.gz')
+    sha512 = '4c99e8dfcb4a7ad0769b9e173ff06628d82e4993ef87d3adf9d6b5578626b14de81b4b3c5f0673ddbb49dc9f3d3628f9f8d4432dcded91f5cd3d27b7d44343cd'
 }
 
 task untarNewlib (type: Copy) {
@@ -116,9 +117,13 @@ task cleanNewLib(type:Exec) {
 cleanNewLib.outputs.upToDateWhen {false}
 clean.finalizedBy(cleanNewLib)
 
+// Downloads sourceUrl and checks it against the release's published SHA-512 (its sha512.sum)
 class Downloader extends DefaultTask {
     @Input
     String sourceUrl
+
+    @Input
+    String sha512
 
     @OutputFile
     File target
@@ -126,6 +131,13 @@ class Downloader extends DefaultTask {
     @TaskAction
     void download() {
         ant.get(src: sourceUrl, dest: target)
+        def digest = java.security.MessageDigest.getInstance('SHA-512')
+        target.eachByte(65536) { buffer, length -> digest.update(buffer, 0, length) }
+        def actual = digest.digest().encodeHex().toString()
+        if (actual != sha512.toLowerCase()) {
+            target.delete()
+            throw new GradleException("${target.name} doesn't match its published SHA-512: expected ${sha512}, got ${actual}")
+        }
     }
 }
 

@@ -4,6 +4,7 @@ apply plugin: 'c'
 task downloadGcc(type: Downloader) {
     sourceUrl = 'https://mirrorservice.org/sites/sourceware.org/pub/gcc/releases/gcc-16.1.0/gcc-16.1.0.tar.xz'
     target = file('gcc-16.1.0.tar.xz')
+    sha512 = 'b3454958891ab47e1e5b6cb9396c0ad3b04f32fe2a7bf1153a143f21013fdb6b295ca94c98964698a688e4c1d7555ffd8ffbc20187507cce6b1c32cbcc09897a'
 }
 
 task untarGcc (type:Exec) {
@@ -216,9 +217,13 @@ task cleanGcc(type:Exec) {
 cleanGcc.outputs.upToDateWhen {false}
 clean.finalizedBy(cleanGcc)
 
+// Downloads sourceUrl and checks it against the release's published SHA-512 (its sha512.sum)
 class Downloader extends DefaultTask {
     @Input
     String sourceUrl
+
+    @Input
+    String sha512
 
     @OutputFile
     File target
@@ -226,6 +231,13 @@ class Downloader extends DefaultTask {
     @TaskAction
     void download() {
         ant.get(src: sourceUrl, dest: target)
+        def digest = java.security.MessageDigest.getInstance('SHA-512')
+        target.eachByte(65536) { buffer, length -> digest.update(buffer, 0, length) }
+        def actual = digest.digest().encodeHex().toString()
+        if (actual != sha512.toLowerCase()) {
+            target.delete()
+            throw new GradleException("${target.name} doesn't match its published SHA-512: expected ${sha512}, got ${actual}")
+        }
     }
 }
 

@@ -17,12 +17,22 @@
 #include "utils/util_memcpy.h"
 #include "utils/hash/basic_hashes.h"
 
+/* 0 is never handed out and INVALID_OBJECT_ID, as an object_number_t, can't be an id */
+#define OBJECT_ID_FIRST 1u
+#define OBJECT_ID_LAST ((object_number_t)INVALID_OBJECT_ID - 1u)
+#define OBJECT_ID_COUNT (OBJECT_ID_LAST - OBJECT_ID_FIRST + 1u)
+
 typedef struct object_table_t
 {
 	mem_pool_info_t * pool;
 	map_t * the_map;
 	object_number_t next_id;
 } object_table_internal_t;
+
+static inline object_number_t obj_following_id(const object_number_t id)
+{
+	return (id >= OBJECT_ID_LAST) ? (object_number_t)OBJECT_ID_FIRST : (object_number_t)(id + 1u);
+}
 
 object_table_t * obj_table_create(mem_pool_info_t * const pool)
 {
@@ -78,16 +88,16 @@ return_t obj_add_object(
 
 	if (t && obj)
 	{
-		/* find the next suitable object id to use */
+		/* search up from the last id handed out, wrapping round, so a freed id isn't reused sooner than needed */
 		object_number_t id = t->next_id;
-		const uint32_t tc = map_capacity(t->the_map);
-		for ( ; id != tc ; id++ )
+		for (uint32_t attempt = 0 ; attempt < OBJECT_ID_COUNT ; attempt++)
 		{
-			if ( !map_contains_key(t->the_map, &id) )
+			if (!map_contains_key(t->the_map, &id))
 			{
 				id_ok = true;
 				break;
 			}
+			id = obj_following_id(id);
 		}
 
 		/* now create an allocate the object */
@@ -99,7 +109,7 @@ return_t obj_add_object(
 			}
 			else
 			{
-				t->next_id = id + 1;
+				t->next_id = obj_following_id(id);
 				*objno = id;
 			}
 		}
