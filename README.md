@@ -95,7 +95,7 @@ You should then have a toolchain in 'arm-eabi'. To install it elsewhere pass `-P
 
 ## Docker image
 
-The `Dockerfile` builds the arm-eabi toolchain above (including `weaveApiArm` and gdb) into `/opt/tinker`, along with a JDK, host gcc and `qemu-system-arm`, so the kernel, test programs and utilBuilder can be built and run under QEMU without building the toolchain. GitHub Actions builds it natively for amd64 and arm64 and publishes a multi-arch `ghcr.io/sam-truscott/tinker-kernel-toolchain` when the toolchain build files or the Tinker API (`api`, `base`, `archArm`) change on master; the Dockerfile weaves the API last so such a change reuses the cached gcc/newlib/gdb layers.
+The `Dockerfile` builds the arm-eabi toolchain above (including `weaveApiArm` and gdb) into `/opt/tinker`, along with a JDK, host gcc and `qemu-system-arm`, so the kernel, test programs and utilBuilder can be built and run under QEMU without building the toolchain. GitHub Actions builds it natively for amd64 and arm64 and publishes a multi-arch `ghcr.io/sam-truscott/tinker-kernel-toolchain` when the toolchain build files or the Tinker API (`api`, `base`, `archArm`) change on master; the Dockerfile weaves the API last so such a change reuses the cached binutils, gcc stage 1 and gdb layers.
 
     docker build -t tinker-toolchain .        # or: docker pull ghcr.io/sam-truscott/tinker-kernel-toolchain
     docker run --rm -it -v "$PWD":/work tinker-toolchain
