@@ -33,6 +33,8 @@ typedef struct process_t
 	struct process_t *		parent;
 	mem_t					charged;
 	mem_t					budget;
+	/* registry entries it owns, limited to MAX_NAMED_OBJECTS_PER_PROCESS */
+	uint32_t				named_objects;
 	object_table_t *		object_table;
 	/* allocated up front so exiting never needs memory from a full pool */
 	map_it_t *				exit_iterator;

@@ -137,6 +137,11 @@
 #define MAX_SHARED_OBJECT_NAME_LENGTH 64
 
 /**
+ * The maximum number of shared (named) objects a user process may own
+ */
+#define MAX_NAMED_OBJECTS_PER_PROCESS 64
+
+/**
  * The stack size for timers TODO replace with argument?
  */
 #define TIMER_STACK_SIZE 1024

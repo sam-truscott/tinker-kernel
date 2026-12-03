@@ -18,7 +18,7 @@
 
 typedef struct registry_entry
 {
-	const process_t * process;
+	process_t * process;
 	object_number_t objno;
 	tinker_object_access_t access;
 } registry_entry_t;
@@ -76,12 +76,16 @@ registry_t * registry_create(mem_pool_info_t * const pool)
 return_t regsitery_add(
 		registry_t * const reg,
 		const char * const name,
-		const process_t * const process,
+		process_t * const process,
 		const object_number_t number,
 		const tinker_object_access_t access)
 {
 	return_t ret = NO_ERROR;
 	debug_print(REGISTRY, "Registry: Adding entry %s with object %d from process %x\n", name, number, process);
+	if (!process)
+	{
+		return PARAMETERS_NULL;
+	}
 	if (!registry_access_is_valid(access))
 	{
 		return PARAMETERS_INVALID;
@@ -94,9 +98,15 @@ return_t regsitery_add(
 
 		if (!map_contains_key(reg->registry, key))
 		{
+			/* entries come from the kernel's pool, so each process may only own so many */
+			if (!process_reserve_named_object(process))
+			{
+				return OUT_OF_MEMORY;
+			}
 			registry_entry_t * const entry = mem_alloc(reg->pool, sizeof(registry_entry_t));
 			if (!entry)
 			{
+				process_release_named_object(process);
 				return OUT_OF_MEMORY;
 			}
 			util_memset(entry, 0, sizeof(registry_entry_t));
@@ -108,6 +118,7 @@ return_t regsitery_add(
 			if (!added)
 			{
 				mem_free(reg->pool, entry);
+				process_release_named_object(process);
 				ret = OBJECT_NOT_ADDED_TO_REGISTRY;
 			}
 			else
@@ -251,6 +262,7 @@ return_t registry_remove(
 		{
 			if (map_remove(reg->registry, key))
 			{
+				process_release_named_object(entry->process);
 				mem_free(reg->pool, entry);
 			}
 			else

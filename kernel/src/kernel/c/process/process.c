@@ -97,6 +97,29 @@ void process_release_memory(process_t * const process, const mem_t size)
 	process->budget += size;
 }
 
+bool_t process_reserve_named_object(process_t * const process)
+{
+	if (!process || (!process->kernel_process && process->named_objects >= MAX_NAMED_OBJECTS_PER_PROCESS))
+	{
+		return false;
+	}
+	process->named_objects++;
+	return true;
+}
+
+void process_release_named_object(process_t * const process)
+{
+	if (process && process->named_objects > 0)
+	{
+		process->named_objects--;
+	}
+}
+
+uint32_t process_get_named_objects(const process_t * const process)
+{
+	return process ? process->named_objects : 0;
+}
+
 void process_set_creator(
 		process_t * const process,
 		process_t * const parent,
