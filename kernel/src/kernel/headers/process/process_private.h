@@ -38,6 +38,8 @@ typedef struct process_t
 	map_it_t *				exit_iterator;
 	object_number_t			object_number;
 	bool_t					kernel_process;
+	/* the highest priority its threads, timers and child processes may have */
+	priority_t				max_priority;
 	tgt_mem_t				mem_info;
 	mem_section_t *			first_section;
 	char					image[MAX_PROCESS_IMAGE_LEN + 1];

@@ -41,6 +41,18 @@ const char * process_get_image(const process_t * const process);
 
 bool_t process_is_kernel(const process_t * const process);
 
+/* the highest priority the process's threads and timers may have, and that it may start processes at */
+priority_t process_get_max_priority(const process_t * const process);
+
+void process_set_max_priority(
+		process_t * const process,
+		const priority_t priority);
+
+/* PARAMETERS_OUT_OF_RANGE if priority is above the process's ceiling; kernel processes have none */
+return_t process_check_priority(
+		const process_t * const process,
+		const priority_t priority);
+
 object_number_t process_get_oid(const process_t * const process);
 
 void process_set_oid(

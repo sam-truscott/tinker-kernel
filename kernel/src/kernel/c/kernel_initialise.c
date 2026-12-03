@@ -38,7 +38,10 @@ static mem_t app_table_start(void)
 	return (bsp_get_usable_memory_start() + (sizeof(mem_t) - 1)) & ~(mem_t)(sizeof(mem_t) - 1);
 }
 
-static void load_processes(const mem_t app_table, loader_t* const loader)
+static void load_processes(
+		const mem_t app_table,
+		loader_t * const loader,
+		const process_t * const kernel_process)
 {
 	const mem_t payload_size = *(const mem_t*)app_table;
 	const mem_t * app_offset = ((const mem_t*)app_table) + 1;
@@ -47,7 +50,7 @@ static void load_processes(const mem_t app_table, loader_t* const loader)
 		const mem_t app_end = app_offset[1] ? app_offset[1] : payload_size;
 		kernel_assert("App outside of the payload", *app_offset < app_end && app_end <= payload_size);
 		debug_print(ELF_LOADER, "Loader: Loading app at %8x\n", app_table + *app_offset);
-		const return_t elf_error = load_elf(loader, (void*) (app_table + *app_offset), app_end - *app_offset, "app", 128, 0);
+		const return_t elf_error = load_elf(loader, kernel_process, (void*) (app_table + *app_offset), app_end - *app_offset, "app", BOOT_APP_PRIORITY, 0);
 		debug_print(ELF_LOADER, "Loader: Loading result: %d\n", elf_error);
 		kernel_assert("Failed to load ELF", elf_error == NO_ERROR);
 		app_offset++;
@@ -243,5 +246,5 @@ void kernel_initialise(void)
 			NULL);
 #endif /* KERNEL_SHELL */
 
-	load_processes(app_table, loader);
+	load_processes(app_table, loader, kernel_process);
 }

@@ -700,6 +700,7 @@ static return_t syscall_load_elf(
 	}
 	return load_elf(
 		handler->loader,
+		process,
 		data,
 		length,
 		image,

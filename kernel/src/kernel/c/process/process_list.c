@@ -204,6 +204,10 @@ return_t proc_create_process(
 	process_t * const creator = curr_thread ? thread_get_parent(curr_thread) : NULL;
 	/* processes started by the kernel are trusted, others pay from their creator's budget */
 	process_t * const parent = (creator && !process_is_kernel(creator)) ? creator : NULL;
+	if (ret == NO_ERROR && parent)
+	{
+		ret = process_check_priority(parent, priority);
+	}
 	const mem_t cost = process_memory_needed(meminfo) + image_size;
 	if (ret == NO_ERROR && parent && !process_reserve_memory(parent, cost))
 	{
@@ -223,6 +227,8 @@ return_t proc_create_process(
 				&proc);
 		if (ret == NO_ERROR)
 		{
+			/* the process can't give its threads or children more than it was started with */
+			process_set_max_priority(proc, priority);
 			object_t * process_obj = NULL;
 			ret = create_process_object(image, list, proc, process_obj);
 
@@ -289,6 +295,11 @@ return_t proc_create_thread(
 		object_t ** thread_object,
 		thread_t ** new_thread)
 {
+	const return_t allowed = process_check_priority(process, priority);
+	if (allowed != NO_ERROR)
+	{
+		return allowed;
+	}
 	/* allocate memory for thread from processes pool */
 	debug_print(PROCESS, "Process: Creating thread %s stack %8x\n", name, stack);
 	thread_t * const thread = thread_create(

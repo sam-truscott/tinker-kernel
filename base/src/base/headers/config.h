@@ -102,6 +102,12 @@
 #define MAX_PRIORITY 255
 
 /**
+ * The priority of the apps loaded at boot, and so the highest
+ * priority they (and the processes they start) may use
+ */
+#define BOOT_APP_PRIORITY 128
+
+/**
  * The name of the thread that's the entry point of the process
  */
 #define MAIN_THREAD_NAME "main"

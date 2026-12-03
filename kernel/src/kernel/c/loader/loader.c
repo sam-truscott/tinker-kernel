@@ -79,12 +79,18 @@ loader_t * loader_create(
 
 return_t load_elf(
 		loader_t * const loader,
+		const process_t * const creator,
 		const void * const data,
 		const mem_t length,
 		const char * const image,
 		const priority_t priority,
 		const uint32_t flags)
 {
+	const return_t allowed = process_check_priority(creator, priority);
+	if (allowed != NO_ERROR)
+	{
+		return allowed;
+	}
 	el_ctx ctx;
 	el_status status;
 	ctx.user_param = (void*)loader;

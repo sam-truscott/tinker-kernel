@@ -444,6 +444,34 @@ bool_t process_is_kernel(const process_t * const process)
 	return is_kernel;
 }
 
+priority_t process_get_max_priority(const process_t * const process)
+{
+	return process ? process->max_priority : 0;
+}
+
+void process_set_max_priority(
+		process_t * const process,
+		const priority_t priority)
+{
+	kernel_assert("process is null", process != NULL);
+	process->max_priority = priority;
+}
+
+return_t process_check_priority(
+		const process_t * const process,
+		const priority_t priority)
+{
+	if (!process)
+	{
+		return PARAMETERS_NULL;
+	}
+	if (process->kernel_process || priority <= process->max_priority)
+	{
+		return NO_ERROR;
+	}
+	return PARAMETERS_OUT_OF_RANGE;
+}
+
 mem_pool_info_t * process_get_mem_pool(const process_t * const process)
 {
 	mem_pool_info_t * pool = NULL;

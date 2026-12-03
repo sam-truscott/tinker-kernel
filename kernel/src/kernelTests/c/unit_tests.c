@@ -20,6 +20,7 @@
 #include "shell/test_kshell_line.h"
 #include "syscall/test_syscall.h"
 #include "process/test_vmem.h"
+#include "process/test_priority.h"
 
 #if defined(UNIT_TESTS)
 void run_unit_tests(void)
@@ -36,5 +37,6 @@ void run_unit_tests(void)
 	test_kshell_line();
 	test_syscall();
 	test_vmem();
+	test_priority();
 }
 #endif

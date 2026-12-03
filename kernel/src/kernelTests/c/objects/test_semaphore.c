@@ -154,6 +154,9 @@ void test_semaphore(void)
 			proc_create_process(list, "owner", "task", NULL, LOW, &meminfo, 0, NULL, 0, &owner_process) == NO_ERROR);
 	kernel_assert("user should be created",
 			proc_create_process(list, "user", "task", NULL, LOW, &meminfo, 0, NULL, 0, &user_process) == NO_ERROR);
+	/* their main threads stay LOW, but the tests add threads up to HIGH */
+	process_set_max_priority(owner_process, HIGH);
+	process_set_max_priority(user_process, HIGH);
 
 	test_holder_exits(reg, owner_process, user_process);
 	test_inherit_without_waking(reg, sch, owner_process, user_process);
