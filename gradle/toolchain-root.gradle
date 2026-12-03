@@ -1,0 +1,3 @@
+// Where the cross toolchains (arm-eabi/, aarch64-elf/) are installed and woven; override with -PtoolchainDir=...
+// Its own file so the Dockerfile's toolchain stages can use it without the root build.gradle.
+ext.toolchainRoot = (findProperty('toolchainDir') ?: rootDir.absolutePath).toString().replace('\\', '/')

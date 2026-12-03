@@ -1,0 +1,4 @@
+// build.gradle for the Dockerfile's toolchain stages: the toolchain projects only need the install
+// location, so a change to the compiler flags or platforms in the root build.gradle doesn't rebuild
+// the toolchain. The real build.gradle replaces it in the final copy.
+apply from: 'gradle/toolchain-root.gradle'

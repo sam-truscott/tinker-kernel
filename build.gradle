@@ -22,8 +22,7 @@ IDLE                0x00010000
 ELF_LOADER          0x00020000
 */
 
-// Where the cross toolchains (arm-eabi/, aarch64-elf/) are installed and woven; override with -PtoolchainDir=...
-ext.toolchainRoot = (findProperty('toolchainDir') ?: rootDir.absolutePath).toString().replace('\\', '/')
+apply from: 'gradle/toolchain-root.gradle'
 
 allprojects {
 	model {

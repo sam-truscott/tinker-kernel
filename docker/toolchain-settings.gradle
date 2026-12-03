@@ -1,0 +1,6 @@
+// settings.gradle for the Dockerfile's toolchain stages: only the toolchain projects, so adding a
+// kernel subproject doesn't rebuild the toolchain. The real settings.gradle replaces it in the final copy.
+include 'binutils'
+include 'gcc'
+include 'gdb'
+include 'newlib'
