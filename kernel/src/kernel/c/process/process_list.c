@@ -335,15 +335,16 @@ void proc_delete_proc(
 	if (list)
 	{
 		list_remove_item(list->process_list, process);
-		list_it_t * const it = list_it_create(list->process_list);
-		process_t * other = NULL;
-		bool_t more = it && list_it_get(it, &other);
-		while (more)
+		/* no iterator: it would need an allocation, and every child must lose its parent pointer */
+		const uint32_t count = list_size(list->process_list);
+		for (uint32_t index = 0 ; index < count ; index++)
 		{
-			process_forget_parent(other, process);
-			more = list_it_next(it, &other);
+			process_t * other = NULL;
+			if (list_get(list->process_list, index, &other) && other)
+			{
+				process_forget_parent(other, process);
+			}
 		}
-		list_it_delete(it);
 	}
 }
 
