@@ -220,6 +220,9 @@ These are the things I need to address in a rough order:
   * The kernel's own CODE part is declared read-only (no-execute) and only runs because the RWX RAM map is laid over it
   * Fix: map just what each process needs (kernel text read + execute, kernel data and heaps read/write, no execute) and drop the RWX RAM map in `kernel_initialise`; the kernel process's threads need the kernel text and data accessible at user level
   * Until then PXN on user-only code is the only barrier (ARMv7 only; the Pi 1 has no PXN)
+* Memory permissions have only been tested with the caches off, in QEMU
+  * No real Pi has run them, and QEMU's ARM1176 ignores XN, so Pi 1 execute-never is untested (the exec-from-heap boot check is Pi 2 only)
+  * With caches on, code the loader copies or an app writes needs a data cache clean and an instruction cache invalidate before it runs (`elfExecHeapTest` and `elfSharedPageTest` run words they just wrote), and a permission change needs a TLB invalidate for the megabyte or page
 * Kernel: Object lifetime across processes - registry holds raw `process_t*` + object number, pipes/semaphores/shm/timers reference each other with no refcount or generation; recurring use-after-free class (shm delete, semaphore dangling, timer UAF)
   * Fix centrally: refcounted objects or generation-tagged handles so stale handles fail cleanly
   * Object ids wrap round once the 16-bit range is used up, so a stale id can name a newer object in the same process; generation tags would catch that too
@@ -242,6 +245,20 @@ These are the things I need to address in a rough order:
 * Kernel: Syscalls cast priorities to 8 bits (`priority_t`) before the ceiling check, so an out-of-range value silently becomes a different priority instead of `PARAMETERS_OUT_OF_RANGE`
 * Kernel: The unwind paths added for allocation failures (`process_create`, `thread_create`, `arm_map_memory`) are mostly untested; only a few host tests force a failure
 * BSP: `bsp_pi.c` and `bsp_pi2.c` are largely duplicated - share the common parts
+* Loader: `loader_segment_overlaps` compares every `PT_LOAD` header with every other, reading each from the ELF, and the header count is only bounded by the file size - cap it (e.g. `LOADER_MAX_SEGMENTS`) before the loop if an untrusted ELF can reach `load_elf`
+* Loader: a zero-size `PT_LOAD` segment still produces a zero-size part - check `mem_sec_create` and the MMU accept it, or skip it
+* Loader: `loader_page_flags` ends its loop on an `(unsigned)-1` sentinel from `el_findphdr` rather than a count
+* Arch: `arm_map_memory` doesn't reject a range that runs past 4GB, so the 32-bit address casts wrap onto low addresses (the rollback wraps the same way)
+* Arch: `arm_map_page` overwrites an existing 4K entry without checking it, while `arm_map_section` refuses to replace a mapped megabyte, so the rollback of a failed `arm_map_memory` zeroes pages it overwrote, and any identical mapping that was already there, instead of restoring them (no caller maps over live pages today)
+* Arch: A section that replaces an empty coarse table leaves the table in the pool (one per megabyte at most), and an empty coarse table still marked PXN counts as a kernel-executable conflict (only if its pages were cleared outside `arm_unmap_range`)
+* Arch: `NO_PRIVILEGE` with a read-only access gives a reserved AP encoding (pre-existing)
+* Arch: The long statics in `arm_mmu.c` that predate the memory permissions work (`arm_split_section`, `arm_get_lvl2_table`, `arm_map_section`, `arm_map_page`) have no prototype at the top of the file
+* Kernel: `kernel_initialise` can't check that unmapping the first kernel RAM map worked (`tgt_unmap_memory` returns `void`), so a failure shows as the "Kernel RAM not mapped" assert on the map after it; `load_processes` walks the app table until a zero offset with no upper bound
+* Kernel: `loader_range_t` has no create/initialise function and `loader_free_parts` sits at the bottom of `loader.c` though it is short enough for the top
+* Tests: `loader_page_flags` and `loader_add_parts` are static and never run on the host, and `loader_split_segment` has no test for an unshared head with a shared tail on a two page segment or for a segment ending exactly on a page boundary beside a neighbour
+* utilBuilder: App names are written as US-ASCII, so a non-ASCII name becomes `?`; duplicate names aren't detected; a Windows style path on Linux isn't reduced to its file name; `PayloadTest` takes `ENTRY_SIZE` from `Payload` so a wrong constant isn't caught (hard-code 36), and it doesn't check the name padding is all zero or a non-ASCII name
+* CI: The boot checks match the abort line and the `Fatal Fault: process: <app>` line separately, so another process's permission abort satisfies the first; matching the pair across lines would tie them together
+* Apps: `elfNxTest/linker.ld` has no rule for `.ARM.exidx`/`.eh_frame` (orphans if a release build emits them), `elfLoaderTest/linker.ld` only matches `*(.data.*)` so a plain `.data` would be an orphan, and the `elfNxTest` apps are only built for `tinkerArm4Soft`
 
 ## Longer term
 
