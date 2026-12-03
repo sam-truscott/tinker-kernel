@@ -1,7 +1,7 @@
 /*
  *
  * TINKER Source Code
- * 
+ *
  *
  *  [2009] - [2013] Samuel Steven Truscott
  *  All Rights Reserved.
@@ -14,6 +14,8 @@
 #include "time_manager.h"
 
 typedef struct alarm_manager_t alarm_manager_t;
+
+typedef struct process_t process_t;
 
 typedef void (timer_callback)(tgt_context_t * const context, void * const param);
 
@@ -42,6 +44,7 @@ typedef struct
 
 typedef void* alarm_user_data_t;
 
+/* the alarm is removed before its callback is called, so the callback mustn't unset it */
 typedef void(alarm_call_back)(
 		alarm_manager_t * const am,
 		const uint32_t alarm_id,
@@ -49,28 +52,22 @@ typedef void(alarm_call_back)(
 
 typedef struct alarm_t alarm_t;
 
-alarm_t * alarm_create(
-		mem_pool_info_t * const pool,
-		const uint32_t id,
-		tinker_time_t * const alarm_time,
-		alarm_call_back * const callback,
-		const alarm_user_data_t user_data);
-
 alarm_manager_t * alarm_initialse(mem_pool_info_t * const pool, time_manager_t * const tm);
 
 void alarm_set_timer(alarm_manager_t * const am, timer_t * const timer);
 
 /**
  * Setup an alarm for a thread to a given call back
+ * @param owner The process the alarm is for, counted against its MAX_ALARMS_PER_PROCESS
  * @param timeout The timeout from now
  * @param call_back The call back routine to execute
  * @param usr_data Call back data
- * @param usr_data_size The size of the call back data
  * @param alarm_id The ID of the alarm incase we have to cancel it
- * @return Errors
+ * @return Errors, OUT_OF_MEMORY if the owner or the system has too many alarms
  */
 return_t alarm_set_alarm(
 		alarm_manager_t * const am,
+		process_t * const owner,
 		const tinker_time_t * const timeout,
 		alarm_call_back * const call_back,
 		const alarm_user_data_t usr_data,
@@ -85,7 +82,10 @@ return_t alarm_unset_alarm(
 		alarm_manager_t * const am,
 		const uint32_t alarm_id);
 
-void alarm_delete(alarm_t * const alarm);
+/* cancels every alarm the process set, so none outlives it */
+void alarm_unset_owner_alarms(
+		alarm_manager_t * const am,
+		const process_t * const owner);
 
 const tinker_time_t* alarm_get_time(const alarm_t * const alarm);
 

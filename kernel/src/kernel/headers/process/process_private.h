@@ -35,6 +35,8 @@ typedef struct process_t
 	mem_t					budget;
 	/* registry entries it owns, limited to MAX_NAMED_OBJECTS_PER_PROCESS */
 	uint32_t				named_objects;
+	/* alarms set for its sleeps and timers, limited to MAX_ALARMS_PER_PROCESS */
+	uint32_t				alarms;
 	object_table_t *		object_table;
 	/* allocated up front so exiting never needs memory from a full pool */
 	map_it_t *				exit_iterator;

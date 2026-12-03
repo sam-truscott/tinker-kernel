@@ -82,6 +82,13 @@ void process_release_named_object(process_t * const process);
 
 uint32_t process_get_named_objects(const process_t * const process);
 
+/* false once a user process has MAX_ALARMS_PER_PROCESS alarms set */
+bool_t process_reserve_alarm(process_t * const process);
+
+void process_release_alarm(process_t * const process);
+
+uint32_t process_get_alarms(const process_t * const process);
+
 /* parent (NULL if started by the kernel) is refunded charged bytes when the process exits */
 void process_set_creator(
 		process_t * const process,

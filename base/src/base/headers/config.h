@@ -158,6 +158,11 @@
 #define MAX_ALARMS 256
 
 /**
+ * The maximum number of alarms (sleeps and timers) a user process may have set
+ */
+#define MAX_ALARMS_PER_PROCESS 16
+
+/**
  * The maximum amount of padding to allow in printf-based (printp_out, debug_print)
  */
 #define MAX_PADDING 256

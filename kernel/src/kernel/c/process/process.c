@@ -120,6 +120,29 @@ uint32_t process_get_named_objects(const process_t * const process)
 	return process ? process->named_objects : 0;
 }
 
+bool_t process_reserve_alarm(process_t * const process)
+{
+	if (!process || (!process->kernel_process && process->alarms >= MAX_ALARMS_PER_PROCESS))
+	{
+		return false;
+	}
+	process->alarms++;
+	return true;
+}
+
+void process_release_alarm(process_t * const process)
+{
+	if (process && process->alarms > 0)
+	{
+		process->alarms--;
+	}
+}
+
+uint32_t process_get_alarms(const process_t * const process)
+{
+	return process ? process->alarms : 0;
+}
+
 void process_set_creator(
 		process_t * const process,
 		process_t * const parent,
@@ -666,6 +689,8 @@ void process_thread_exit(process_t * const process, thread_t * const thread)
 void process_exit(process_t * const process)
 {
 	kernel_assert("process_exit - check process is not null", process != NULL);
+	/* threads and timers cancel their own, this catches any left so none fires for a freed process */
+	alarm_unset_owner_alarms(process->alarm_manager, process);
 	// thread list - process should only die when this is empty
 	for (uint32_t i = 0 ; i < MAX_THREADS ; i++)
 	{

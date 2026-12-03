@@ -77,6 +77,7 @@ static void obj_timer_timeout(
 		const uint32_t alarm_id,
 		void * const usr_data)
 {
+	(void)am;
 	object_timer_t * const timer = (object_timer_t*)usr_data;
 	if (is_debug_enabled(TIMER))
 	{
@@ -93,8 +94,8 @@ static void obj_timer_timeout(
 		sch_notify_resume_thread(timer->scheduler, timer->callback_thread);
 		thread_set_context_param(timer->callback_thread, 0, (uint32_t)timer->callback);
 		thread_set_context_param(timer->callback_thread, 1, (uint32_t)timer->parameter);
+		/* the alarm manager has already removed the alarm */
 		timer->callback = NULL;
-		alarm_unset_alarm(am, alarm_id);
 	}
 }
 
@@ -150,6 +151,7 @@ return_t obj_create_timer(
 					};
 					result = alarm_set_alarm(
 							alarm_manager,
+							process,
 							&timeout,
 							obj_timer_timeout,
 							no,
