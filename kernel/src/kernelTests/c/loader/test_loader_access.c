@@ -25,6 +25,7 @@ static void test_loader_access_flags(void);
 static void test_loader_access_shared_page(void);
 static void test_loader_access_split_single(void);
 static void test_loader_access_split_shared(void);
+static void test_loader_access_overlap(void);
 
 static void test_loader_access_values(void)
 {
@@ -42,6 +43,7 @@ void test_loader_access(void)
 	test_loader_access_shared_page();
 	test_loader_access_split_single();
 	test_loader_access_split_shared();
+	test_loader_access_overlap();
 }
 
 static void test_loader_access_split_single(void)
@@ -135,4 +137,21 @@ static void test_loader_access_shared_page(void)
 			loader_flags_for_shared_pages(TEST_BASE, 0x800, code, TEST_BASE + (4 * TEST_PAGE), 0x100, data) == code);
 	kernel_assert("only the permission flags are merged",
 			loader_flags_for_shared_pages(TEST_BASE, 0x800, code, TEST_BASE + 0x900, 0x100, data | 0x100000u) == both);
+}
+
+static void test_loader_access_overlap(void)
+{
+	kernel_assert("ranges one after the other should not overlap",
+			!loader_ranges_overlap(TEST_BASE, 0x100, TEST_BASE + 0x100, 0x100)
+			&& !loader_ranges_overlap(TEST_BASE + 0x100, 0x100, TEST_BASE, 0x100));
+	kernel_assert("ranges in the same page but apart should not overlap",
+			!loader_ranges_overlap(TEST_BASE, 0x100, TEST_BASE + 0x800, 0x100));
+	kernel_assert("a range inside another should overlap",
+			loader_ranges_overlap(TEST_BASE, 3 * TEST_PAGE, TEST_BASE + TEST_PAGE, 0x100)
+			&& loader_ranges_overlap(TEST_BASE + TEST_PAGE, 0x100, TEST_BASE, 3 * TEST_PAGE));
+	kernel_assert("ranges sharing one byte should overlap",
+			loader_ranges_overlap(TEST_BASE, 0x101, TEST_BASE + 0x100, 0x100));
+	kernel_assert("an empty range should overlap nothing",
+			!loader_ranges_overlap(TEST_BASE, 0, TEST_BASE, 0x100)
+			&& !loader_ranges_overlap(TEST_BASE, 0x100, TEST_BASE + 0x10, 0));
 }

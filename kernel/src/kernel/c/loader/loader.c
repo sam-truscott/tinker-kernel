@@ -59,6 +59,16 @@ static void loader_free_parts(
 		mem_pool_info_t * const pool,
 		tinker_mempart_t * const first_part);
 
+static uint32_t loader_page_flags(
+		el_ctx * const ctx,
+		const Elf_Phdr * const segment,
+		const mem_t page);
+
+static bool_t loader_segment_overlaps(
+		el_ctx * const ctx,
+		const Elf_Phdr * const segment,
+		const unsigned segment_index);
+
 static bool_t loader_segment_allowed(const mem_t vaddr, const mem_t size)
 {
 	return vaddr > bsp_get_usable_memory_end()
@@ -126,7 +136,9 @@ return_t load_elf(
 		unsigned i = 0;
 		while (el_findphdr(&ctx, &ph, PT_LOAD, &i) == EL_OK && i != (unsigned)-1)
 		{
-			if (!loader_segment_allowed(ph.p_vaddr, ph.p_memsz) || ph.p_filesz > ph.p_memsz)
+			if (!loader_segment_allowed(ph.p_vaddr, ph.p_memsz)
+					|| ph.p_filesz > ph.p_memsz
+					|| loader_segment_overlaps(&ctx, &ph, i))
 			{
 				debug_print(ELF_LOADER, "Loader: Rejecting segment at %x size %x\n", ph.p_vaddr, ph.p_memsz);
 				return INVALID_ELF;
@@ -285,6 +297,26 @@ static uint32_t loader_page_flags(
 		index++;
 	}
 	return flags;
+}
+
+/* segments that overlap would put two sets of permissions on the same memory */
+static bool_t loader_segment_overlaps(
+		el_ctx * const ctx,
+		const Elf_Phdr * const segment,
+		const unsigned segment_index)
+{
+	Elf_Phdr other;
+	unsigned index = 0;
+	while (el_findphdr(ctx, &other, PT_LOAD, &index) == EL_OK && index != (unsigned)-1)
+	{
+		if (index != segment_index
+				&& loader_ranges_overlap(segment->p_vaddr, segment->p_memsz, other.p_vaddr, other.p_memsz))
+		{
+			return true;
+		}
+		index++;
+	}
+	return false;
 }
 
 static void loader_free_parts(

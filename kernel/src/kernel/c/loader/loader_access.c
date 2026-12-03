@@ -12,6 +12,13 @@
 
 #define LOADER_ACCESS_MASK (PF_R | PF_W | PF_X)
 
+static void loader_add_range(
+		loader_range_t * const ranges,
+		uint32_t * const count,
+		const mem_t start,
+		const mem_t end,
+		const uint32_t flags);
+
 static inline uint64_t loader_page_start(const mem_t address)
 {
 	return address & ~(uint64_t)(MMU_PAGE_SIZE - 1);
@@ -22,24 +29,6 @@ static inline uint64_t loader_page_end(
 		const mem_t size)
 {
 	return ((uint64_t)address + size + (MMU_PAGE_SIZE - 1)) & ~(uint64_t)(MMU_PAGE_SIZE - 1);
-}
-
-static void loader_add_range(
-		loader_range_t * const ranges,
-		uint32_t * const count,
-		const mem_t start,
-		const mem_t end,
-		const uint32_t flags)
-{
-	if (*count > 0 && ranges[*count - 1].flags == flags && ranges[*count - 1].start + ranges[*count - 1].size == start)
-	{
-		ranges[*count - 1].size += end - start;
-		return;
-	}
-	ranges[*count].start = start;
-	ranges[*count].size = end - start;
-	ranges[*count].flags = flags;
-	(*count)++;
 }
 
 tinker_access_t loader_access_for_flags(const uint32_t flags)
@@ -78,6 +67,20 @@ uint32_t loader_flags_for_shared_pages(
 	return shared ? (flags | (other_flags & LOADER_ACCESS_MASK)) : flags;
 }
 
+bool_t loader_ranges_overlap(
+		const mem_t vaddr,
+		const mem_t size,
+		const mem_t other_vaddr,
+		const mem_t other_size)
+{
+	if (size == 0 || other_size == 0)
+	{
+		return false;
+	}
+	return (uint64_t)vaddr < (uint64_t)other_vaddr + other_size
+			&& (uint64_t)other_vaddr < (uint64_t)vaddr + size;
+}
+
 uint32_t loader_split_segment(
 		const mem_t vaddr,
 		const mem_t size,
@@ -108,4 +111,26 @@ uint32_t loader_split_segment(
 	}
 	loader_add_range(ranges, &count, tail_start, end, tail_flags);
 	return count;
+}
+
+static void loader_add_range(
+		loader_range_t * const ranges,
+		uint32_t * const count,
+		const mem_t start,
+		const mem_t end,
+		const uint32_t flags)
+{
+	if (*count >= LOADER_MAX_RANGES)
+	{
+		return;
+	}
+	if (*count > 0 && ranges[*count - 1].flags == flags && ranges[*count - 1].start + ranges[*count - 1].size == start)
+	{
+		ranges[*count - 1].size += end - start;
+		return;
+	}
+	ranges[*count].start = start;
+	ranges[*count].size = end - start;
+	ranges[*count].flags = flags;
+	(*count)++;
 }

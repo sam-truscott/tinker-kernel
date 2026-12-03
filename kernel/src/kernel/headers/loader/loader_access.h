@@ -29,6 +29,13 @@ uint32_t loader_flags_for_shared_pages(
 		const mem_t other_size,
 		const uint32_t other_flags);
 
+/* true if the two virtual address ranges share any address, empty ranges overlap nothing */
+bool_t loader_ranges_overlap(
+		const mem_t vaddr,
+		const mem_t size,
+		const mem_t other_vaddr,
+		const mem_t other_size);
+
 /* a first page, last page and everything between can have three different permissions */
 #define LOADER_MAX_RANGES 3
 
