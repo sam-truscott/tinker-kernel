@@ -5,9 +5,10 @@ model {
         elfNewlibTest(NativeExecutableSpec) {
             targetPlatform "tinkerArm4Soft"
             binaries.all {
-                /* the platform links with -nostdlib, so add newlib's crt0 and libraries back */
+                /* the platform links with -nostdlib, so add the toolchain's crt0 and libraries back
+                   (a plain arm-eabi-gcc link gets these by default) */
                 linker.args "-l:crt0.o",
-                     "-Wl,--start-group", "-lc", "-lgcc", "-Wl,--end-group",
+                     "-Wl,--start-group", "-lc", "-ltinker", "-lgcc", "-Wl,--end-group",
                      "-T",
                      projectDir.path + "/src/elfNewlibTest/resources/linker.ld"
             }

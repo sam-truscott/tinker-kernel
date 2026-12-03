@@ -86,22 +86,24 @@ You'll need the following (and possibly more) dependencies (for mingw mingw-w64-
 Then execute:
 
     PATH=$PATH:~/git/tinker-kernel/arm-eabi/bin
-    ./gradlew makeInstallBintutilsArm makeInstallGccStage1Arm makeInstallNewlibArm makeInstallGccStage3Arm weaveApiArm makeInstallGdbArm
+    ./gradlew makeInstallBintutilsArm makeInstallGccStage1Arm makeInstallNewlibArm makeInstallGccStage3Arm installTinkerArm makeInstallGdbArm
 
     PATH=$PATH:~/git/tinker-kernel/aarch64-elf/bin/
     ./gradlew makeInstallBintutilsAArch64 makeInstallGccStage1Aarch64 makeInstallNewlibArm makeInstallGccStage3Arm weaveApiAarch64 makeInstallGdbArm
 
-You should then have a toolchain in 'arm-eabi'. To install it elsewhere pass `-PtoolchainDir=/some/dir` (the toolchain then goes in `/some/dir/arm-eabi`); keep passing it so `weaveApiArm` re-weaves the same toolchain.
+You should then have a toolchain in 'arm-eabi'. To install it elsewhere pass `-PtoolchainDir=/some/dir` (the toolchain then goes in `/some/dir/arm-eabi`); keep passing it so `installTinkerArm` updates the same toolchain.
+
+newlib is built stock; Tinker's part of the C runtime lives in `libtinker/` (newlib's system call stubs over the Tinker API, and `crt0`). `installTinkerArm` builds it and installs `libtinker.a`, `crt0.o`, the API headers and a gcc `specs` file that adds `-ltinker` to the default link, so `arm-eabi-gcc` links a newlib program with no extra flags (the kernel and its tests build with `-nostdlib` and are unaffected). It is the only step to redo when the Tinker API changes. (`weaveApiAarch64` is still the old approach and untested.)
 
 ## Docker image
 
-The `Dockerfile` builds the arm-eabi toolchain above (including `weaveApiArm` and gdb) into `/opt/tinker`, along with a JDK, host gcc and `qemu-system-arm`, so the kernel, test programs and utilBuilder can be built and run under QEMU without building the toolchain. GitHub Actions builds it natively for amd64 and arm64 and publishes a multi-arch `ghcr.io/sam-truscott/tinker-kernel-toolchain` when the toolchain build files or the Tinker API (`api`, `base`, `archArm`) change on master; the Dockerfile weaves the API last so such a change reuses the cached binutils, gcc stage 1 and gdb layers.
+The `Dockerfile` builds the arm-eabi toolchain above (including `installTinkerArm` and gdb) into `/opt/tinker`, along with a JDK, host gcc and `qemu-system-arm`, so the kernel, test programs and utilBuilder can be built and run under QEMU without building the toolchain. GitHub Actions builds it natively for amd64 and arm64 and publishes a multi-arch `ghcr.io/sam-truscott/tinker-kernel-toolchain` when the toolchain build files or the Tinker API (`api`, `base`, `archArm`) change on master; the Dockerfile installs the Tinker runtime last so such a change reuses the cached binutils, gcc stage 1, gdb, newlib and gcc stage 3 layers.
 
     docker build -t tinker-toolchain .        # or: docker pull ghcr.io/sam-truscott/tinker-kernel-toolchain
     docker run --rm -it -v "$PWD":/work tinker-toolchain
     ./gradlew armRaspPi2DebugExecutable       # inside the container
 
-Inside the container `toolchainDir` is already set to `/opt/tinker`. libc is woven with the Tinker API as it was when the image was built; after changing the API run `./gradlew weaveApiArm` (it only changes the container, not the image). The container runs as root, so add `--user "$(id -u):$(id -g)"` to keep build outputs owned by you.
+Inside the container `toolchainDir` is already set to `/opt/tinker`. The Tinker runtime is installed as it was when the image was built; after changing the API run `./gradlew installTinkerArm` (it only changes the container, not the image). The container runs as root, so add `--user "$(id -u):$(id -g)"` to keep build outputs owned by you.
 
 Each interactive shell prints where the tools are (`/opt/tinker/README`, from `docker/README`).
 
@@ -195,7 +197,7 @@ A hello world that uses newlib's printf, then checks malloc, realloc and free wo
     ./gradlew elfNewlibTestDebugExecutable
 
 Package `elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest` with utilBuilder (see above) to run it.
-It needs the toolchain's newlib built against the current Tinker API (`makeInstallNewlibArm weaveApiArm`).
+It needs the toolchain's Tinker runtime built from the current Tinker API (`makeInstallNewlibArm installTinkerArm`).
 
 # Memory permissions
 
@@ -254,11 +256,6 @@ These are the things I need to address in a rough order:
 * Kernel: User pointer validation is opt-in per syscall handler (`user_ptr`/`user_str`) - one missed call is a hole; validate centrally from a per-syscall argument description
 * Kernel: Privilege is binary (kernel vs user) - drivers needing `mmap` must be the kernel process, at odds with user-space drivers
 * Arch: AArch64 is a copy of the 32-bit ARM code rather than sharing it; core has 32-bit assumptions (`mem_t` casts, `%x` for pointers)
-* Toolchain: Build stock newlib and move Tinker out of it - the newlib overlay (`newlib/src/newlib/.../sys/arm`) and the API copied into `libc/sys/arm` are compiled into `libc.a`, so any API change rebuilds newlib and gcc stage 3, and `weaveApiArm` patches the result afterwards
-  * Build unmodified newlib (`--disable-newlib-supplied-syscalls`) once; it then only depends on the newlib version and configure flags, so the Docker layer stays cached
-  * New `libtinker.a` holds the API, `crt0` and a `syscalls.c` implementing newlib's stubs (`_write`, `_read`, `_sbrk`, `_exit`, ...) over the API; userland links `-lc -ltinker`
-  * Drops `weaveApiArm`/`weaveApiAarch64`, `libc.a.old` and the `COPY api/...` lines before newlib in the `Dockerfile`; AArch64 needs no newlib patching at all
-  * Needs thought: porting the overlay `syscalls.c`/`libcfunc.c` logic, `errno`/`_reent` handling (per-thread if threads share libc), stale members in `libc.a`, and whether to move off newlib 2.5.0 at the same time
 * Doc: Doc it with doxygen
 * CI: Claude review agents on PRs (security, simplicity, size, code guidelines)
   * Agents in `.claude/agents/` so they work locally in Claude Code as well as in CI

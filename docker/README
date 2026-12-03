@@ -9,7 +9,7 @@ Tinker Kernel build environment
   java           /usr/bin/java (OpenJDK 21)
 
   ./gradlew armRaspPi2DebugExecutable    Pi 2 kernel -> bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2
-  ./gradlew weaveApiArm                  re-weave libc after changing the Tinker API
+  ./gradlew installTinkerArm             reinstall libtinker.a/crt0.o after changing the Tinker API
   qemu-system-arm -machine raspi2b -kernel bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 -serial stdio -display none -no-reboot
 
   This message: cat /opt/tinker/README

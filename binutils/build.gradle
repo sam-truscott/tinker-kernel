@@ -27,7 +27,7 @@ task configureBinutilsArm (type:Exec) {
   workingDir getProjectDir().getAbsolutePath() + "//build-arm-eabi"
   commandLine 'bash',
     '-c',
-    'rm -rf *;../src/binutils-2.46.0/configure --prefix=' + rootProject.ext.toolchainRoot + '/arm-eabi --target=arm-eabi --enable-multilib --enable-lto --disable-libstdcxx --disable-libquadmath --disable-nls --enable-interwork'
+    'rm -rf *;../src/binutils-2.46.0/configure --prefix=' + rootProject.ext.toolchainRoot + '/arm-eabi --target=arm-eabi --enable-multilib --disable-libstdcxx --disable-libquadmath --disable-nls --enable-interwork'
 }
 
 configureBinutilsArm.dependsOn setupBinutilsArm
@@ -63,7 +63,7 @@ task configureBinutilsAArch64 (type:Exec) {
   workingDir getProjectDir().getAbsolutePath() + "//build-aarch64-elf"
   commandLine 'bash',
     '-c',
-    'rm -rf *;../src/binutils-2.46.0/configure --prefix=' + rootProject.ext.toolchainRoot + '/aarch64-elf --target=aarch64-elf --enable-multilib --enable-lto --disable-libstdcxx --disable-libquadmath --disable-nls --enable-interwork'
+    'rm -rf *;../src/binutils-2.46.0/configure --prefix=' + rootProject.ext.toolchainRoot + '/aarch64-elf --target=aarch64-elf --enable-multilib --disable-libstdcxx --disable-libquadmath --disable-nls --enable-interwork'
 }
 
 configureBinutilsAArch64.dependsOn setupBinutilsAArch64

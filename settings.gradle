@@ -1,5 +1,6 @@
 include 'base'
 include 'api'
+include 'libtinker'
 include 'kernel'
 include 'archArm'
 include 'archAArch64'
