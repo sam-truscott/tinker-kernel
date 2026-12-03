@@ -26,24 +26,29 @@ ENV GRADLE_USER_HOME=/opt/gradle \
 ARG JOBS=
 
 WORKDIR /src
-# Only what the toolchain build reads, so changes to the kernel/API sources don't invalidate the
-# slow binutils/gcc/newlib/gdb layers (the other subprojects are absent until the weave step)
 COPY gradle gradle
 COPY gradlew settings.gradle build.gradle gradle.properties ./
-COPY binutils binutils
-COPY gcc gcc
-COPY newlib newlib
-COPY gdb gdb
 RUN chmod +x gradlew
 
-# One stage per layer so a failure late in the build doesn't throw away the earlier stages
+# One stage per layer so a failure late in the build doesn't throw away the earlier stages. Sources
+# are copied just before the stage that reads them, so a change only rebuilds from that point on:
+# newlib is built with the Tinker API (api, base, archArm) so an API change rebuilds newlib,
+# gcc stage 3 and the weave, but not binutils, gcc stage 1 or gdb. The other subprojects are
+# absent until the final copy.
+COPY binutils binutils
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallBintutilsArm
+COPY gcc gcc
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGccStage1Arm
+COPY gdb gdb
+RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGdbArm
+COPY api api
+COPY base base
+COPY archArm archArm
+COPY newlib newlib
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallNewlibArm
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGccStage3Arm
-RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGdbArm
 
-# Last, so an API change only re-runs the weave
+# The weave needs the whole tree to build the API libraries
 COPY . .
 RUN chmod +x gradlew
 RUN ./gradlew --no-daemon weaveApiArm
