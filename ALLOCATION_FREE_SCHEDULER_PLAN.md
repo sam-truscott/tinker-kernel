@@ -1,0 +1,101 @@
+# Plan: allocation-free scheduler and alarms
+
+Self-contained brief for a fresh context. Read `CLAUDE.md` first (style rules are strict: `-Werror`, no goto/recursion/VLAs/unions/bitfields/function-pointer tables, no do/while without sign-off, switches need defaults, `const` everywhere, `(void)` for no-arg functions, sparse comments, no single-char variable names).
+
+**Rules of engagement:** all work on a branch and merged by PR, never push to master. The owner reviews the code, so keep commits small and separable. Stop and ask rather than guess if the step 4 audit finds a problem.
+
+## Background
+
+README TODO (~line 269): "Heap allocation on scheduler/IPC hot paths (`list_it_create` in `insert_lower_priority_queue_to_stack`, queue nodes, alarms) - unbounded latency and OOM inside the scheduler (unchecked)". Findings from reading the code (all under `kernel/src/kernel/c/`):
+
+- Not only iterators. The allocation sources are:
+  - `list_it_create` in `scheduler/scheduler.c` (`insert_lower_priority_queue_to_stack`),
+  - every `list_t` node, which is heap-allocated, so `queue_push`, `stack_push` and `stack_insert` allocate (queues and stacks wrap a `list_t`),
+  - `alarm_t` plus a list node per alarm in `time/alarm_manager.c`.
+- Interrupts: `intc_handle` does not allocate; the `mem_alloc`s in `interrupts/intc.c` are init-time `intc_add_*`. The `PIPE_INTC` case calls `obj_pipe_send_message`, which may allocate. Unconfirmed, out of scope.
+- Several pushes in the scheduler ignore their return value (a thread can silently stop being scheduled on OOM).
+- `sch_create_scheduler` ignores its `pool` argument and uses `mem_get_default_pool()` for queues and stack.
+- Existing scheduler bugs found: the queue stack is not bounded by `MAX_PRIORITY+1` (empty lower-priority queues stay on it and can be inserted twice; exit only pops when `curr_queue` is empty, scheduler.c ~158). `sch_notify_change_priority` pushes the new queue on top whenever priority rises, even below `curr_priority` (~230-236), lowering `curr_priority` while a higher thread is ready.
+- `thread_t` is allocated from the owning process's private pool (`thread.c`, `process_get_mem_pool`), mapped `MMU_KERNEL_ACCESS` only, and freed with the process. `thread_exit` frees the thread without touching the scheduler.
+- Collections (`utils/collections`: list, queue, stack, hashed_map) are opaque types, all heap-only. Decision: leave them heap-only; do not add pre-allocation to them in this work.
+
+## Decisions (agreed with the owner)
+
+- Intrusive scheduler: replace `queue_t`/`stack_t` with per-priority queues whose links live in `thread_t`, plus a 256-bit ready bitmap. This is the same design as Linux's RT class, FreeBSD `runq`, seL4, ThreadX and Zephyr multiq.
+- Teardown is dequeue-first: every path that frees a thread dequeues it from the scheduler first, with an assert in `thread_exit`.
+- Deferred reclamation (zombie list for `thread_t`) is **declined**. `thread_exit` stays synchronous. Safe because the kernel is single-core and syscalls and interrupts are not pre-emptible.
+- Fallback, documented but **not built**: a kernel-owned fixed node array `sched_node_t[...]` indexed by thread slot, so no process lifetime can leave dangling scheduler links. Use it only if the step 4 audit finds an exit path that cannot dequeue synchronously (stop and ask the owner first).
+- Alarms: fixed `alarm_t alarms[MAX_ALARMS]` array inside `alarm_manager_t`, no list.
+- Fix the priority-rise bug as its own first commit, with a failing test. A rise that stays below `curr_priority` must not set `eval_new_thread` (the thread isn't going to run next, so there is nothing to evaluate).
+- Round-robin: `sch_set_context_for_next_thread` keeps rotating the head to the tail on every call, including interrupt-driven calls. Fix the existing FIXME about whether to swap threads on an external interrupt as part of this work, and remove the FIXME.
+- `sch_notify_change_priority` keeps its public signature (including `original_priority`) even though the intrusive version doesn't need it.
+- Every operation that touches a queue is guarded by `on_ready_queue`, so each is idempotent (see Operations).
+
+## Steps
+
+### 1. Branch and regression test (own commit)
+Branch from master, e.g. `sched-intrusive-queues`. Add a failing test in `kernel/src/kernelTests/c/scheduler/test_scheduler.c` showing that raising a thread's priority to a level still below `curr_priority` lowers `curr_priority`. Then fix it in the existing code, as a minimal change, and commit test and fix together so the later behaviour change is visible in history. Write the test against public behaviour only (which thread is picked next, `curr_priority`), not `curr_queue`/`priority_queues`, so it survives the step 5 rewrite.
+
+### 2. Data structures
+- `thread_t` (`process/thread.h`, `thread.c`): add `next`, `prev` (`thread_t *`) and an `on_ready_queue` flag. Initialise them in `thread_create`.
+- `scheduler/scheduler_private.h`: `ready_queue_t {head, tail, size}`; `scheduler_t` gets `ready_queue_t ready[MAX_PRIORITY + 1]` and `uint32_t ready_bitmap[8]`. Remove `priority_queues`, `queue_stack`, `curr_queue`. Size must fit the 8KB pool used by `test_scheduler.c`; assert on `sizeof(scheduler_t)` rather than relying on an estimate.
+- `sch_create_scheduler` allocates only the `scheduler_t` from the given `pool`.
+
+### 3. Operations (`scheduler/scheduler.c`, keep public signatures in `scheduler.h`)
+- `sch_notify_new_thread` / `_resume_thread`: if `!on_ready_queue`, append at tail, bump `size`, set the bit; if priority is above `curr_priority`, set `eval_new_thread`.
+- `sch_notify_exit_thread` / `_pause_thread`: **only if `on_ready_queue`**, unlink in constant time (head, middle, tail), drop `size`, clear the bit when `size` reaches 0, clear the flag, set `eval_new_thread`. Otherwise a no-op. This matters: exiting a `WAITING` thread (not queued) is normal, and `obj_timer_delete_thread` calls `sch_notify_exit_thread` and then `obj_exit_thread` calls it again (state is not yet `TERMINATED`), so a double exit notification must be harmless. Cover both in tests.
+- `sch_notify_change_priority`: update `priority`; only if `on_ready_queue`, unlink from the old queue and relink on the new one. A `WAITING` thread whose priority changes must not become schedulable (the current code wrongly queues it). Set `eval_new_thread` only when the new priority is above the running thread's, or when the running thread's own queue is affected.
+- `curr_priority` and the current queue are derived from the bitmap (highest set bit via `__builtin_clz` over 8 words, bounded counted loop; check it compiles on ARMv5). The idle thread lives in p0 alongside other p0 threads and is round-robined with them, so the bitmap is never empty.
+- `sch_set_context_for_next_thread`: take the head of the highest queue, rotate it to the tail for round-robin, keep `bsp_enable_schedule_timer` when `size > 1`. A queued thread whose state is not `READY`/`SYSTEM`/`RUNNING` is now a state bug (paused threads are unlinked), so assert rather than silently falling back to idle. Remove the "swap thread on external interrupt" FIXME as decided above.
+- Remove `sch_priority_find_next_queue` and `insert_lower_priority_queue_to_stack`.
+
+### 4. Teardown protocol
+Audit every path that frees or terminates a thread: `obj_process_exit_thread`, process kill/exit (`process_list.c`, `process.c`), fatal-fault handling in `interrupts/interrupt_manager.c`, `sch_terminate_current_thread`, and any thread deletion in `obj_thread.c`. Each must call the scheduler's exit notification before `thread_exit`. Add `kernel_assert(!thread->on_ready_queue)` in `thread_exit`. If any path cannot dequeue synchronously, **stop and ask** (see fallback above).
+
+The scheduler holds a second reference to a thread besides the queues: `scheduler->curr_thread`. `sch_notify_terminated` clears it today, and `obj_exit_thread` calls it before `thread_exit`. For every path, also confirm `curr_thread` is cleared before the thread is freed (assert in `thread_exit` that `curr_thread != thread` if it can be done without new coupling, otherwise cover in tests). The `thread_get_parent(current_thread)` FIXME in `sch_set_context_for_next_thread` is the use-after-free to watch for if a path misses it.
+
+Not yet verified: whether any path frees a whole process's threads at once (e.g. a process kill that frees the pool) without per-thread notifications. Trace `process_list.c` kill/exit and `process_exit` explicitly; this is real audit work, not a formality. Also check `process_list.c`'s `thread_exit` on a failed `process_add_thread` (thread never scheduled; `on_ready_queue` must be initialised false).
+
+Paths seen so far: `obj_exit_thread` (notify exit, notify terminated, then `thread_exit`), `obj_timer_delete_thread` (notify exit, `process_thread_exit`, then `obj_exit_thread`, so double notification), the fatal-fault path in `interrupt_manager.c` (`obj_process_exit_thread` or `sch_terminate_current_thread`), and `SYSCALL_EXIT_THREAD`.
+
+### 5. Tests (host driver and on-target `kernelTests`)
+Rewrite `test_scheduler.c` (it currently asserts `curr_queue == priority_queues[0]` and memsets `thread_t`). Cover:
+- priority ordering and round-robin within a priority,
+- removing head, middle and tail,
+- re-adding an already-queued thread is a no-op,
+- the bitmap bit clears when a queue empties,
+- priority change up and down, including the step 1 case,
+- killing a process whose thread sits between threads of other processes leaves neighbours' links intact,
+- idle thread is never removed: both `sch_terminate_current_thread` (asserts on idle) and `obj_process_exit_thread` (refuses it) are the guards,
+- exit notification on a non-queued (paused) thread is a no-op, and a double exit notification is harmless,
+- priority change on a paused thread updates `priority` but does not queue it,
+- priority rise that stays below the running thread's priority neither lowers `curr_priority` nor sets `eval_new_thread`,
+- a thread that exits has `scheduler->curr_thread` cleared.
+
+### 6. Alarms (own commit, `time/alarm_manager.c`)
+- Replace `alarm_list` with `alarm_t alarms[MAX_ALARMS]` plus an `in_use` flag; remove the `list_t` dependency.
+- Keep: per-process limit `MAX_ALARMS - MAX_KERNEL_RESERVED_ALARMS` for non-kernel owners, `process_reserve_alarm`/`process_release_alarm`, id allocation (skip ids in use), "alarm is gone before the callback runs" semantics, `alarm_unset_owner_alarms`.
+- Fixes the unchecked `list_create` result in `alarm_initialse`. `kernelTests/c/time/test_alarm_limit.c` (128KB pool) must still pass.
+
+### 7. Docs
+Update the README TODO bullet (heap allocation on hot paths) to reflect what was done; note that collections are still heap-only and mention the fallback design.
+
+### 8. Verification (from WSL, login shell: `wsl -d Debian -- bash -lc '...'`)
+```bash
+./gradlew armRaspPiDebugExecutable armRaspPiReleaseExecutable
+./gradlew armRaspPi2DebugExecutable armRaspPi2ReleaseExecutable
+./gradlew hostTestDriverDebugExecutable   # then run the host test binary
+scripts/qemu-boot-test.sh kernel.img raspi2b 60 ': hello world$' 'hello world from newlib' 'malloc test passed'
+```
+Test both build types (release-only failures have happened). The CI check "Build and boot in QEMU" is required on master.
+
+## Out of scope
+- Pre-allocation options for list/queue/stack/hashed_map.
+- Semaphore owner queues (they hold the same thread once per count; not hot).
+- The `PIPE_INTC` allocation in `obj_pipe_send_message` and the iterator at `obj_pipe.c:550` (check separately).
+- Registry/object lifetime issues listed in the README.
+
+## Risks
+- `thread_t` grows by three fields; check tests that memset or size it.
+- The bitmap changes behaviour in the priority-rise case; that is why step 1 comes first.
+- The scheduler runs in interrupt context; keep it allocation-free, bounded, and without new locking.
