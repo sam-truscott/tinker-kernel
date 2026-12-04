@@ -123,7 +123,7 @@ Test both build types (release-only failures have happened). The CI check "Build
 
 - [x] Stage 1: regression test and fix (the change-priority fix compares against `curr_priority` instead of `original_priority`; note `obj_thread_priority_changed` in `obj_thread.c` already skips `WAITING` threads, so the scheduler guard in step 3 is defence in depth)
 - [x] Stage 2: teardown audit (findings below; no code changes needed, fallback design not required)
-- [ ] Stage 3: ready-queue module
+- [x] Stage 3: ready-queue module (`scheduler/ready_queue.h/.c`; see "Stage 3 notes")
 - [ ] Stage 4: switch scheduler over
 - [ ] Stage 5: teardown asserts
 - [ ] Stage 6: fixed alarm array
@@ -151,3 +151,11 @@ Observations that need no change (note for later, not in scope):
 - A faulting kernel thread is never freed (leak).
 
 Additions to stage 5: in `obj_exit_thread`, after `sch_notify_terminated`, assert `sch_get_current_thread(o->scheduler) != t`, so the `curr_thread` check lives next to the free (`thread_exit` has no scheduler access). Add `kernel_assert(!thread->on_ready_queue)` in `thread_exit` as planned.
+
+## Stage 3 notes
+
+Deviations from the step 2 wording, for stage 4:
+- `thread_t` gained four fields, not three: `ready_next`, `ready_prev`, `ready_priority`, `on_ready_queue`. `ready_priority` records the level the thread was added to, so `ready_queue_remove` needs no priority argument and cannot be given the wrong one. The scheduler is told about a priority change after `thread->priority` has already changed, which is exactly the case this protects.
+- The module is `ready_queue_t` (256 `ready_level_t {head, tail, size}` plus `uint32_t bitmap[8]`, about 3KB) in `scheduler/ready_queue.h`. `scheduler_t` will hold a `ready_queue_t` (embedded or created from the pool). API: `ready_queue_create/initialise`, `_add`, `_remove` (idempotent, return whether anything changed), `_is_queued`, `_highest`, `_front`, `_size`, `_rotate`.
+- `ready_queue_highest` uses `__builtin_clz` (compiles to the native `clz` instruction on ARMv5te and ARMv7, checked in the objdump).
+- Tests: `kernelTests/c/scheduler/test_ready_queue.c` (registered in `unit_tests.c`) cover ordering, round-robin rotation, add/remove no-ops, head/middle/tail unlink, bitmap word boundaries (0, 31, 32, 128, 255), priority changed after add, and NULL guards. A mutation (not clearing the bit) is caught.
