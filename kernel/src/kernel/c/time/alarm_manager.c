@@ -288,13 +288,13 @@ static alarm_t * alarm_find(
 	return NULL;
 }
 
-/* ids aren't slot positions, which are reused as alarms come and go; one in use is skipped */
+/* ids aren't slot positions, which are reused as alarms come and go; one in use is skipped, and 0 means no alarm */
 static uint32_t alarm_new_id(alarm_manager_t * const am)
 {
 	for (uint32_t attempt = 0 ; attempt <= MAX_ALARMS ; attempt++)
 	{
 		am->last_id++;
-		if (!alarm_find(am, am->last_id))
+		if (am->last_id != 0 && !alarm_find(am, am->last_id))
 		{
 			break;
 		}

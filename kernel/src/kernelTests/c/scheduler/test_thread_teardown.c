@@ -43,6 +43,8 @@ static void test_teardown_process_exit(const teardown_fixture_t * const fixture)
 
 static void test_teardown_fired_timer(const teardown_fixture_t * const fixture);
 
+static void test_teardown_terminated(const teardown_fixture_t * const fixture);
+
 /* stands in for the hardware timer so a test can fire the next alarm */
 static timer_callback * test_teardown_alarm_callback = NULL;
 static void * test_teardown_alarm_param = NULL;
@@ -194,6 +196,7 @@ void test_thread_teardown(void)
 	test_teardown_timer(&fixture);
 	test_teardown_process_exit(&fixture);
 	test_teardown_fired_timer(&fixture);
+	test_teardown_terminated(&fixture);
 
 	mem_free(mem_get_default_pool(), pool_mem);
 }
@@ -328,4 +331,28 @@ static void test_teardown_fired_timer(const teardown_fixture_t * const fixture)
 			&& survivor_main->ready_next == NULL && survivor_main->ready_prev == NULL);
 
 	test_teardown_finish(fixture, survivor);
+}
+
+/* a thread terminated by a fault is already off the scheduler, but exiting it must still free it */
+static void test_teardown_terminated(const teardown_fixture_t * const fixture)
+{
+	scheduler_t * const sch = fixture->scheduler;
+	process_t * const process = test_teardown_process(fixture, "terminated");
+	mem_pool_info_t * const pool = process_get_mem_pool(process);
+	const mem_t allocated = mem_get_allocd_size(pool);
+	thread_t * const thread = test_teardown_thread(process, "terminated");
+	object_thread_t * const object = test_teardown_object(process, thread);
+	const object_number_t oid = obj_thread_get_oid(object);
+	kernel_assert("the thread should be running", test_teardown_run_until(sch, thread));
+
+	sch_terminate_current_thread(sch, NULL);
+	kernel_assert("the thread should be terminated", thread_get_state(thread) == THREAD_TERMINATED);
+	kernel_assert("the thread should be off the queue", !ready_queue_is_queued(thread));
+	process_thread_exit(process, thread);
+	kernel_assert("a terminated thread should be reported", obj_exit_thread(object) == OBJECT_IN_INVALID_STATE);
+	obj_remove_object(process_get_object_table(process), oid);
+	kernel_assert("the terminated thread should not be the current thread", sch_get_current_thread(sch) == NULL);
+	kernel_assert("the terminated thread should be freed", mem_get_allocd_size(pool) == allocated);
+
+	test_teardown_finish(fixture, process);
 }
