@@ -153,6 +153,10 @@ static void test_alarm_kernel_reserve(
 
 static void test_alarm_exit_timer_threads(process_t * const process);
 
+static void test_alarm_rearm(
+		mem_pool_info_t * const pool,
+		process_t * const kernel);
+
 void test_alarm_limit(void)
 {
 	char * const pool_mem = (char*)mem_alloc(mem_get_default_pool(), SIZE);
@@ -196,6 +200,7 @@ void test_alarm_limit(void)
 	test_alarm_process_exit(am, list, &meminfo);
 	test_alarm_not_due(pool, user);
 	test_alarm_kernel_reserve(pool, &kproc);
+	test_alarm_rearm(pool, &kproc);
 
 	process_thread_exit(user, process_get_main_thread(user));
 	process_exit(user);
@@ -476,4 +481,48 @@ static void test_alarm_kernel_reserve(
 	kernel_assert("the kernel should get the reserve", kernel_alarms == MAX_KERNEL_RESERVED_ALARMS);
 	alarm_unset_owner_alarms(am, &filler);
 	alarm_unset_owner_alarms(am, kernel);
+}
+
+static return_t test_alarm_rearm_result = NO_ERROR;
+static uint32_t test_alarm_rearm_fired_id = 0;
+static uint32_t test_alarm_rearm_new_id = 0;
+
+static void test_alarm_rearm_callback(
+		alarm_manager_t * const am,
+		const uint32_t alarm_id,
+		alarm_user_data_t const usr_data)
+{
+	test_alarm_rearm_fired_id = alarm_id;
+	test_alarm_rearm_result = test_alarm_set(am, (process_t*)usr_data, LONG_WAIT, usr_data, &test_alarm_rearm_new_id);
+}
+
+/* a firing alarm's place is free before its callback, so the callback can set one when every place was taken */
+static void test_alarm_rearm(
+		mem_pool_info_t * const pool,
+		process_t * const kernel)
+{
+	alarm_manager_t * const am = alarm_initialse(pool, NULL);
+	timer_t timer;
+	util_memset(&timer, 0, sizeof(timer));
+	timer.timer_setup = test_alarm_timer_setup;
+	timer.timer_cancel = test_alarm_timer_cancel;
+	alarm_set_timer(am, &timer);
+
+	const tinker_time_t soon = { .seconds = 1, .nanoseconds = 0 };
+	kernel_assert("the rearming alarm should be set",
+			alarm_set_alarm(am, kernel, &soon, test_alarm_rearm_callback, kernel, NULL) == NO_ERROR);
+	for (uint32_t alarm = 1 ; alarm < MAX_ALARMS ; alarm++)
+	{
+		kernel_assert("the rest should be set", test_alarm_set(am, kernel, LONG_WAIT, kernel, NULL) == NO_ERROR);
+	}
+	kernel_assert("every place should be taken", test_alarm_set(am, kernel, LONG_WAIT, kernel, NULL) == OUT_OF_MEMORY);
+
+	test_alarm_fire();
+	kernel_assert("the callback should set an alarm in the fired alarm's place", test_alarm_rearm_result == NO_ERROR);
+	kernel_assert("the new alarm should have its own id", test_alarm_rearm_new_id != test_alarm_rearm_fired_id);
+	kernel_assert("the fired alarm should be gone", alarm_unset_alarm(am, test_alarm_rearm_fired_id) == ALARM_ID_UNKNOWN);
+	kernel_assert("every place should be taken again", test_alarm_set(am, kernel, LONG_WAIT, kernel, NULL) == OUT_OF_MEMORY);
+
+	alarm_unset_owner_alarms(am, kernel);
+	kernel_assert("the kernel's alarms should be gone", process_get_alarms(kernel) == 0);
 }
