@@ -31,6 +31,25 @@ README TODO (~line 269): "Heap allocation on scheduler/IPC hot paths (`list_it_c
 - `sch_notify_change_priority` keeps its public signature (including `original_priority`) even though the intrusive version doesn't need it.
 - Every operation that touches a queue is guarded by `on_ready_queue`, so each is idempotent (see Operations).
 
+## Stages
+
+Work is split into stages so each can run in a fresh context: read `CLAUDE.md`, this plan, the Status section, then only the files the stage names. Each stage is one or two small commits that leave the build and tests green. Tick the Status section and commit it with each stage. Stop for owner review after stages 2 and 4 and at each PR.
+
+PR 1 (existing code only)
+1. Regression test and fix (step 1).
+2. Teardown audit (step 4, read-only first): trace every thread-free path including whole-process kill and `curr_thread` clearing; append findings to this plan; stop and ask if a path cannot dequeue synchronously; then small fix commits for paths that miss a notification.
+
+PR 2 (intrusive queues)
+3. Ready-queue module (steps 2 and 3, not wired in): new `ready_queue` header and `.c` plus the `thread_t` link fields; idempotent link/unlink/highest-priority with the bitmap; standalone unit tests. Scheduler unchanged.
+4. Switch the scheduler over (step 3 wiring, scheduler half of step 5): `scheduler.c`/`scheduler_private.h` use the module, `queue_t`/`stack_t` removed, `sch_create_scheduler` allocates only the scheduler, `test_scheduler.c` rewritten. Needs Pi 1 and Pi 2 builds, debug and release.
+5. Teardown asserts (rest of steps 4 and 5): `thread_exit` asserts `!on_ready_queue`; tests for double exit, paused-thread exit, process kill with neighbours, `curr_thread` cleared.
+
+PR 3
+6. Fixed alarm array (step 6): `alarm_manager.c` only; independent of the scheduler.
+7. Docs and full verification (steps 7 and 8): README bullet, full build and QEMU boot matrix.
+
+Verification per stage: host test driver and a Pi 2 debug build. Release builds and the QEMU boot run at the end of each PR.
+
 ## Steps
 
 ### 1. Branch and regression test (own commit)
@@ -99,3 +118,13 @@ Test both build types (release-only failures have happened). The CI check "Build
 - `thread_t` grows by three fields; check tests that memset or size it.
 - The bitmap changes behaviour in the priority-rise case; that is why step 1 comes first.
 - The scheduler runs in interrupt context; keep it allocation-free, bounded, and without new locking.
+
+## Status
+
+- [x] Stage 1: regression test and fix (the change-priority fix compares against `curr_priority` instead of `original_priority`; note `obj_thread_priority_changed` in `obj_thread.c` already skips `WAITING` threads, so the scheduler guard in step 3 is defence in depth)
+- [ ] Stage 2: teardown audit
+- [ ] Stage 3: ready-queue module
+- [ ] Stage 4: switch scheduler over
+- [ ] Stage 5: teardown asserts
+- [ ] Stage 6: fixed alarm array
+- [ ] Stage 7: docs and full verification
