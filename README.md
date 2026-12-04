@@ -25,6 +25,43 @@ Tinker is:
 He is my hobby. The aim is to keep it simple enough for anyone to understand and therefore also
 be simple enough to port and possibly even verify. I used to try and read the Linux Kernel but got lost. The aim of Tinker is to be easy to read so it's easy to learn what's going on.
 
+# Quickstart
+
+	check out the repo
+	# Download the published toolchain image from GitHub Container Registry
+	docker pull ghcr.io/sam-truscott/tinker-kernel-toolchain:latest
+
+	# Start an interactive shell in the image, with the checkout mounted at /work and owned by your user
+	docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD":/work ghcr.io/sam-truscott/tinker-kernel-toolchain:latest
+
+	# In the shell started above: build the Pi 1 & 2 debug kernel
+	./gradlew armRaspPiDebugExecutable armRaspPi2DebugExecutable
+
+	# Make sure the tinker library is added to gcc so normal apps link
+	./gradlew weaveApiArm
+
+	# Build all the test apps
+	./gradlew elfLoaderTestTinkerArm4SoftDebugExecutable elfNewlibTestDebugExecutable elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable
+
+	# Build the kernel image builder app
+	cd utilBuilder && ./gradlew --no-daemon packageJar && cd ..
+
+	# Build the kernel image
+	java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel.img arm-eabi small \
+  	  bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 \
+  	  elfLoaderTest/build/exe/elfLoaderTest/tinkerArm4Soft/debug/elfLoaderTest \
+  	  elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest \
+  	  elfNxTest/build/exe/elfWriteCodeTest/debug/elfWriteCodeTest \
+  	  elfNxTest/build/exe/elfExecHeapTest/debug/elfExecHeapTest \
+  	  elfNxTest/build/exe/elfSharedPageTest/debug/elfSharedPageTest
+
+	# Run it locally against qemu
+	qemu-system-arm -bios kernel.img -machine raspi2b -serial stdio -display none -no-reboot
+
+## VS Code
+
+There's a VS Code .devcontainer setup attached, so get out the image, point at it, off you go. You can run debug it via qemu in the "terminal" window.
+
 # Features
 
 * Processes & Threads with a priority based pre-emptive scheduler
