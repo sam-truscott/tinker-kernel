@@ -65,9 +65,10 @@ void intc_delete(intc_t * const intc)
 
 void intc_add_child(intc_t * const intc, const uint32_t cause, const intc_t * const child)
 {
-	if (cause > MAX_ISRS)
+	if (cause >= MAX_ISRS)
 	{
 		kernel_assert("add interrupt out of range", false);
+		return;
 	}
 	if (intc)
 	{
@@ -88,9 +89,10 @@ void intc_add_child(intc_t * const intc, const uint32_t cause, const intc_t * co
 
 void intc_add_device(intc_t * const intc, const uint32_t cause, const kernel_device_t * const device)
 {
-	if (cause > MAX_ISRS)
+	if (cause >= MAX_ISRS)
 	{
 		kernel_assert("add interrupt out of range", false);
+		return;
 	}
 	if (intc)
 	{
@@ -111,9 +113,10 @@ void intc_add_device(intc_t * const intc, const uint32_t cause, const kernel_dev
 
 void intc_add_pipe(intc_t * const intc, const uint32_t cause, const object_pipe_t * const pipe)
 {
-	if (cause > MAX_ISRS)
+	if (cause >= MAX_ISRS)
 	{
 		kernel_assert("add interrupt out of range", false);
+		return;
 	}
 	if (intc)
 	{
@@ -134,9 +137,10 @@ void intc_add_pipe(intc_t * const intc, const uint32_t cause, const object_pipe_
 
 void intc_add_timer(intc_t * const intc, const uint32_t cause, const timer_t * const timer)
 {
-	if (cause > MAX_ISRS)
+	if (cause >= MAX_ISRS)
 	{
 		kernel_assert("add interrupt out of range", false);
+		return;
 	}
 	if (intc)
 	{
@@ -163,7 +167,7 @@ return_t intc_handle(const intc_t * const intc, tgt_context_t * const context)
 		uint32_t cause = 0;
 		if (intc->kernel_intc->get_cause(&cause, intc->kernel_intc->user_data))
 		{
-			if (cause > MAX_ISRS)
+			if (cause >= MAX_ISRS)
 			{
 				ret = UNKNOWN_INTERRUPT_CAUSE;
 			}
