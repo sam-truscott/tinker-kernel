@@ -37,9 +37,6 @@ be simple enough to port and possibly even verify. I used to try and read the Li
 	# In the shell started above: build the Pi 1 & 2 debug kernel
 	./gradlew armRaspPiDebugExecutable armRaspPi2DebugExecutable
 
-	# Make sure the tinker library is added to gcc so normal apps link
-	./gradlew weaveApiArm
-
 	# Build all the test apps
 	./gradlew elfLoaderTestTinkerArm4SoftDebugExecutable elfNewlibTestDebugExecutable elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable
 
