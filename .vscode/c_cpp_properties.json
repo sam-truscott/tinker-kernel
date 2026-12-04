@@ -23,9 +23,9 @@
       "intelliSenseMode": "gcc-arm"
     },
     {
-      "name": "Pi 1 (ARMv5, debug)",
+      "name": "Pi 1 (ARMv6, debug)",
       "compilerPath": "/opt/tinker/arm-eabi/bin/arm-eabi-gcc",
-      "compilerArgs": ["-marm", "-march=armv5te", "-mfloat-abi=soft", "-ffreestanding"],
+      "compilerArgs": ["-marm", "-mcpu=arm1176jzf-s", "-mfloat-abi=soft", "-ffreestanding"],
       "includePath": ["${tinkerIncludes}", "${workspaceFolder}/archArm/src/archArm/headers/arm5"],
       "defines": ["BUILDING_KERNEL", "DEBUG_KERNEL_ONLY", "KERNEL_DEBUGGING", "DEBUG_VALUE=0x0", "KERNEL_SHELL", "KERNEL_SHELL_DEBUG"],
       "cStandard": "gnu23",

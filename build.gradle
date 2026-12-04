@@ -119,8 +119,8 @@ allprojects {
                         args << "-fno-use-cxa-atexit"
                     }
 	            }
-	            /* gcc for arm v4 - softfp */
-	            target("tinkerArm4Soft") {
+	            /* gcc for arm v6 (Pi 1) - soft-float */
+	            target("tinkerArm6") {
 	                File srcDir = new File("src")
 	                cppCompiler.executable = "arm-eabi-gcc"
 	                cCompiler.executable = "arm-eabi-gcc"
@@ -129,7 +129,7 @@ allprojects {
 	                staticLibArchiver.executable = "arm-eabi-ar"
 	                assembler.withArguments { args ->
 	                    args << "-marm"
-                            args << "-march=armv5te"
+                            args << "-mcpu=arm1176jzf-s"
                             args << "-mfloat-abi=soft"
 	                }
 	                cCompiler.withArguments { args ->
@@ -137,7 +137,7 @@ allprojects {
 	                    args << "-I" + projectDir + "/../archArm/src/archArm/headers/arm5"
 	                    args << "-marm"
                             args << "-D__arm__"
-                            args << "-march=armv5te"
+                            args << "-mcpu=arm1176jzf-s"
                             args << "-mfloat-abi=soft"
 	                    args << "-fpic"
 	                    args << "-fno-builtin"
@@ -146,14 +146,14 @@ allprojects {
 	                }
 	                linker.withArguments { args ->
                             args << "-mfloat-abi=soft"
-                            args << "-march=armv5te"
+                            args << "-mcpu=arm1176jzf-s"
 	                    args << "-nostartfiles"
 			    args << "-nodefaultlibs"
 			    args << "-nostdlib"
 	                }
 	            }
-	            /* gcc for arm v7 - hardfp */
-	            target("tinkerArm7HardVfp") {
+	            /* gcc for arm v7 - soft-float */
+	            target("tinkerArm7") {
 	                File srcDir = new File("src")
 	                cppCompiler.executable = "arm-eabi-gcc"
 	                cCompiler.executable = "arm-eabi-gcc"
@@ -163,14 +163,13 @@ allprojects {
 	                assembler.withArguments { args ->
 	                    args << "-marm"
                         args << "-march=armv7-a"
-                        args << "-mfloat-abi=hard"
+                        args << "-mfloat-abi=soft"
 	                }
 	                cCompiler.withArguments { args ->
 	                    args << "-I" + projectDir + "/../archArm/src/archArm/headers"
 	                    args << "-I" + projectDir + "/../archArm/src/archArm/headers/arm7"
                             args << "-D__arm__"
-	                    args << "-mfpu=vfp"
-	                    args << "-mfloat-abi=hard"
+	                    args << "-mfloat-abi=soft"
 		            args << "-march=armv7-a"
 	                    args << "-fpic"
 	                    args << "-fno-builtin"
@@ -178,8 +177,7 @@ allprojects {
 		            args << "-fanalyzer" /* https://gcc.gnu.org/onlinedocs/gcc-10.1.0/gcc/Static-Analyzer-Options.html */
 	                }
 	                linker.withArguments { args ->
-	                    args << "-mfpu=vfp"
-	                    args << "-mfloat-abi=hard"
+	                    args << "-mfloat-abi=soft"
 			    args << "-march=armv7-a"
 	                    args << "-fpic"
 	                    args << "-nostartfiles"
@@ -187,8 +185,8 @@ allprojects {
 			    args << "-nostdlib"
 	                }
 	            }
-	            /* gcc for arm v8-a - hardfp */
-	            target("tinkerArm8aHardVfp") {
+	            /* gcc for arm v8-a */
+	            target("tinkerArmAArch64") {
 	                File srcDir = new File("src")
 	                cppCompiler.executable = "aarch64-elf-gcc"
 	                cCompiler.executable = "aarch64-elf-gcc"
@@ -221,13 +219,13 @@ allprojects {
 	    }
 	    /* platforms and their architecture */
 	    platforms {
-	        tinkerArm4Soft {
+	        tinkerArm6 {
 	            architecture "arm"
 	        }
-	        tinkerArm7HardVfp {
+	        tinkerArm7 {
 	            architecture "arm"
 	        }
-                tinkerArm8aHardVfp {
+                tinkerArmAArch64 {
                     architecture "arm"
                 }
                 tinkerLocal {

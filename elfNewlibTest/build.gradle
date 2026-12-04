@@ -3,7 +3,7 @@ apply plugin: 'c'
 model {
     components {
         elfNewlibTest(NativeExecutableSpec) {
-            targetPlatform "tinkerArm4Soft"
+            targetPlatform "tinkerArm6"
             binaries.all {
                 /* the platform links with -nostdlib, so add the toolchain's crt0 and libraries back
                    (a plain arm-eabi-gcc link gets these by default) */

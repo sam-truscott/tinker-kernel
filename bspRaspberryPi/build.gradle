@@ -4,7 +4,7 @@ apply plugin: 'c'
 model {
 	components {
             armRaspPi(NativeExecutableSpec) {
-	    	targetPlatform "tinkerArm4Soft"
+	    	targetPlatform "tinkerArm6"
 	        binaries.all {
 	            linker.args "-lgcc",
 	                 "-T",
@@ -35,7 +35,7 @@ model {
 	        }
 	    }
             armRaspPi2(NativeExecutableSpec) {
-	    	targetPlatform "tinkerArm7HardVfp"
+	    	targetPlatform "tinkerArm7"
 	        binaries.all {
 	            linker.args "-lgcc",
 	                 "-T",
@@ -65,7 +65,7 @@ model {
 	        }
 	    }
 	    armRaspPi4(NativeExecutableSpec) {
-	    	targetPlatform "tinkerArm8aHardVfp"
+	    	targetPlatform "tinkerArmAArch64"
 	        binaries.all {
 	            linker.args "-lgcc",
 	                 "-T",

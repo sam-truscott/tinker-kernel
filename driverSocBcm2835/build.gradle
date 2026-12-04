@@ -3,9 +3,9 @@ apply plugin: 'c'
 model {
 	components {
 		driverIntcBcm2835(NativeLibrarySpec) {
-	    	targetPlatform "tinkerArm4Soft"
-	    	targetPlatform "tinkerArm7HardVfp"
-                targetPlatform "tinkerArm8aHardVfp"
+	    	targetPlatform "tinkerArm6"
+	    	targetPlatform "tinkerArm7"
+                targetPlatform "tinkerArmAArch64"
                 binaries.withType(SharedLibraryBinarySpec) {
                     buildable = false
                 }
@@ -17,9 +17,9 @@ model {
 	    	}
 	    }
 	    driverTimerBcm2835(NativeLibrarySpec) {
-	    	targetPlatform "tinkerArm4Soft"
-	    	targetPlatform "tinkerArm7HardVfp"
-                targetPlatform "tinkerArm8aHardVfp"
+	    	targetPlatform "tinkerArm6"
+	    	targetPlatform "tinkerArm7"
+                targetPlatform "tinkerArmAArch64"
                 binaries.withType(SharedLibraryBinarySpec) {
                     buildable = false
                 }
@@ -31,9 +31,9 @@ model {
 	    	}
 	    }
 	    driverSerialBcm2835(NativeLibrarySpec) {
-	    	targetPlatform "tinkerArm4Soft"
-	    	targetPlatform "tinkerArm7HardVfp"
-                targetPlatform "tinkerArm8aHardVfp"
+	    	targetPlatform "tinkerArm6"
+	    	targetPlatform "tinkerArm7"
+                targetPlatform "tinkerArmAArch64"
                 binaries.withType(SharedLibraryBinarySpec) {
                     buildable = false
                 }

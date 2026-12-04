@@ -5,7 +5,7 @@ apply plugin: 'c'
 model {
     components {
         libtinker(NativeLibrarySpec) {
-            targetPlatform "tinkerArm4Soft"
+            targetPlatform "tinkerArm6"
             binaries.withType(SharedLibraryBinarySpec) {
                 buildable = false
             }
@@ -23,8 +23,8 @@ model {
 /* Installs the runtime into the toolchain, replacing nothing in newlib. Lives here rather than in
    gcc/build.gradle so changing it doesn't rebuild the toolchain layers of the Dockerfile. */
 task installTinkerArm (type:Exec, dependsOn: [
-    ':api:apiTinkerArm4SoftDebugStaticLibrary',
-    ':archArm:archArmTinkerArm4SoftDebugStaticLibrary',
+    ':api:apiTinkerArm6DebugStaticLibrary',
+    ':archArm:archArmTinkerArm6DebugStaticLibrary',
     ':libtinker:libtinkerDebugStaticLibrary']) {
     workingDir projectDir
     commandLine 'bash',

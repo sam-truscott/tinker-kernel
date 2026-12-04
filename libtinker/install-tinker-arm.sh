@@ -15,8 +15,8 @@ sysroot=$toolchain/arm-eabi
 ar=$toolchain/bin/arm-eabi-ar
 gcc=$toolchain/bin/arm-eabi-gcc
 
-api_lib=$(ls "$root"/api/build/libs/api/static/tinkerArm4Soft/debug/*.a)
-arch_lib=$(ls "$root"/archArm/build/libs/archArm/static/tinkerArm4Soft/debug/*.a)
+api_lib=$(ls "$root"/api/build/libs/api/static/tinkerArm6/debug/*.a)
+arch_lib=$(ls "$root"/archArm/build/libs/archArm/static/tinkerArm6/debug/*.a)
 runtime_lib=$(ls "$root"/libtinker/build/libs/libtinker/static/debug/*.a)
 
 work=$(mktemp -d)

@@ -41,7 +41,7 @@ be simple enough to port and possibly even verify. I used to try and read the Li
 	./gradlew weaveApiArm
 
 	# Build all the test apps
-	./gradlew elfLoaderTestTinkerArm4SoftDebugExecutable elfNewlibTestDebugExecutable elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable
+	./gradlew elfLoaderTestTinkerArm6DebugExecutable elfNewlibTestDebugExecutable elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable
 
 	# Build the kernel image builder app
 	cd utilBuilder && ./gradlew --no-daemon packageJar && cd ..
@@ -49,7 +49,7 @@ be simple enough to port and possibly even verify. I used to try and read the Li
 	# Build the kernel image
 	java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel.img arm-eabi small \
   	  bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 \
-  	  elfLoaderTest/build/exe/elfLoaderTest/tinkerArm4Soft/debug/elfLoaderTest \
+  	  elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/debug/elfLoaderTest \
   	  elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest \
   	  elfNxTest/build/exe/elfWriteCodeTest/debug/elfWriteCodeTest \
   	  elfNxTest/build/exe/elfExecHeapTest/debug/elfExecHeapTest \
@@ -192,11 +192,11 @@ This produces `build/libs/utilBuilder-bin-1.0.0.jar`, which includes its depende
 Then build the kernel and the test 'hello world' program and package them:
 
     # Execute from inside the tinker directory
-    ./gradlew armRaspPi2DebugExecutable elfLoaderTestTinkerArm4SoftDebugExecutable
+    ./gradlew armRaspPi2DebugExecutable elfLoaderTestTinkerArm6DebugExecutable
 
     java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel.img arm-eabi small \
         bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 \
-        elfLoaderTest/build/exe/elfLoaderTest/tinkerArm4Soft/debug/elfLoaderTest
+        elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/debug/elfLoaderTest
 
 This will generate a 'kernel.img' file in the current directory with the Raspberry Pi 2 kernel and one userland ELF - the hello world.
 Use `bspRaspberryPi/build/exe/armRaspPi/debug/armRaspPi` for the Pi 1 kernel.
@@ -219,11 +219,11 @@ The app prints `hello world` and exits. The kernel shell's `procs` command lists
 
 The following is an example process that can be loaded into the kernel.
 
-    ./gradlew elfLoaderTestTinkerArm4SoftReleaseExecutable
+    ./gradlew elfLoaderTestTinkerArm6ReleaseExecutable
 
 We can check the layout of the process with objdump.
 
-    arm-eabi-objdump -x elfLoaderTest/build/exe/elfLoaderTest/tinkerArm4Soft/release/elfLoaderTest
+    arm-eabi-objdump -x elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/release/elfLoaderTest
 
 To load the elf it needs to be packaged into the kernel image with utilBuilder (see above) or loaded via a syscall from another process (such as an init process).
 
@@ -271,9 +271,9 @@ These are the things I need to address in a rough order:
   * Use intrusive list nodes embedded in `thread_t` / fixed arrays
 * Arch: No floating point / SIMD context support
   * `tgt_context_t` has no VFP registers or `FPSCR`/`FPEXC` - threads using FP corrupt each other
-  * FPU not enabled at boot (`CPACR`/`FPEXC`), yet `tinkerArm7HardVfp` builds with `-mfpu=vfp -mfloat-abi=hard`
+  * FPU not enabled at boot (`CPACR`/`FPEXC`); the ARMv7 target `tinkerArm7` is soft-float (`-mfloat-abi=soft`, no `-mfpu`) so the kernel should emit no VFP, but nothing checks it
   * AArch64: GCC uses SIMD/FP registers for `memcpy`/struct copies - needs `-mgeneral-regs-only` or FP save/restore
-  * Fix: enable FPU at boot, lazy FP switching via the undefined-instruction trap; build the kernel soft-float / general-regs-only
+  * Fix: enable FPU at boot, lazy FP switching via the undefined-instruction trap; keep the kernel soft-float (done for ARMv7) and build AArch64 with general-regs-only
 
 ## Smaller follow-ups
 
@@ -297,7 +297,7 @@ These are the things I need to address in a rough order:
 * Tests: `loader_page_flags` and `loader_add_parts` are static and never run on the host, and `loader_split_segment` has no test for an unshared head with a shared tail on a two page segment or for a segment ending exactly on a page boundary beside a neighbour
 * utilBuilder: App names are written as US-ASCII, so a non-ASCII name becomes `?`; duplicate names aren't detected; a Windows style path on Linux isn't reduced to its file name; `PayloadTest` takes `ENTRY_SIZE` from `Payload` so a wrong constant isn't caught (hard-code 36), and it doesn't check the name padding is all zero or a non-ASCII name
 * CI: The boot checks match the abort line and the `Fatal Fault: process: <app>` line separately, so another process's permission abort satisfies the first; matching the pair across lines would tie them together
-* Apps: `elfNxTest/linker.ld` has no rule for `.ARM.exidx`/`.eh_frame` (orphans if a release build emits them), `elfLoaderTest/linker.ld` only matches `*(.data.*)` so a plain `.data` would be an orphan, and the `elfNxTest` apps are only built for `tinkerArm4Soft`
+* Apps: `elfNxTest/linker.ld` has no rule for `.ARM.exidx`/`.eh_frame` (orphans if a release build emits them), `elfLoaderTest/linker.ld` only matches `*(.data.*)` so a plain `.data` would be an orphan, and the `elfNxTest` apps are only built for `tinkerArm6`
 
 ## Longer term
 
