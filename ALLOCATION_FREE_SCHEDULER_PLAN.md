@@ -126,8 +126,8 @@ Test both build types (release-only failures have happened). The CI check "Build
 - [x] Stage 3: ready-queue module (`scheduler/ready_queue.h/.c`; see "Stage 3 notes")
 - [x] Stage 4: switch scheduler over (see "Stage 4 notes")
 - [x] Stage 5: teardown asserts (see "Stage 5 notes")
-- [ ] Stage 6: fixed alarm array
-- [ ] Stage 7: docs and full verification
+- [x] Stage 6: fixed alarm array (`alarm_manager_t` holds `alarm_t alarms[MAX_ALARMS]` with `in_use`; a firing alarm frees its slot before its callback runs; new `test_alarm_rearm` covers a callback setting an alarm with every slot taken. `alarm_manager_t` is now about 16KB on the 64-bit host, about 10KB on ARM, allocated once from the kernel pool)
+- [x] Stage 7: docs and full verification (README TODO updated, the done queue-stack bullet removed; host tests, Pi 1 and Pi 2 debug and release builds and the CI QEMU boot patterns on all four kernels pass locally; the CI check itself runs once a PR exists)
 
 ## Stage 2 audit findings
 
