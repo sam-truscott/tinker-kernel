@@ -8,7 +8,7 @@ apply plugin: 'c'
 model {
     components {
         elfWriteCodeTest(NativeExecutableSpec) {
-            targetPlatform "tinkerArm4Soft"
+            targetPlatform "tinkerArm6"
             binaries.all {
                 linker.args "-lgcc",
                      "-T",
@@ -23,7 +23,7 @@ model {
             }
         }
         elfExecHeapTest(NativeExecutableSpec) {
-            targetPlatform "tinkerArm4Soft"
+            targetPlatform "tinkerArm6"
             binaries.all {
                 linker.args "-lgcc",
                      "-T",
@@ -38,7 +38,7 @@ model {
             }
         }
         elfSharedPageTest(NativeExecutableSpec) {
-            targetPlatform "tinkerArm4Soft"
+            targetPlatform "tinkerArm6"
             binaries.all {
                 linker.args "-lgcc",
                      "-T",

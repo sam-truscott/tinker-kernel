@@ -3,9 +3,9 @@ apply plugin: 'c'
 model {
 	components {
 	    kernel(NativeLibrarySpec) {
-	        targetPlatform "tinkerArm4Soft"
-	        targetPlatform "tinkerArm7HardVfp"
-                targetPlatform "tinkerArm8aHardVfp"
+	        targetPlatform "tinkerArm6"
+	        targetPlatform "tinkerArm7"
+                targetPlatform "tinkerArmAArch64"
 	        targetPlatform "tinkerLocal"
 	        sources {
 		    c {
@@ -18,9 +18,9 @@ model {
                 }
 	    }
 	    kernelTests(NativeLibrarySpec) {
-	        targetPlatform "tinkerArm4Soft"
-	        targetPlatform "tinkerArm7HardVfp"
-                targetPlatform "tinkerArm8aHardVfp"
+	        targetPlatform "tinkerArm6"
+	        targetPlatform "tinkerArm7"
+                targetPlatform "tinkerArmAArch64"
 	        targetPlatform "tinkerLocal"
 	        sources {
                     c {

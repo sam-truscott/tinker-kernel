@@ -1,6 +1,6 @@
 # Tinker Kernel
 
-Small single-core hybrid/RTOS microkernel in C (gnu23) and assembly. Targets: Raspberry Pi 1 (ARMv5, `armRaspPi`) and Pi 2 (ARMv7, `armRaspPi2`, in development). AArch64 / Pi 4 (`armRaspPi4`, `archAArch64`) is just started and does not build yet (MMU code is an unchanged copy of the 32-bit ARMv7 code, `bsp_pi4.c` doesn't exist). PowerPC and x86 support has been removed. See `README.md` for concepts, packaging and QEMU/GDB instructions.
+Small single-core hybrid/RTOS microkernel in C (gnu23) and assembly. Targets: Raspberry Pi 1 (ARMv6, `armRaspPi`) and Pi 2 (ARMv7, `armRaspPi2`, in development). AArch64 / Pi 4 (`armRaspPi4`, `archAArch64`) is just started and does not build yet (MMU code is an unchanged copy of the 32-bit ARMv7 code, `bsp_pi4.c` doesn't exist). PowerPC and x86 support has been removed. See `README.md` for concepts, packaging and QEMU/GDB instructions.
 
 ## Instruction
 - You are here to review code (i.e. security, correctness) first, and recommend changes (via edits/commits on a branch). This is my hobby.
@@ -15,7 +15,7 @@ Gradle (multi-project, native `c` + `assembler` plugins, wrapper at the repo roo
 ./gradlew armRaspPi2DebugExecutable armRaspPi2ReleaseExecutable   # Pi 2 kernel
 ./gradlew armRaspPiDebugExecutable                                # Pi 1 kernel
 ./gradlew hostTestDriverDebugExecutable                           # unit tests on host gcc
-./gradlew elfLoaderTestTinkerArm4SoftDebugExecutable              # userland hello world (no libc)
+./gradlew elfLoaderTestTinkerArm6DebugExecutable              # userland hello world (no libc)
 ./gradlew elfNewlibTestDebugExecutable                            # userland hello world (newlib, WIP)
 ```
 
@@ -23,10 +23,10 @@ Output lands in `<project>/build/exe/...`. `utilBuilder` is a separate Gradle bu
 
 ## Layout
 
-- `build.gradle` – shared compiler flags, build types (debug/release), toolchains and platforms: `tinkerArm4Soft` (ARMv5te), `tinkerArm7HardVfp` (ARMv7-a), `tinkerArm8aHardVfp` (ARMv8-a, aarch64-elf), and `tinkerLocal` (host gcc, for unit tests). `settings.gradle` lists subprojects.
+- `build.gradle` – shared compiler flags, build types (debug/release), toolchains and platforms: `tinkerArm6` (ARMv6, ARM1176), `tinkerArm7` (ARMv7-a, soft-float), `tinkerArmAArch64` (ARMv8-a, aarch64-elf), and `tinkerLocal` (host gcc, for unit tests). `settings.gradle` lists subprojects.
 - `kernel/` – arch/board-independent core: `process`, `scheduler`, `memory` (dlmalloc mspaces), `objects` (pipes, semaphores, shm, timers, registry), `interrupts`, `syscall`, `loader` (ELF), `shell`, `console`, `time`, `utils`. Also builds the `kernelTests` library (unit tests run at init on target).
 - `api/`, `base/` – userland-facing syscall API and shared base types/headers.
-- `archArm/` – 32-bit ARM support. `archAArch64/` – new AArch64 port, mostly still a copy of the 32-bit code (files named `arm_*`, asm in `.asm` files, headers under `headers/arm8/`). Known wiring gaps: the `tinkerArm8aHardVfp` target in `build.gradle` still includes `archArm` headers and passes `-D__arm__` (breaks libelf's `elfarch.h`) and `-marm`; `archAArch64/build.gradle` doesn't apply the `assembler` plugin so its asm isn't built; `gcc/build.gradle` AArch64 steps reference `archArm`.
+- `archArm/` – 32-bit ARM support. `archAArch64/` – new AArch64 port, mostly still a copy of the 32-bit code (files named `arm_*`, asm in `.asm` files, headers under `headers/arm8/`). Known wiring gaps: the `tinkerArmAArch64` target in `build.gradle` still includes `archArm` headers and passes `-D__arm__` (breaks libelf's `elfarch.h`) and `-marm`; `archAArch64/build.gradle` doesn't apply the `assembler` plugin so its asm isn't built; `gcc/build.gradle` AArch64 steps reference `archArm`.
 - `bspRaspberryPi/` – Pi boot asm (`boot.S` Pi1, `boot2.S` Pi2/Pi4 for now), `bsp_pi.c`/`bsp_pi2.c`, shared `linker.ld`. The `armRaspPi4` component is declared but `bsp_pi4.c` is missing.
 - `driverSocBcm2835/` – timer, serial, intc drivers (shared by all Pi targets).
 - `libelf/` (third-party ISC), `elfLoaderTest/`, `elfNewlibTest/` – ELF parsing and test userland programs.

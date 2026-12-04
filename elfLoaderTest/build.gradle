@@ -3,8 +3,8 @@ apply plugin: 'c'
 model {
     components {
         elfLoaderTest(NativeExecutableSpec) {
-            targetPlatform "tinkerArm4Soft"
-            targetPlatform "tinkerArm7HardVfp"
+            targetPlatform "tinkerArm6"
+            targetPlatform "tinkerArm7"
             binaries.all {
                 linker.args "-lgcc",
                      "-T",

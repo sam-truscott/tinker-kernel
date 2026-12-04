@@ -3,7 +3,7 @@ apply plugin: 'c'
 model {
 	components {
             archAArch64(NativeLibrarySpec) {
-                targetPlatform "tinkerArm8aHardVfp"
+                targetPlatform "tinkerArmAArch64"
                 binaries.withType(SharedLibraryBinarySpec) {
                     buildable = false
                 }

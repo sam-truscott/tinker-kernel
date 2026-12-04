@@ -27,7 +27,7 @@ jobs:
       run:
         shell: bash
     env:
-      LOADER_APP: elfLoaderTest/build/exe/elfLoaderTest/tinkerArm4Soft/debug/elfLoaderTest
+      LOADER_APP: elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/debug/elfLoaderTest
       NEWLIB_APP: elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest
       # apps that check the memory permissions: the first two break the rules and must be aborted
       WRITE_CODE_APP: elfNxTest/build/exe/elfWriteCodeTest/debug/elfWriteCodeTest
@@ -58,7 +58,7 @@ jobs:
         run: |
           # Install this commit's Tinker runtime (libtinker.a, crt0.o) into the image's toolchain before building the newlib app
           ./gradlew --no-daemon installTinkerArm
-          ./gradlew --no-daemon elfLoaderTestTinkerArm4SoftDebugExecutable elfNewlibTestDebugExecutable \
+          ./gradlew --no-daemon elfLoaderTestTinkerArm6DebugExecutable elfNewlibTestDebugExecutable \
             elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable
 
       # utilBuilder is the only build that downloads from Maven Central, which rate-limits (429)
