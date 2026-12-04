@@ -124,7 +124,7 @@ Test both build types (release-only failures have happened). The CI check "Build
 - [x] Stage 1: regression test and fix (the change-priority fix compares against `curr_priority` instead of `original_priority`; note `obj_thread_priority_changed` in `obj_thread.c` already skips `WAITING` threads, so the scheduler guard in step 3 is defence in depth)
 - [x] Stage 2: teardown audit (findings below; no code changes needed, fallback design not required)
 - [x] Stage 3: ready-queue module (`scheduler/ready_queue.h/.c`; see "Stage 3 notes")
-- [ ] Stage 4: switch scheduler over
+- [x] Stage 4: switch scheduler over (see "Stage 4 notes")
 - [ ] Stage 5: teardown asserts
 - [ ] Stage 6: fixed alarm array
 - [ ] Stage 7: docs and full verification
@@ -159,3 +159,14 @@ Deviations from the step 2 wording, for stage 4:
 - The module is `ready_queue_t` (256 `ready_level_t {head, tail, size}` plus `uint32_t bitmap[8]`, about 3KB) in `scheduler/ready_queue.h`. `scheduler_t` will hold a `ready_queue_t` (embedded or created from the pool). API: `ready_queue_create/initialise`, `_add`, `_remove` (idempotent, return whether anything changed), `_is_queued`, `_highest`, `_front`, `_size`, `_rotate`.
 - `ready_queue_highest` uses `__builtin_clz` (compiles to the native `clz` instruction on ARMv5te and ARMv7, checked in the objdump).
 - Tests: `kernelTests/c/scheduler/test_ready_queue.c` (registered in `unit_tests.c`) cover ordering, round-robin rotation, add/remove no-ops, head/middle/tail unlink, bitmap word boundaries (0, 31, 32, 128, 255), priority changed after add, and NULL guards. A mutation (not clearing the bit) is caught.
+
+## Stage 4 notes
+
+- `scheduler_t` now holds `ready_queue_t ready` (embedded), `curr_thread`, `curr_priority` (cached highest ready priority, refreshed after every change), `idle_thread`, `eval_new_thread`. `queue_t`/`stack_t` and `sch_priority_find_next_queue`/`insert_lower_priority_queue_to_stack` are gone; the scheduler no longer allocates anything except itself.
+- `eval_new_thread` rules: a new/resumed thread above `curr_priority` sets it; an exit/pause of a queued thread sets it; a priority change sets it only if `curr_priority` changed. Not queued means no-op (exit, pause, priority change), so double exit and exit of a paused thread are harmless.
+- `sch_set_context_for_next_thread` takes the front of the highest level and rotates it. A queued thread that isn't `READY`/`SYSTEM`/`RUNNING` now asserts instead of silently falling back to idle. The "swap on external interrupt" FIXME is removed. The idle fallback remains for an empty queue.
+- `sch_notify_change_priority` keeps `original_priority` in its signature but ignores it (the queue remembers the level).
+- The test pool in `test_scheduler.c` is 16KB: `sizeof(scheduler_t)` is about 3KB on ARM but about 6KB on the 64-bit host (24-byte levels), which does not fit comfortably in 8KB. There is a `static_assert` that it is under half the pool.
+- `test_semaphore.c`'s `is_scheduled_at` walks the level's `ready_next` links instead of `queue_contains`.
+- Verified: host tests; Pi 1 and Pi 2 debug and release builds; the CI QEMU boot matrix (all four kernels, `scripts/qemu-boot-test.sh` with the CI patterns) passes.
+- Not covered at scheduler level (stage 5 or other layers): idle can't be terminated (`sch_terminate_current_thread` asserts, which can't be unit tested because it panics), exit of a thread in the middle of other processes' threads, `curr_thread` cleared on exit.
