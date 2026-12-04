@@ -196,76 +196,37 @@ bool_t list_remove(list_t * const list, const uint32_t index)
 	bool_t ret = false;
 
 	UNBOUNDED_LIST_DEBUG("unbounded list: removing index %d from list %x\n", index, list);
-	if (list)
+	if (list && list->size > index)
 	{
-		if (list->size > index)
+		list_t_element_t * element = list->head;
+		for (uint32_t position = 0 ; position < index && element ; position++)
 		{
-			list_t_element_t * e = list->head;
-			list_t_element_t * p = e;
-			/*
-			 * find the right element, keeping track
-			 * of the previous one
-			 */
-			for (uint32_t c = 0 ; c < index ; c++ )
+			element = element->next;
+		}
+		if (element)
+		{
+			if (element->prev)
 			{
-				if (e && e->next)
-				{
-					p = e;
-					e = e->next;
-				}
-				else
-				{
-					e = NULL; p = NULL; break;
-				}
+				element->prev->next = element->next;
 			}
-			/*
-			 * if the previous node isnt this node we
-			 * need to update the previous node
-			 */
-			if (p && p != e && e != NULL)
+			else
 			{
-				/*
-				 * if the next node is empty we need to
-				 * update the previous node to point to
-				 * nothing. other it needs to point to the
-				 * next node to ensure it continues the list
-				 */
-				if ( e->next != NULL )
-				{
-					p->next = e->next;
-				}
-				else
-				{
-					p->next = NULL;
-				}
-				e->prev = p;
+				list->head = element->next;
 			}
-
-			/*
-			 * Update the tail of the list
-			 */
-			if (list->size == 1)
+			if (element->next)
 			{
-				list->tail = list->head = NULL;
+				element->next->prev = element->prev;
 			}
-			else if (e != NULL)
+			else
 			{
-				if (e == list->tail)
-				{
-					list->tail = p;
-				}
-				if (e == list->head)
-				{
-					list->head = e->next;
-				}
+				list->tail = element->prev;
 			}
-
-			mem_free(list->pool, e);
+			mem_free(list->pool, element);
 			list->size--;
 			ret = true;
 		}
+		UNBOUNDED_LIST_DEBUG("unbounded list: size is %d after remove %x\n", list->size, list);
 	}
-	UNBOUNDED_LIST_DEBUG("unbounded list: size is %d after remove %x\n", list->size, list);
 
 	return ret;
 }
@@ -355,20 +316,15 @@ bool_t list_head_to_tail(list_t * const list)
 		{
 			ret = true;
 		}
-		else if (list->size > 1)
+		else
 		{
-			list_t_element_t * const oldHeadNext = list->head->next;
-			list_t_element_t * const oldTailPrev = list->tail->prev;
-			list_t_element_t * const oldTail = list->tail;
-			list_t_element_t * const oldHead = list->head;
-			list->head = oldTail;
+			list_t_element_t * const old_head = list->head;
+			list->head = old_head->next;
 			list->head->prev = NULL;
-			list->head->next = oldHeadNext;
-			list->tail = oldHead;
-			list->tail->prev = oldTailPrev;
-			list->tail->next = NULL;
-			oldTailPrev->next = list->tail;
-			oldHeadNext->prev = list->head;
+			old_head->next = NULL;
+			old_head->prev = list->tail;
+			list->tail->next = old_head;
+			list->tail = old_head;
 			ret = true;
 		}
 	}

@@ -70,27 +70,28 @@ static void test_list(mem_pool_info_t * const pool)
 	kernel_assert("should return false", !list_insert(list, 6, (void*)6));
 	kernel_assert("size should be 3", list_size(list) == 3);
 
+	/* head to tail rotates: 1, 2, 3 -> 2, 3, 1 */
 	kernel_assert("should return true", list_head_to_tail(list));
 	kernel_assert("size should be 3", list_size(list) == 3);
 	kernel_assert("should return true", list_get(list, 0, (void*)&value));
-	kernel_assert("size should be 3", value == 3);
+	kernel_assert("value should be 2", value == 2);
 	kernel_assert("should return true", list_get(list, 1, (void*)&value));
-	kernel_assert("size should be 2", value == 2);
+	kernel_assert("value should be 3", value == 3);
 	kernel_assert("should return true", list_get(list, 2, (void*)&value));
-	kernel_assert("size should be 1", value == 1);
+	kernel_assert("value should be 1", value == 1);
 
 	kernel_assert("should return true", list_remove_tail(list));
 	kernel_assert("size should be 2", list_size(list) == 2);
 	kernel_assert("should return true", list_get(list, 0, (void*)&value));
-	kernel_assert("size should be 3", value == 3);
+	kernel_assert("value should be 2", value == 2);
 	kernel_assert("should return true", list_get(list, 1, (void*)&value));
-	kernel_assert("size should be 2", value == 2);
+	kernel_assert("value should be 3", value == 3);
 	kernel_assert("should return false", !list_get(list, 2, (void*)&value));
 
 	kernel_assert("should return true", list_get_tail(list, (void*)&value));
-	kernel_assert("size should be 2", value == 2);
-	kernel_assert("should return true", list_next(list, (void*)3, (void*)&value));
-	kernel_assert("size should be 2", value == 2);
+	kernel_assert("value should be 3", value == 3);
+	kernel_assert("should return true", list_next(list, (void*)2, (void*)&value));
+	kernel_assert("value should be 3", value == 3);
 
 	kernel_assert("should return true", list_remove_tail(list));
 	kernel_assert("should return true", list_remove_tail(list));
@@ -301,17 +302,33 @@ static void test_queue(mem_pool_info_t * const pool)
 	kernel_assert("should return true", queue_reorder_first(queue));
 
 	kernel_assert("should return true", queue_front(queue, &value));
-	kernel_assert("should be 3", value == 3);
+	kernel_assert("should be 2", value == 2);
 
 	kernel_assert("should return true", queue_pop(queue));
 	kernel_assert("should be 2", queue_size(queue) == 2);
 	kernel_assert("should return true", queue_front(queue, &value));
-	kernel_assert("should be 2", value == 2);
+	kernel_assert("should be 3", value == 3);
 
 	kernel_assert("should return true", queue_remove(queue, (void*)1));
 	kernel_assert("should be 1", queue_size(queue) == 1);
 	kernel_assert("should return true", queue_front(queue, &value));
-	kernel_assert("should be 2", value == 2);
+	kernel_assert("should be 3", value == 3);
+
+	/* the scheduler's pattern when threads exit: remove the head, rotate what's left, remove the rest */
+	kernel_assert("should return true", queue_push(queue, (void*)4));
+	kernel_assert("should return true", queue_push(queue, (void*)5));
+	kernel_assert("should return true", queue_remove(queue, (void*)3));
+	kernel_assert("should return true", queue_reorder_first(queue));
+	kernel_assert("should return true", queue_front(queue, &value));
+	kernel_assert("should be 5", value == 5);
+	kernel_assert("should return true", queue_reorder_first(queue));
+	kernel_assert("should return true", queue_front(queue, &value));
+	kernel_assert("should be 4", value == 4);
+	kernel_assert("should return true", queue_remove(queue, (void*)5));
+	kernel_assert("should return true", queue_front(queue, &value));
+	kernel_assert("should be 4", value == 4);
+	kernel_assert("should return true", queue_remove(queue, (void*)4));
+	kernel_assert("should be 0", queue_size(queue) == 0);
 
 	queue_delete(queue);
 }
