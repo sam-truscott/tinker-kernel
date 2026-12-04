@@ -91,6 +91,16 @@ kshell_line_state_t kshell_line_add(
 		line->overflowed = true;
 		return KSHELL_LINE_PENDING;
 	}
+	if (input == '\b' || input == 127)
+	{
+		if (line->length == 0)
+		{
+			return KSHELL_LINE_PENDING;
+		}
+		line->buffer[line->length - 1] = '\0';
+		line->length--;
+		return KSHELL_LINE_PENDING;
+	}
 	line->buffer[line->length] = input;
 	line->length++;
 	line->buffer[line->length] = '\0';
