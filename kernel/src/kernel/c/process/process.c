@@ -715,6 +715,13 @@ void process_exit(process_t * const process)
 					obj_exit_thread(thread);
 					obj_remove_object(process->object_table, oid);
 				}
+				else if (!obj_cast_timer((object_t*)thread_get_waiting_on(obj_get_thread(thread))))
+				{
+					/* a timer deletes the thread it is still waiting to start, but not one that has fired */
+					const object_number_t oid = obj_thread_get_oid(thread);
+					obj_exit_thread(thread);
+					obj_remove_object(process->object_table, oid);
+				}
 			}
 			else
 			{

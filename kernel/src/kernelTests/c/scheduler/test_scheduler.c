@@ -32,6 +32,8 @@ static void test_scheduler_rise_below_running(scheduler_t * const sch);
 
 static void test_scheduler_paused_thread(scheduler_t * const sch);
 
+static void test_scheduler_references(scheduler_t * const sch);
+
 static void test_scheduler_thread(thread_t * const thread, const priority_t priority)
 {
 	util_memset(thread, 0, sizeof(thread_t));
@@ -96,6 +98,7 @@ void test_scheduler(void)
 	test_scheduler_change_priority(sch);
 	test_scheduler_rise_below_running(sch);
 	test_scheduler_paused_thread(sch);
+	test_scheduler_references(sch);
 	kernel_assert("scheduling should never allocate", mem_get_allocd_size(pool) == allocated);
 
 	// TODO sch_terminate_current_thread
@@ -294,5 +297,25 @@ static void test_scheduler_paused_thread(scheduler_t * const sch)
 	kernel_assert("resumed thread should use its new priority", sch->curr_priority == 6);
 	kernel_assert("resumed thread should run", test_scheduler_next(sch) == &thread);
 	sch_notify_exit_thread(sch, &thread);
+	test_scheduler_only_idle(sch);
+}
+
+static void test_scheduler_references(scheduler_t * const sch)
+{
+	thread_t thread;
+	test_scheduler_thread(&thread, 2);
+	kernel_assert("a new thread should be unknown", !sch_has_thread(sch, &thread));
+	kernel_assert("idle should always be known", sch_has_thread(sch, sch->idle_thread));
+	kernel_assert("nothing should be unknown to nothing", !sch_has_thread(NULL, &thread) && !sch_has_thread(sch, NULL));
+
+	sch_notify_new_thread(sch, &thread);
+	kernel_assert("a queued thread should be known", sch_has_thread(sch, &thread));
+	kernel_assert("the thread should run", test_scheduler_next(sch) == &thread);
+
+	thread.state = THREAD_WAITING;
+	sch_notify_pause_thread(sch, &thread);
+	kernel_assert("the running thread should still be known after leaving the queue", sch_has_thread(sch, &thread));
+	sch_notify_terminated(sch, &thread);
+	kernel_assert("a thread that left and isn't current should be unknown", !sch_has_thread(sch, &thread));
 	test_scheduler_only_idle(sch);
 }

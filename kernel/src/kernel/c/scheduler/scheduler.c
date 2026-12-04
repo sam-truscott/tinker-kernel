@@ -83,10 +83,18 @@ void sch_notify_exit_thread(scheduler_t * const scheduler, thread_t * const t)
 
 void sch_notify_terminated(scheduler_t * const scheduler, thread_t * const t)
 {
-	if (scheduler->curr_thread == t)
+	if (scheduler && scheduler->curr_thread == t)
 	{
 		scheduler->curr_thread = NULL;
 	}
+}
+
+bool_t sch_has_thread(
+		const scheduler_t * const scheduler,
+		const thread_t * const t)
+{
+	return scheduler && t
+			&& (ready_queue_is_queued(t) || scheduler->curr_thread == t || scheduler->idle_thread == t);
 }
 
 void sch_notify_pause_thread(scheduler_t * const scheduler, thread_t * const t)

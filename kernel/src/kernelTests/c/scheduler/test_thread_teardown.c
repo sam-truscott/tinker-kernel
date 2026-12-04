@@ -41,6 +41,29 @@ static void test_teardown_timer(const teardown_fixture_t * const fixture);
 
 static void test_teardown_process_exit(const teardown_fixture_t * const fixture);
 
+static void test_teardown_fired_timer(const teardown_fixture_t * const fixture);
+
+/* stands in for the hardware timer so a test can fire the next alarm */
+static timer_callback * test_teardown_alarm_callback = NULL;
+static void * test_teardown_alarm_param = NULL;
+
+static void test_teardown_timer_setup(
+		const timer_param_t usr_data,
+		const tinker_time_t * const timeout,
+		timer_callback * const call_back,
+		void * const param)
+{
+	(void)usr_data;
+	(void)timeout;
+	test_teardown_alarm_callback = call_back;
+	test_teardown_alarm_param = param;
+}
+
+static void test_teardown_timer_cancel(const timer_param_t usr_data)
+{
+	(void)usr_data;
+}
+
 static void test_teardown_timer_callback(const void * const usr_data)
 {
 	(void)usr_data;
@@ -170,6 +193,7 @@ void test_thread_teardown(void)
 	test_teardown_paused_thread(&fixture);
 	test_teardown_timer(&fixture);
 	test_teardown_process_exit(&fixture);
+	test_teardown_fired_timer(&fixture);
 
 	mem_free(mem_get_default_pool(), pool_mem);
 }
@@ -272,4 +296,36 @@ static void test_teardown_process_exit(const teardown_fixture_t * const fixture)
 	proc_delete_proc(fixture->list, survivor);
 	kernel_assert("nothing should be left at the level", ready_queue_size(&sch->ready, LEVEL) == 0);
 	kernel_assert("idle should run", test_teardown_next(sch) == fixture->idle);
+}
+
+/* a fired timer's thread is queued and no timer deletes it, so the process's exit must take it off the scheduler */
+static void test_teardown_fired_timer(const teardown_fixture_t * const fixture)
+{
+	scheduler_t * const sch = fixture->scheduler;
+	process_t * const killed = test_teardown_process(fixture, "fired");
+	process_t * const survivor = test_teardown_process(fixture, "survivor");
+	thread_t * const survivor_main = process_get_main_thread(survivor);
+	alarm_manager_t * const alarms = alarm_initialse(fixture->pool, NULL);
+	timer_t hardware;
+	util_memset(&hardware, 0, sizeof(hardware));
+	hardware.timer_setup = test_teardown_timer_setup;
+	hardware.timer_cancel = test_teardown_timer_cancel;
+	alarm_set_timer(alarms, &hardware);
+
+	object_number_t oid = INVALID_OBJECT_ID;
+	kernel_assert("the timer should be created",
+			obj_create_timer(sch, alarms, killed, &oid, LEVEL, 1, 0, test_teardown_timer_callback, NULL) == NO_ERROR);
+	thread_t * const thread = test_teardown_timer_thread(killed);
+	kernel_assert("the timer should have a thread", thread != NULL);
+	kernel_assert("the timer should be armed", test_teardown_alarm_callback != NULL);
+	test_teardown_alarm_callback(NULL, test_teardown_alarm_param);
+	kernel_assert("the fired timer's thread should be queued", ready_queue_is_queued(thread));
+
+	process_exit(killed);
+	proc_delete_proc(fixture->list, killed);
+	kernel_assert("only the survivor should be left", ready_queue_size(&sch->ready, LEVEL) == 1);
+	kernel_assert("the survivor should be alone", ready_queue_front(&sch->ready, LEVEL) == survivor_main
+			&& survivor_main->ready_next == NULL && survivor_main->ready_prev == NULL);
+
+	test_teardown_finish(fixture, survivor);
 }
