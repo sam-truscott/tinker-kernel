@@ -43,13 +43,11 @@ typedef struct object_thread_t
 } object_thread_internal_t;
 
 /* a waiting thread isn't on a run queue: it's queued at its new priority when it resumes */
-static void obj_thread_priority_changed(
-		const object_thread_t * const o,
-		const priority_t old_priority)
+static void obj_thread_priority_changed(const object_thread_t * const o)
 {
 	if (thread_get_state(o->thread) != THREAD_WAITING)
 	{
-		sch_notify_change_priority(o->scheduler, o->thread, old_priority);
+		sch_notify_change_priority(o->scheduler, o->thread);
 	}
 }
 
@@ -333,7 +331,6 @@ return_t obj_set_thread_priority(
 	{
 		if (priority)
 		{
-			const uint8_t old_pri = thread_get_priority(o->thread);
 			thread_set_priority(o->thread, priority);
 
 			if (!o->priority_inheritance)
@@ -341,7 +338,7 @@ return_t obj_set_thread_priority(
 				o->original_priority = priority;
 			}
 
-			obj_thread_priority_changed(o, old_pri);
+			obj_thread_priority_changed(o);
 		}
 		else
 		{
@@ -362,11 +359,9 @@ return_t obj_reset_thread_original_priority(object_thread_t * const o)
 
 	if (o)
 	{
-		const uint8_t old_pri = thread_get_priority(o->thread);
-
 		thread_set_priority(o->thread, o->original_priority);
 		o->priority_inheritance = 0;
-		obj_thread_priority_changed(o, old_pri);
+		obj_thread_priority_changed(o);
 	}
 	else
 	{

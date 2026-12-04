@@ -210,13 +210,13 @@ static void test_scheduler_change_priority(scheduler_t * const sch)
 	kernel_assert("thread should run", test_scheduler_next(sch) == &thread);
 
 	thread.priority = 2;
-	sch_notify_change_priority(sch, &thread, 1);
+	sch_notify_change_priority(sch, &thread);
 	kernel_assert("priority should rise", sch->curr_priority == 2);
 	kernel_assert("rise should evaluate", sch->eval_new_thread);
 	kernel_assert("old level should be empty", ready_queue_size(&sch->ready, 1) == 0);
 
 	thread.priority = 1;
-	sch_notify_change_priority(sch, &thread, 2);
+	sch_notify_change_priority(sch, &thread);
 	kernel_assert("priority should fall", sch->curr_priority == 1);
 	kernel_assert("thread should still run", test_scheduler_next(sch) == &thread);
 
@@ -228,7 +228,7 @@ static void test_scheduler_change_priority(scheduler_t * const sch)
 	test_scheduler_thread(&high, 5);
 	sch_notify_new_thread(sch, &high);
 	high.priority = 3;
-	sch_notify_change_priority(sch, &high, 5);
+	sch_notify_change_priority(sch, &high);
 	kernel_assert("lowered thread should run", sch->curr_priority == 3);
 	kernel_assert("lowered thread should be next", test_scheduler_next(sch) == &high);
 	sch_notify_exit_thread(sch, &high);
@@ -243,7 +243,7 @@ static void test_scheduler_change_priority(scheduler_t * const sch)
 	sch_notify_new_thread(sch, &peer);
 	kernel_assert("running should run", test_scheduler_next(sch) == &running);
 	running.priority = 2;
-	sch_notify_change_priority(sch, &running, 4);
+	sch_notify_change_priority(sch, &running);
 	kernel_assert("the peer should run next", test_scheduler_next(sch) == &peer);
 	kernel_assert("the peer should keep the priority", sch->curr_priority == 4);
 	sch_notify_exit_thread(sch, &peer);
@@ -263,7 +263,7 @@ static void test_scheduler_rise_below_running(scheduler_t * const sch)
 	kernel_assert("high should be running", test_scheduler_next(sch) == &high);
 
 	low.priority = 3;
-	sch_notify_change_priority(sch, &low, 1);
+	sch_notify_change_priority(sch, &low);
 	kernel_assert("priority should stay at the running thread's", sch->curr_priority == 5);
 	kernel_assert("no re-evaluation is needed", !sch->eval_new_thread);
 	kernel_assert("high should still be running", test_scheduler_next(sch) == &high);
@@ -288,7 +288,7 @@ static void test_scheduler_paused_thread(scheduler_t * const sch)
 	kernel_assert("idle should be the priority", sch->curr_priority == 0);
 
 	thread.priority = 6;
-	sch_notify_change_priority(sch, &thread, 2);
+	sch_notify_change_priority(sch, &thread);
 	kernel_assert("a paused thread should not be queued by a priority change", !ready_queue_is_queued(&thread));
 	kernel_assert("a paused thread should not change the priority", sch->curr_priority == 0);
 
