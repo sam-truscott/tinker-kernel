@@ -1,7 +1,7 @@
 /*
  *
  * TINKER Source Code
- * 
+ *
  *
  *  [2009] - [2013] Samuel Steven Truscott
  *  All Rights Reserved.
@@ -21,7 +21,11 @@
 #include "utils/util_memset.h"
 #include "console/print_out.h"
 
-static void sch_priority_find_next_queue(scheduler_t * const scheduler, thread_t * const t);
+static void sch_refresh_priority(scheduler_t * const scheduler)
+{
+	priority_t highest = 0;
+	scheduler->curr_priority = ready_queue_highest(&scheduler->ready, &highest) ? highest : 0;
+}
 
 scheduler_t * sch_create_scheduler(mem_pool_info_t * const pool)
 {
@@ -29,14 +33,7 @@ scheduler_t * sch_create_scheduler(mem_pool_info_t * const pool)
 	if (sch)
 	{
 		util_memset(sch, 0, sizeof(scheduler_t));
-		for (uint16_t i = 0 ; i < MAX_PRIORITY + 1 ; i++)
-		{
-			sch->priority_queues[i] = queue_create(mem_get_default_pool());
-		}
-
-		sch->curr_queue = sch->priority_queues[0];
-		sch->queue_stack = stack_create(mem_get_default_pool());
-		stack_push(sch->queue_stack, sch->curr_queue);
+		ready_queue_initialise(&sch->ready);
 		sch->eval_new_thread = false;
 	}
 	return sch;
@@ -50,93 +47,20 @@ void sch_set_kernel_idle_thread(scheduler_t * const sch, thread_t * const idle_t
 	}
 }
 
-static void insert_lower_priority_queue_to_stack(
-		scheduler_t * const scheduler,
-		const priority_t thread_priority,
-		queue_t * const queue)
-{
-	/* if we add a thread that's of a lower priority then it must be added
-	 * to the queue stack so when the new high priority task finishes the
-	 *  new lower priority task will be executed */
-	queue_t * stack_queue = NULL;
-	list_t * const list = stack_list(scheduler->queue_stack);
-	list_it_t * const stack_it = list_it_create(list);
-	if (!stack_it)
-	{
-		kernel_panic();
-	}
-
-	/*
-	 * the stack is ordered by priority, the lowest at the start (0) and the
-	 * highest at the end (the top), so the queue goes before the first queue
-	 * of a higher priority, or on the top if there's none
-	 *
-	 * FIXME: This is a poor linear search
-	 */
-	bool_t placed = false;
-	list_it_get(stack_it, &stack_queue);
-	while (stack_queue && !placed)
-	{
-		thread_t * first_thread_in_queue = NULL;
-		if (queue_front(stack_queue, &first_thread_in_queue))
-		{
-			const priority_t stack_thread_priority = thread_get_priority(first_thread_in_queue);
-			if (stack_thread_priority == thread_priority)
-			{
-				/* it's already on the stack */
-				placed = true;
-			}
-			else if (stack_thread_priority > thread_priority)
-			{
-				if (!stack_insert(scheduler->queue_stack, list_it_where(stack_it), queue))
-				{
-					kernel_panic();
-				}
-				placed = true;
-			}
-		}
-		if (!placed)
-		{
-			list_it_next(stack_it, &stack_queue);
-		}
-	}
-	list_it_delete(stack_it);
-	if (!placed && !stack_push(scheduler->queue_stack, queue))
-	{
-		kernel_panic();
-	}
-}
-
 void sch_notify_new_thread(scheduler_t * const scheduler, thread_t * const t)
 {
-	if (scheduler && t)
+	if (!scheduler || !t)
 	{
-		const priority_t thread_priority = thread_get_priority(t);
-		queue_t * const queue = scheduler->priority_queues[thread_priority];
-		if (!queue_contains(queue, t))
-		{
-			debug_print(SCHEDULING_TRACE, "Push thread %s onto priority queue %d\n", thread_get_name(t), thread_priority);
-			queue_push(queue, t);
-		}
-
-		debug_print(SCHEDULING, "Scheduler: New thread (%s) with priority (%d)\n", thread_get_name(t), thread_priority);
-
-		/*
-		 * a new thread that's higher than the current priority
-		 */
-		if (thread_priority > scheduler->curr_priority)
+		return;
+	}
+	const priority_t previous_priority = scheduler->curr_priority;
+	if (ready_queue_add(&scheduler->ready, t))
+	{
+		debug_print(SCHEDULING, "Scheduler: New thread (%s) with priority (%d)\n", thread_get_name(t), thread_get_priority(t));
+		sch_refresh_priority(scheduler);
+		if (thread_get_priority(t) > previous_priority)
 		{
 			scheduler->eval_new_thread = true;
-			scheduler->curr_priority = thread_priority;
-			scheduler->curr_queue = scheduler->priority_queues[scheduler->curr_priority];
-			stack_push(scheduler->queue_stack, scheduler->curr_queue);
-		}
-		/*
-		 * a thread of lower or equal priority - inside it into the stack
-		 */
-		else if (thread_priority < scheduler->curr_priority)
-		{
-			insert_lower_priority_queue_to_stack(scheduler, thread_priority, queue);
 		}
 	}
 	debug_print(SCHEDULING, "Scheduler: New priority, now (%d)\n", scheduler->curr_priority);
@@ -144,41 +68,15 @@ void sch_notify_new_thread(scheduler_t * const scheduler, thread_t * const t)
 
 void sch_notify_exit_thread(scheduler_t * const scheduler, thread_t * const t)
 {
-	if (t)
+	if (!scheduler || !t)
 	{
-		const priority_t thread_priority = thread_get_priority(t);
-		queue_t * const queue = scheduler->priority_queues[thread_priority];
-		const bool_t removed = queue_remove(queue, t);
-
-		debug_print(SCHEDULING, "Scheduler: Exit thread (%s) with priority (%d)\n", thread_get_name(t), thread_priority);
-		if (removed)
-		{
-			scheduler->eval_new_thread = true;
-			// TODO add an isEmpty function to list, queue and empty
-			if (queue_size(scheduler->curr_queue) == 0)
-			{
-				/* pop the one we're using off */
-				stack_pop(scheduler->queue_stack, &scheduler->curr_queue);
-				/* pop the next queue off the stack - if one can't be found
-				 * perform a slow search */
-				if (stack_front(scheduler->queue_stack, &scheduler->curr_queue))
-				{
-					thread_t * first_thread = NULL;
-					if (queue_front(scheduler->curr_queue, &first_thread))
-					{
-						scheduler->curr_priority = thread_get_priority(first_thread);
-					}
-					else
-					{
-						scheduler->curr_priority = 0;
-					}
-				}
-				else
-				{
-					sch_priority_find_next_queue(scheduler, t);
-				}
-			}
-		}
+		return;
+	}
+	if (ready_queue_remove(&scheduler->ready, t))
+	{
+		debug_print(SCHEDULING, "Scheduler: Exit thread (%s) with priority (%d)\n", thread_get_name(t), thread_get_priority(t));
+		scheduler->eval_new_thread = true;
+		sch_refresh_priority(scheduler);
 	}
 	debug_print(SCHEDULING, "Scheduler: Exit priority, now (%d)\n", scheduler->curr_priority);
 }
@@ -206,59 +104,23 @@ void sch_notify_change_priority(
 		thread_t * const t,
 		const priority_t original_priority)
 {
-	if (t)
+	/* the queue remembers which priority the thread was added at */
+	(void)original_priority;
+	if (!scheduler || !t)
 	{
-		const priority_t thread_priority = thread_get_priority(t);
-
-		debug_print(SCHEDULING, "Scheduler: Change thread (%s) with priority (%d)\n", thread_get_name(t), thread_priority);
-
-		/* remove it from the old list */
-		queue_t * queue = scheduler->priority_queues[original_priority];
-		queue_remove(queue, t);
-
-		/* add it to the new list */
-		queue = scheduler->priority_queues[thread_priority];
-		queue_push(queue, t);
-
-		// handle an empty priority queue - if it's empty remove it
-		const bool_t is_curr_queue_empty = !queue_size(scheduler->curr_queue);
-		if (is_curr_queue_empty)
-		{
-			/* pop the one we're using off */
-			stack_pop(scheduler->queue_stack, &scheduler->curr_queue);
-		}
-		if (thread_priority > scheduler->curr_priority)
+		return;
+	}
+	/* a thread that isn't queued is placed by its new priority when it resumes */
+	if (ready_queue_is_queued(t))
+	{
+		debug_print(SCHEDULING, "Scheduler: Change thread (%s) with priority (%d)\n", thread_get_name(t), thread_get_priority(t));
+		const priority_t previous_priority = scheduler->curr_priority;
+		ready_queue_remove(&scheduler->ready, t);
+		ready_queue_add(&scheduler->ready, t);
+		sch_refresh_priority(scheduler);
+		if (scheduler->curr_priority != previous_priority)
 		{
 			scheduler->eval_new_thread = true;
-			scheduler->curr_priority = thread_priority;
-			scheduler->curr_queue = queue;
-			stack_push(scheduler->queue_stack, queue);
-		}
-		else
-		{
-			insert_lower_priority_queue_to_stack(scheduler, thread_priority, queue);
-		}
-		if (is_curr_queue_empty)
-		{
-			/* pop the next queue off the stack - if one can't be found
-			 * perform a slow search */
-			if (stack_front(scheduler->queue_stack, &scheduler->curr_queue))
-			{
-				thread_t * new_thread = NULL;
-				if (queue_front(scheduler->curr_queue, &new_thread))
-				{
-					scheduler->eval_new_thread = true;
-					scheduler->curr_priority = thread_get_priority(new_thread);
-				}
-				else
-				{
-					kernel_panic();
-				}
-			}
-			else
-			{
-				sch_priority_find_next_queue(scheduler, t);
-			}
 		}
 	}
 	debug_print(SCHEDULING, "Scheduler: Change priority, now (%d)\n", scheduler->curr_priority);
@@ -291,62 +153,26 @@ void sch_set_current_thread(scheduler_t * const scheduler, thread_t * const thre
 	}
 }
 
-static void sch_priority_find_next_queue(scheduler_t * const scheduler, thread_t * const t)
-{
-	uint32_t size;
-	priority_t p = thread_get_priority(t);
-	queue_t * queue;
-
-	/* there will always be 1 - the idle thread */
-	do
-	{
-		queue = scheduler->priority_queues[--p];
-		size = queue_size(queue);
-		if ( size )
-		{
-			break;
-		}
-	} while (!size && p);
-
-	scheduler->curr_priority = p;
-	scheduler->curr_queue = queue;
-	stack_push(scheduler->queue_stack, scheduler->curr_queue);
-}
-
 void sch_set_context_for_next_thread(
 		scheduler_t * const scheduler,
 		tgt_context_t * const context,
 		const thread_state_t thread_state)
 {
 	thread_t * const current_thread = scheduler->curr_thread;
-	if (scheduler->curr_queue)
-	{
-		// FIXME do we need to swap thread if we're switching due an external
-		// interrupt? Surely then we continue with the previous thread
-		//
-		// copy the head of the current queue as the current thread
-		queue_front(scheduler->curr_queue, &scheduler->curr_thread);
-	}
 
-	/* once we're either back at the start or we've
-	 * selected a new thread check its running and
-	 * then use it */
+	/* the head of the highest priority queue runs next, then goes to the back (round-robin) */
+	sch_refresh_priority(scheduler);
+	scheduler->curr_thread = ready_queue_front(&scheduler->ready, scheduler->curr_priority);
 	if (scheduler->curr_thread)
 	{
-		// move the head thread to the tail (round-robin)
-		const bool_t reorder_ok = queue_reorder_first(scheduler->curr_queue);
+		const bool_t reorder_ok = ready_queue_rotate(&scheduler->ready, scheduler->curr_priority);
 		kernel_assert("re-ordering of priority queue failed", reorder_ok);
 		const thread_state_t state = thread_get_state(scheduler->curr_thread);
-
-		if (state == THREAD_READY || state == THREAD_SYSTEM || state == THREAD_RUNNING)
-		{
-			// FIXME setting it to THREAD_RUNNING if it's already RUNNING?
-			thread_set_state(scheduler->curr_thread, THREAD_RUNNING);
-		}
-		else
-		{
-			scheduler->curr_thread = NULL;
-		}
+		kernel_assert(
+				"a thread on the ready queue isn't runnable",
+				state == THREAD_READY || state == THREAD_SYSTEM || state == THREAD_RUNNING);
+		// FIXME setting it to THREAD_RUNNING if it's already RUNNING?
+		thread_set_state(scheduler->curr_thread, THREAD_RUNNING);
 	}
 
 	// if there's no current, default to idle
@@ -381,9 +207,9 @@ void sch_set_context_for_next_thread(
 				current_thread == NULL ? "NULL" : thread_get_name(current_thread),
 				scheduler->curr_thread == NULL ? "NULL" : thread_get_name(scheduler->curr_thread));
 		debug_print(SCHEDULING, "Scheduler: Switching to %s\n", scheduler->curr_thread == NULL ? "NULL" : thread_get_name(scheduler->curr_thread));
-		debug_print(SCHEDULING_TRACE, "Scheduler: Current queue size is %d\n", queue_size(scheduler->curr_queue));
+		debug_print(SCHEDULING_TRACE, "Scheduler: Current queue size is %d\n", ready_queue_size(&scheduler->ready, scheduler->curr_priority));
 	}
-	if (queue_size(scheduler->curr_queue) > 1)
+	if (ready_queue_size(&scheduler->ready, scheduler->curr_priority) > 1)
 	{
 		bsp_enable_schedule_timer();
 	}

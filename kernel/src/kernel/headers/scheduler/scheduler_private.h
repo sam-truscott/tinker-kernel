@@ -11,10 +11,8 @@
 #define KERNEL_SCHEDULER_SCHEDULER_PRIVATE_H_
 
 #include "config.h"
-#include "utils/collections/unbounded_queue.h"
-#include "utils/collections/stack.h"
-#include "utils/collections/unbounded_list.h"
 #include "process/thread.h"
+#include "scheduler/ready_queue.h"
 
 typedef struct scheduler_t
 {
@@ -23,21 +21,13 @@ typedef struct scheduler_t
 	 */
 	thread_t * curr_thread;
 	/**
-	 * The current queue of threads being processed (round robin)
+	 * The threads that can run, a round-robin queue for each priority
 	 */
-	queue_t * curr_queue;
+	ready_queue_t ready;
 	/**
-	 * All the priority round-robin queues
-	 */
-	queue_t * priority_queues[MAX_PRIORITY + 1];
-	/**
-	 * The current scheduler priority
+	 * The highest priority with a thread that can run
 	 */
 	priority_t curr_priority;
-	/**
-	 * The scheduler stack of queued round robins
-	 */
-	stack_t * queue_stack;
 	/**
 	 * The scheduler's idle thread
 	 */
@@ -47,7 +37,5 @@ typedef struct scheduler_t
 	 */
 	bool_t eval_new_thread;
 } scheduler_t;
-
-
 
 #endif /* KERNEL_SCHEDULER_SCHEDULER_PRIVATE_H_ */

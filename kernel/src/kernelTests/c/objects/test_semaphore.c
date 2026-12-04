@@ -64,7 +64,15 @@ static bool_t is_scheduled_at(
 		object_thread_t * const thread,
 		const priority_t priority)
 {
-	return queue_contains(sch->priority_queues[priority], obj_get_thread(thread));
+	const thread_t * const target = obj_get_thread(thread);
+	for (const thread_t * queued = ready_queue_front(&sch->ready, priority) ; queued ; queued = queued->ready_next)
+	{
+		if (queued == target)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 static void delete_sema(const sema_handle_t * const handle)
