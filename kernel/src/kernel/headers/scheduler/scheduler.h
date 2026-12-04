@@ -30,8 +30,7 @@ void sch_notify_pause_thread(scheduler_t * const scheduler, thread_t * const t);
 void sch_notify_resume_thread(scheduler_t * const scheduler, thread_t * const  t);
 void sch_notify_change_priority(
 		scheduler_t * const scheduler,
-		thread_t * const t,
-		const  priority_t original_priority);
+		thread_t * const t);
 
 thread_t * sch_get_current_thread(scheduler_t * const scheduler);
 

@@ -109,11 +109,8 @@ void sch_notify_resume_thread(scheduler_t * const scheduler, thread_t * const t)
 
 void sch_notify_change_priority(
 		scheduler_t * const scheduler,
-		thread_t * const t,
-		const priority_t original_priority)
+		thread_t * const t)
 {
-	/* the queue remembers which priority the thread was added at */
-	(void)original_priority;
 	if (!scheduler || !t)
 	{
 		return;
