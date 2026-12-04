@@ -304,6 +304,8 @@ These are the things I need to address in a rough order:
 ## Longer term
 
 * Multicore not supported; hence why works on Pi1 but not Pi2 
+* Kernel: Nothing is preemptible at present - syscalls and interrupts run to completion. This will be fixed when multicore support is added
+* Kernel: `virtual_to_real` in `interrupt_manager.c` is marked TODO ("the below code needs fixing") - it mixes kernel and user address ranges and needs a rewrite before fault paths are trusted
 * Stdio for Pi is reading one char a time, should read all available data
 * Kernel: Review TODO/FIXMEs and add them here
 * Kernel: Add DMA support for pipes
