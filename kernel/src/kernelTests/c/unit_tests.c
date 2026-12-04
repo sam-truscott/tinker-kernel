@@ -11,7 +11,9 @@
 #include "collections/test_collections.h"
 #include "utils/test_utils.h"
 #include "memory/test_memory.h"
+#include "scheduler/test_ready_queue.h"
 #include "scheduler/test_scheduler.h"
+#include "scheduler/test_thread_teardown.h"
 #include "process/test_proc_list.h"
 #include "objects/test_pipe.h"
 #include "objects/test_shm.h"
@@ -32,7 +34,9 @@ void run_unit_tests(void)
 	test_utils();
 	test_memory();
 	test_collections();
+	test_ready_queue();
 	test_scheduler();
+	test_thread_teardown();
 	test_proc_list();
 	test_pipe();
 	test_shm();

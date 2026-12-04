@@ -83,6 +83,7 @@ void test_pipe(void)
 	proc_list_t * const list = proc_create(pool, sch, NULL);
 	proc_set_kernel_process(list, &kproc);
 	thread_t idle;
+	util_memset(&idle, 0, sizeof(idle));
 	idle.parent = &kproc;
 	sch->curr_thread = &idle;
 	registry_t * const reg = registry_create(pool);
@@ -193,6 +194,17 @@ void test_pipe(void)
 	/* deleting a pipe wakes its blocked receiver and its peers forget it */
 	kernel_assert("message should be received",
 			obj_pipe_receive_message(rx, rx_thread, virt, virt + SIZE_OFFSET, 8, false) == NO_ERROR);
+	/* a receiver that exits while blocked must not be woken by a later message */
+	kernel_assert("receive should block",
+			obj_pipe_receive_message(rx, rx_thread, virt, virt + SIZE_OFFSET, 8, true) == NO_ERROR);
+	obj_pipe_thread_exit(rx_thread);
+	kernel_assert("message should send",
+			obj_pipe_send_message(send, NULL, PIPE_TX_SEND_ALL, message, 8, false) == NO_ERROR);
+	kernel_assert("a thread that left the pipe should not be woken", state_of(rx_thread) == THREAD_WAITING);
+	obj_set_thread_ready(rx_thread);
+	kernel_assert("message should be received",
+			obj_pipe_receive_message(rx, rx_thread, virt, virt + SIZE_OFFSET, 8, false) == NO_ERROR);
+
 	kernel_assert("receive should block",
 			obj_pipe_receive_message(rx, rx_thread, virt, virt + SIZE_OFFSET, 8, true) == NO_ERROR);
 	delete_pipe(receiver, rx_oid);

@@ -56,6 +56,10 @@ thread_t * thread_create(
 	thread->flags = flags;
 	thread->stack_size = stack;
 	thread->state = THREAD_READY;
+	thread->ready_next = NULL;
+	thread->ready_prev = NULL;
+	thread->ready_priority = 0;
+	thread->on_ready_queue = false;
 	util_strcpy(thread->name, name, MAX_THREAD_NAME_LEN);
 	debug_print(PROCESS, "Process: Created thread %s with stack size %x at %x\n", name, stack, thread->stack);
 	thread_setup_stack(thread);
@@ -278,6 +282,7 @@ void thread_exit(thread_t * const thread)
 {
 	if (thread)
 	{
+		kernel_assert("thread freed while on the ready queue", !thread->on_ready_queue);
 		mem_pool_info_t * const pool = process_get_mem_pool(thread->parent);
 		// stack
 		mem_pages_free(process_get_user_pages(thread->parent), (mem_t)thread->stack);

@@ -479,6 +479,27 @@ return_t obj_open_pipe(
 	return result;
 }
 
+void obj_pipe_thread_exit(object_thread_t * const thread)
+{
+	if (!thread)
+	{
+		return;
+	}
+	object_pipe_t * const pipe = obj_cast_pipe((object_t*)thread_get_waiting_on(obj_get_thread(thread)));
+	if (!pipe)
+	{
+		return;
+	}
+	if (pipe->rx_data.blocked_info.blocked_owner == thread)
+	{
+		util_memset(&pipe->rx_data.blocked_info, 0, sizeof(rx_blocked_t));
+	}
+	if (pipe->tx_data.sending_thread == thread)
+	{
+		pipe->tx_data.sending_thread = NULL;
+	}
+}
+
 return_t obj_delete_pipe(object_pipe_t * const pipe)
 {
 	return_t result = NO_ERROR;

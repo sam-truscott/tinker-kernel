@@ -10,9 +10,11 @@
 
 #include "objects/object_table.h"
 #include "objects/obj_semaphore.h"
+#include "objects/obj_pipe.h"
 #include "objects/object.h"
 #include "objects/object_private.h"
 #include "console/print_out.h"
+#include "kernel_assert.h"
 #include "memory/memory_manager.h"
 #include "process/process_list.h"
 #include "time/time_manager.h"
@@ -153,6 +155,9 @@ return_t obj_exit_thread(object_thread_t * const o)
 		/* semaphores mustn't keep pointers to a thread that's gone */
 		obj_semaphore_thread_exit(o);
 
+		/* nor may a pipe it is blocked on */
+		obj_pipe_thread_exit(o);
+
 		/* nor may a sleep's alarm, which also counts against the process */
 		if (o->alarm_pending)
 		{
@@ -169,12 +174,19 @@ return_t obj_exit_thread(object_thread_t * const o)
 			thread_set_state(t, THREAD_TERMINATED);
 			sch_notify_exit_thread(o->scheduler, t);
 			sch_notify_terminated(o->scheduler, t);
+			kernel_assert("scheduler still refers to the exiting thread", !sch_has_thread(o->scheduler, t));
 
 			/* free up the stack space used by the thread*/
 			thread_exit(t);
 		}
 		else
 		{
+			if (state == THREAD_TERMINATED)
+			{
+				/* it left the scheduler when it terminated but nothing has freed it */
+				sch_notify_terminated(o->scheduler, t);
+				thread_exit(t);
+			}
 			result = OBJECT_IN_INVALID_STATE;
 		}
 

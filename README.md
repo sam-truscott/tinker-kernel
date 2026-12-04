@@ -263,9 +263,11 @@ These are the things I need to address in a rough order:
   * Fix centrally: refcounted objects or generation-tagged handles so stale handles fail cleanly
   * Object ids wrap round once the 16-bit range is used up, so a stale id can name a newer object in the same process; generation tags would catch that too
   * Open: registry waiters - opening a pipe name that isn't registered yet queues a raw `object_thread_t*` (`registry_wait_for`); nothing removes it when the thread/process exits, so a later `registry_add` of that name wakes a freed thread (unprivileged UAF write)
-* Kernel: Heap allocation on scheduler/IPC hot paths (`list_it_create` in `insert_lower_priority_queue_to_stack`, queue nodes, alarms) - unbounded latency and OOM inside the scheduler (unchecked)
-  * Scheduler allocates from the global default pool, so one process exhausting the kernel heap affects all
-  * Use intrusive list nodes embedded in `thread_t` / fixed arrays
+* Kernel: Heap allocation on IPC hot paths - unbounded latency and OOM inside the kernel (unchecked)
+  * Done: the scheduler no longer allocates (per-priority ready queues are linked through `thread_t`, with a bitmap of non-empty priorities) and alarms are a fixed array in `alarm_manager_t`
+  * Open: pipe messages (`obj_pipe_send_message`, including the `PIPE_INTC` path from interrupt context, and the iterator around `obj_pipe.c:550`) and semaphore owner queues still allocate list nodes
+  * The collections (list, queue, stack, hashed_map) are heap-only; they have no pre-allocation option
+  * Threads are dequeued from the scheduler before they are freed (asserted in `thread_exit`). If a thread could ever outlive its scheduler links, the fallback is a kernel-owned `sched_node_t` array indexed by thread slot; it isn't built
 * Arch: No floating point / SIMD context support
   * `tgt_context_t` has no VFP registers or `FPSCR`/`FPEXC` - threads using FP corrupt each other
   * FPU not enabled at boot (`CPACR`/`FPEXC`), yet `tinkerArm7HardVfp` builds with `-mfpu=vfp -mfloat-abi=hard`
@@ -303,7 +305,6 @@ These are the things I need to address in a rough order:
 * Kernel: Review TODO/FIXMEs and add them here
 * Kernel: Add DMA support for pipes
 * Kernel: Timeouts on pipe (open/read/write)
-* Kernel: Scheduler queue stack is complex with a linear search (FIXME) - replace with a 256-bit ready bitmap + clz for O(1) selection
 * Kernel: User pointer validation is opt-in per syscall handler (`user_ptr`/`user_str`) - one missed call is a hole; validate centrally from a per-syscall argument description
 * Kernel: Privilege is binary (kernel vs user) - drivers needing `mmap` must be the kernel process, at odds with user-space drivers
 * Arch: AArch64 is a copy of the 32-bit ARM code rather than sharing it; core has 32-bit assumptions (`mem_t` casts, `%x` for pointers)

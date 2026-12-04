@@ -20,6 +20,12 @@ void sch_set_kernel_idle_thread(scheduler_t * const sch, thread_t * const idle_t
 void sch_notify_new_thread(scheduler_t * const scheduler, thread_t * const t);
 void sch_notify_exit_thread(scheduler_t * const scheduler, thread_t * const t);
 void sch_notify_terminated(scheduler_t * const scheduler, thread_t * const t);
+
+/* true while the scheduler can still reach the thread: queued, current or idle */
+bool_t sch_has_thread(
+		const scheduler_t * const scheduler,
+		const thread_t * const t);
+
 void sch_notify_pause_thread(scheduler_t * const scheduler, thread_t * const t);
 void sch_notify_resume_thread(scheduler_t * const scheduler, thread_t * const  t);
 void sch_notify_change_priority(

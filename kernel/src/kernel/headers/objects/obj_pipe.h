@@ -45,6 +45,9 @@ return_t obj_open_pipe(
 
 return_t obj_delete_pipe(object_pipe_t * const pipe);
 
+/* a pipe the thread is blocked on mustn't keep a pointer to it once it has gone */
+void obj_pipe_thread_exit(object_thread_t * const thread);
+
 return_t obj_pipe_send_message(
 		object_pipe_t * const pipe,
 		object_thread_t * const thread,

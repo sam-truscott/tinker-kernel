@@ -30,6 +30,11 @@ typedef struct thread_t
 	thread_entry_point  * entry_point;
 	object_number_t		object_number;
 	tgt_context_t		* context;
+	/* owned by the scheduler's ready queue */
+	thread_t			* ready_next;
+	thread_t			* ready_prev;
+	priority_t			ready_priority;
+	bool_t				on_ready_queue;
 	char 				name[MAX_THREAD_NAME_LEN + 1];
 } thread_internal_t;
 

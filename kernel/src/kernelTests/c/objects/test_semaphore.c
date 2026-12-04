@@ -64,7 +64,18 @@ static bool_t is_scheduled_at(
 		object_thread_t * const thread,
 		const priority_t priority)
 {
-	return queue_contains(sch->priority_queues[priority], obj_get_thread(thread));
+	const thread_t * const target = obj_get_thread(thread);
+	const thread_t * queued = ready_queue_front(&sch->ready, priority);
+	const uint32_t size = ready_queue_size(&sch->ready, priority);
+	for (uint32_t position = 0 ; queued && position < size ; position++)
+	{
+		if (queued == target)
+		{
+			return true;
+		}
+		queued = queued->ready_next;
+	}
+	return false;
 }
 
 static void delete_sema(const sema_handle_t * const handle)
@@ -139,6 +150,7 @@ void test_semaphore(void)
 	proc_list_t * const list = proc_create(pool, sch, NULL);
 	proc_set_kernel_process(list, &kproc);
 	thread_t idle;
+	util_memset(&idle, 0, sizeof(idle));
 	idle.parent = &kproc;
 	sch->curr_thread = &idle;
 	registry_t * const reg = registry_create(pool);
