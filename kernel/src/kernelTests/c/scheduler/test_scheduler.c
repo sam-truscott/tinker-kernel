@@ -7,8 +7,6 @@
  *  All Rights Reserved.
  */
 
-#pragma GCC diagnostic ignored "-Wunused-function"
-
 #include "scheduler/test_scheduler.h"
 #include "kernel_assert.h"
 #include "scheduler/scheduler.h"
@@ -18,9 +16,21 @@
 #include "utils/util_memset.h"
 #include "utils/util_memcpy.h"
 
-#define SIZE (1024 * 16)
+#define SIZE (sizeof(scheduler_t) + (1024 * 8))
 
-static_assert(sizeof(scheduler_t) < (SIZE / 2), "the scheduler should fit comfortably in the test pool");
+static void test_scheduler_priority_order(scheduler_t * const sch);
+
+static void test_scheduler_round_robin(scheduler_t * const sch);
+
+static void test_scheduler_unlink(scheduler_t * const sch);
+
+static void test_scheduler_repeated_notifications(scheduler_t * const sch);
+
+static void test_scheduler_change_priority(scheduler_t * const sch);
+
+static void test_scheduler_rise_below_running(scheduler_t * const sch);
+
+static void test_scheduler_paused_thread(scheduler_t * const sch);
 
 static void test_scheduler_thread(thread_t * const thread, const priority_t priority)
 {
@@ -42,6 +52,55 @@ static void test_scheduler_only_idle(scheduler_t * const sch)
 	kernel_assert("only idle should be left", sch->curr_priority == 0);
 	kernel_assert("idle should be the only thread", ready_queue_size(&sch->ready, 0) == 1);
 	kernel_assert("idle should run", test_scheduler_next(sch) == sch->idle_thread);
+}
+
+void test_scheduler(void)
+{
+	mem_pool_info_t * pool = NULL;
+	char * pool_mem = (char*)mem_alloc(mem_get_default_pool(), SIZE);
+	mem_init_memory_pool(
+				(mem_t)pool_mem,
+				SIZE,
+				&pool);
+
+	scheduler_t * const sch = sch_create_scheduler(pool);
+	kernel_assert("scheduler should be non null", sch != NULL);
+	kernel_assert("kernel idle thread should be null", sch->idle_thread == NULL);
+	kernel_assert("priority should be 0", sch->curr_priority == 0);
+	kernel_assert("current thread should be null", sch->curr_thread == NULL);
+	kernel_assert("nothing should be ready", ready_queue_size(&sch->ready, 0) == 0);
+	const mem_t allocated = mem_get_allocd_size(pool);
+
+	thread_t idle_thread;
+	util_memset(&idle_thread, 0, sizeof(idle_thread));
+	idle_thread.context = NULL;
+	idle_thread.entry_point = (thread_entry_point*)0x123;
+	idle_thread.flags = 0;
+	util_memcpy(idle_thread.name, "idle", 4);
+	idle_thread.object_number = 56;
+	idle_thread.parent = (process_t*)0x456;
+	idle_thread.priority = 0;
+	idle_thread.state = THREAD_SYSTEM;
+
+	sch_set_kernel_idle_thread(sch, &idle_thread);
+	sch_set_current_thread(sch, &idle_thread);
+	kernel_assert("kernel idle thread should be set", sch->idle_thread == &idle_thread);
+
+	sch_notify_new_thread(sch, &idle_thread);
+	test_scheduler_only_idle(sch);
+
+	test_scheduler_priority_order(sch);
+	test_scheduler_round_robin(sch);
+	test_scheduler_unlink(sch);
+	test_scheduler_repeated_notifications(sch);
+	test_scheduler_change_priority(sch);
+	test_scheduler_rise_below_running(sch);
+	test_scheduler_paused_thread(sch);
+	kernel_assert("scheduling should never allocate", mem_get_allocd_size(pool) == allocated);
+
+	// TODO sch_terminate_current_thread
+
+	mem_free(mem_get_default_pool(), pool_mem);
 }
 
 static void test_scheduler_priority_order(scheduler_t * const sch)
@@ -171,6 +230,23 @@ static void test_scheduler_change_priority(scheduler_t * const sch)
 	kernel_assert("lowered thread should be next", test_scheduler_next(sch) == &high);
 	sch_notify_exit_thread(sch, &high);
 	test_scheduler_only_idle(sch);
+
+	/* dropping the running thread below a peer that stays at its old level must switch to the peer */
+	thread_t running;
+	thread_t peer;
+	test_scheduler_thread(&running, 4);
+	test_scheduler_thread(&peer, 4);
+	sch_notify_new_thread(sch, &running);
+	sch_notify_new_thread(sch, &peer);
+	kernel_assert("running should run", test_scheduler_next(sch) == &running);
+	running.priority = 2;
+	sch_notify_change_priority(sch, &running, 4);
+	kernel_assert("the peer should run next", test_scheduler_next(sch) == &peer);
+	kernel_assert("the peer should keep the priority", sch->curr_priority == 4);
+	sch_notify_exit_thread(sch, &peer);
+	kernel_assert("the dropped thread should run after the peer", test_scheduler_next(sch) == &running);
+	sch_notify_exit_thread(sch, &running);
+	test_scheduler_only_idle(sch);
 }
 
 static void test_scheduler_rise_below_running(scheduler_t * const sch)
@@ -219,51 +295,4 @@ static void test_scheduler_paused_thread(scheduler_t * const sch)
 	kernel_assert("resumed thread should run", test_scheduler_next(sch) == &thread);
 	sch_notify_exit_thread(sch, &thread);
 	test_scheduler_only_idle(sch);
-}
-
-void test_scheduler(void)
-{
-	mem_pool_info_t * pool = NULL;
-	char * pool_mem = (char*)mem_alloc(mem_get_default_pool(), SIZE);
-	mem_init_memory_pool(
-				(mem_t)pool_mem,
-				SIZE,
-				&pool);
-
-	scheduler_t * const sch = sch_create_scheduler(pool);
-	kernel_assert("scheduler should be non null", sch != NULL);
-	kernel_assert("kernel idle thread should be null", sch->idle_thread == NULL);
-	kernel_assert("priority should be 0", sch->curr_priority == 0);
-	kernel_assert("current thread should be null", sch->curr_thread == NULL);
-	kernel_assert("nothing should be ready", ready_queue_size(&sch->ready, 0) == 0);
-
-	thread_t idle_thread;
-	util_memset(&idle_thread, 0, sizeof(idle_thread));
-	idle_thread.context = NULL;
-	idle_thread.entry_point = (thread_entry_point*)0x123;
-	idle_thread.flags = 0;
-	util_memcpy(idle_thread.name, "idle", 4);
-	idle_thread.object_number = 56;
-	idle_thread.parent = (process_t*)0x456;
-	idle_thread.priority = 0;
-	idle_thread.state = THREAD_SYSTEM;
-
-	sch_set_kernel_idle_thread(sch, &idle_thread);
-	sch_set_current_thread(sch, &idle_thread);
-	kernel_assert("kernel idle thread should be set", sch->idle_thread == &idle_thread);
-
-	sch_notify_new_thread(sch, &idle_thread);
-	test_scheduler_only_idle(sch);
-
-	test_scheduler_priority_order(sch);
-	test_scheduler_round_robin(sch);
-	test_scheduler_unlink(sch);
-	test_scheduler_repeated_notifications(sch);
-	test_scheduler_change_priority(sch);
-	test_scheduler_rise_below_running(sch);
-	test_scheduler_paused_thread(sch);
-
-	// TODO sch_terminate_current_thread
-
-	mem_free(mem_get_default_pool(), pool_mem);
 }

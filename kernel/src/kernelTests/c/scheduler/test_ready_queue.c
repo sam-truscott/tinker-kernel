@@ -15,7 +15,18 @@
 #include "scheduler/ready_queue.h"
 #include "utils/util_memset.h"
 
-#define POOL_SIZE (1024 * 8)
+#define POOL_SIZE (sizeof(ready_queue_t) + (1024 * 8))
+#define THREAD_COUNT 5
+
+static void test_ready_order(ready_queue_t * const queue);
+
+static void test_ready_unlink(ready_queue_t * const queue);
+
+static void test_ready_bitmap(ready_queue_t * const queue);
+
+static void test_ready_priority_change(ready_queue_t * const queue);
+
+static void test_ready_guards(ready_queue_t * const queue);
 
 static void test_ready_thread(
 		thread_t * const thread,
@@ -43,6 +54,30 @@ static void test_ready_empty(const ready_queue_t * const queue)
 	{
 		kernel_assert("an empty queue has no bits set", queue->bitmap[word] == 0);
 	}
+}
+
+void test_ready_queue(void)
+{
+	mem_pool_info_t * pool = NULL;
+	char * const pool_mem = (char*)mem_alloc(mem_get_default_pool(), POOL_SIZE);
+	mem_init_memory_pool(
+			(mem_t)pool_mem,
+			POOL_SIZE,
+			&pool);
+
+	ready_queue_t * const queue = ready_queue_create(pool);
+	kernel_assert("ready queue should be created", queue != NULL);
+	test_ready_empty(queue);
+
+	const mem_t allocated = mem_get_allocd_size(pool);
+	test_ready_order(queue);
+	test_ready_unlink(queue);
+	test_ready_bitmap(queue);
+	test_ready_priority_change(queue);
+	test_ready_guards(queue);
+	kernel_assert("the ready queue should never allocate", mem_get_allocd_size(pool) == allocated);
+
+	mem_free(mem_get_default_pool(), pool_mem);
 }
 
 static void test_ready_order(ready_queue_t * const queue)
@@ -112,14 +147,14 @@ static void test_ready_unlink(ready_queue_t * const queue)
 
 static void test_ready_bitmap(ready_queue_t * const queue)
 {
-	thread_t threads[5];
-	const priority_t priorities[5] = { 0, 31, 32, 128, 255 };
-	for (uint32_t index = 0 ; index < 5 ; index++)
+	thread_t threads[THREAD_COUNT];
+	const priority_t priorities[THREAD_COUNT] = { 0, 31, 32, 128, 255 };
+	for (uint32_t index = 0 ; index < THREAD_COUNT ; index++)
 	{
 		test_ready_thread(&threads[index], priorities[index]);
 		kernel_assert("add", ready_queue_add(queue, &threads[index]));
 	}
-	for (uint32_t index = 5 ; index > 0 ; index--)
+	for (uint32_t index = THREAD_COUNT ; index > 0 ; index--)
 	{
 		kernel_assert("highest crosses the bitmap words", test_ready_highest_is(queue, priorities[index - 1]));
 		kernel_assert("remove", ready_queue_remove(queue, &threads[index - 1]));
@@ -162,26 +197,4 @@ static void test_ready_guards(ready_queue_t * const queue)
 	kernel_assert("null queue has no highest", !ready_queue_highest(NULL, &highest));
 	kernel_assert("null priority", !ready_queue_highest(queue, NULL));
 	test_ready_empty(queue);
-}
-
-void test_ready_queue(void)
-{
-	mem_pool_info_t * pool = NULL;
-	char * const pool_mem = (char*)mem_alloc(mem_get_default_pool(), POOL_SIZE);
-	mem_init_memory_pool(
-			(mem_t)pool_mem,
-			POOL_SIZE,
-			&pool);
-
-	ready_queue_t * const queue = ready_queue_create(pool);
-	kernel_assert("ready queue should be created", queue != NULL);
-	test_ready_empty(queue);
-
-	test_ready_order(queue);
-	test_ready_unlink(queue);
-	test_ready_bitmap(queue);
-	test_ready_priority_change(queue);
-	test_ready_guards(queue);
-
-	mem_free(mem_get_default_pool(), pool_mem);
 }

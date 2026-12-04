@@ -33,6 +33,14 @@ typedef struct teardown_fixture_t
 	thread_t * idle;
 } teardown_fixture_t;
 
+static void test_teardown_current_thread(const teardown_fixture_t * const fixture);
+
+static void test_teardown_paused_thread(const teardown_fixture_t * const fixture);
+
+static void test_teardown_timer(const teardown_fixture_t * const fixture);
+
+static void test_teardown_process_exit(const teardown_fixture_t * const fixture);
+
 static void test_teardown_timer_callback(const void * const usr_data)
 {
 	(void)usr_data;
@@ -44,19 +52,20 @@ static thread_t * test_teardown_next(scheduler_t * const sch)
 	return sch_get_current_thread(sch);
 }
 
-static process_t * test_teardown_process(
-		const teardown_fixture_t * const fixture,
-		const char * const name)
+/* runs threads in turn until the one is running, giving up after a lap of the level */
+static bool_t test_teardown_run_until(
+		scheduler_t * const sch,
+		const thread_t * const thread)
 {
-	tinker_meminfo_t meminfo;
-	util_memset(&meminfo, 0, sizeof(meminfo));
-	meminfo.heap_size = 4096;
-	meminfo.stack_size = 4096;
-	process_t * process = NULL;
-	sch_set_current_thread(fixture->scheduler, fixture->idle);
-	kernel_assert("process should be created",
-			proc_create_process(fixture->list, name, "task", NULL, LEVEL, &meminfo, 0, NULL, 0, &process) == NO_ERROR);
-	return process;
+	const uint32_t threads = ready_queue_size(&sch->ready, LEVEL);
+	for (uint32_t turn = 0 ; turn < threads ; turn++)
+	{
+		if (test_teardown_next(sch) == thread)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 static thread_t * test_teardown_thread(
@@ -90,52 +99,29 @@ static void test_teardown_exit(
 	obj_remove_object(process_get_object_table(process), oid);
 }
 
-static void test_teardown_current_thread(const teardown_fixture_t * const fixture)
+static process_t * test_teardown_process(
+		const teardown_fixture_t * const fixture,
+		const char * const name)
 {
-	scheduler_t * const sch = fixture->scheduler;
-	process_t * const process = test_teardown_process(fixture, "current");
-	thread_t * const thread = test_teardown_thread(process, "current");
-	const uint32_t queued = ready_queue_size(&sch->ready, LEVEL);
-	kernel_assert("the thread should be queued", ready_queue_is_queued(thread));
-
-	/* run until it's the current thread */
-	for (uint32_t turn = 0 ; turn < queued && test_teardown_next(sch) != thread ; turn++)
-	{
-	}
-	kernel_assert("the thread should be running", sch_get_current_thread(sch) == thread);
-
-	test_teardown_exit(process, thread);
-	kernel_assert("the exited thread should not be the current thread", sch_get_current_thread(sch) == NULL);
-	kernel_assert("the exited thread should have left the queue", ready_queue_size(&sch->ready, LEVEL) == queued - 1);
-	sch_set_context_for_next_thread(sch, NULL, THREAD_DEAD);
-	kernel_assert("another thread should run", sch_get_current_thread(sch) != NULL);
-
-	sch_set_current_thread(sch, fixture->idle);
-	test_teardown_exit(process, process_get_main_thread(process));
-	process_exit(process);
-	proc_delete_proc(fixture->list, process);
-	kernel_assert("nothing should be left at the level", ready_queue_size(&sch->ready, LEVEL) == 0);
+	tinker_meminfo_t meminfo;
+	util_memset(&meminfo, 0, sizeof(meminfo));
+	meminfo.heap_size = 4096;
+	meminfo.stack_size = 4096;
+	process_t * process = NULL;
+	sch_set_current_thread(fixture->scheduler, fixture->idle);
+	kernel_assert("process should be created",
+			proc_create_process(fixture->list, name, "task", NULL, LEVEL, &meminfo, 0, NULL, 0, &process) == NO_ERROR);
+	return process;
 }
 
-static void test_teardown_paused_thread(const teardown_fixture_t * const fixture)
+static void test_teardown_finish(
+		const teardown_fixture_t * const fixture,
+		process_t * const process)
 {
-	scheduler_t * const sch = fixture->scheduler;
-	process_t * const process = test_teardown_process(fixture, "paused");
-	thread_t * const thread = test_teardown_thread(process, "paused");
-	const uint32_t queued = ready_queue_size(&sch->ready, LEVEL);
-
-	thread_set_state(thread, THREAD_WAITING);
-	sch_notify_pause_thread(sch, thread);
-	kernel_assert("the paused thread should leave the queue", !ready_queue_is_queued(thread));
-	kernel_assert("one thread should have left", ready_queue_size(&sch->ready, LEVEL) == queued - 1);
-
-	test_teardown_exit(process, thread);
-	kernel_assert("exiting a paused thread should change nothing", ready_queue_size(&sch->ready, LEVEL) == queued - 1);
-
 	test_teardown_exit(process, process_get_main_thread(process));
 	process_exit(process);
 	proc_delete_proc(fixture->list, process);
-	kernel_assert("nothing should be left at the level", ready_queue_size(&sch->ready, LEVEL) == 0);
+	kernel_assert("nothing should be left at the level", ready_queue_size(&fixture->scheduler->ready, LEVEL) == 0);
 }
 
 static thread_t * test_teardown_timer_thread(const process_t * const process)
@@ -149,73 +135,6 @@ static thread_t * test_teardown_timer_thread(const process_t * const process)
 		}
 	}
 	return NULL;
-}
-
-/* a timer's thread is told to leave the scheduler twice, once by the timer and once as the thread exits */
-static void test_teardown_timer(const teardown_fixture_t * const fixture)
-{
-	scheduler_t * const sch = fixture->scheduler;
-	process_t * const process = test_teardown_process(fixture, "timer");
-	alarm_manager_t * const alarms = alarm_initialse(fixture->pool, NULL);
-	const uint32_t queued = ready_queue_size(&sch->ready, LEVEL);
-	object_number_t oid = INVALID_OBJECT_ID;
-	kernel_assert("the timer should be created",
-			obj_create_timer(sch, alarms, process, &oid, LEVEL, 1, 0, test_teardown_timer_callback, NULL) == NO_ERROR);
-	thread_t * const thread = test_teardown_timer_thread(process);
-	kernel_assert("the timer should have a thread", thread != NULL);
-	kernel_assert("the timer's thread should wait", !ready_queue_is_queued(thread));
-	kernel_assert("the waiting thread should not be queued", ready_queue_size(&sch->ready, LEVEL) == queued);
-
-	/* as if it had been woken but not run yet */
-	thread_set_state(thread, THREAD_READY);
-	sch_notify_resume_thread(sch, thread);
-	kernel_assert("the woken thread should be queued", ready_queue_size(&sch->ready, LEVEL) == queued + 1);
-
-	object_timer_t * const timer = obj_cast_timer(obj_get_object(process_get_object_table(process), oid));
-	kernel_assert("the timer should exist", timer != NULL);
-	kernel_assert("the timer should delete", obj_delete_timer(timer) == NO_ERROR);
-	obj_remove_object(process_get_object_table(process), oid);
-	kernel_assert("the timer's thread should have left the queue", ready_queue_size(&sch->ready, LEVEL) == queued);
-
-	test_teardown_exit(process, process_get_main_thread(process));
-	process_exit(process);
-	proc_delete_proc(fixture->list, process);
-	kernel_assert("nothing should be left at the level", ready_queue_size(&sch->ready, LEVEL) == 0);
-}
-
-/* the threads of other processes either side of a killed process's must keep their links */
-static void test_teardown_process_exit(const teardown_fixture_t * const fixture)
-{
-	scheduler_t * const sch = fixture->scheduler;
-	process_t * const killed = test_teardown_process(fixture, "killed");
-	process_t * const survivor = test_teardown_process(fixture, "survivor");
-	thread_t * const killed_second = test_teardown_thread(killed, "killed2");
-	thread_t * const survivor_second = test_teardown_thread(survivor, "survivor2");
-	test_teardown_thread(killed, "killed3");
-	thread_t * const survivor_main = process_get_main_thread(survivor);
-	kernel_assert("all five should be queued", ready_queue_size(&sch->ready, LEVEL) == 5);
-
-	for (uint32_t turn = 0 ; turn < 5 && test_teardown_next(sch) != killed_second ; turn++)
-	{
-	}
-	kernel_assert("a thread of the process should be running", sch_get_current_thread(sch) == killed_second);
-
-	process_exit(killed);
-	proc_delete_proc(fixture->list, killed);
-	kernel_assert("the killed process's threads should have left", ready_queue_size(&sch->ready, LEVEL) == 2);
-	kernel_assert("the current thread should be cleared", sch_get_current_thread(sch) == NULL);
-	kernel_assert("the survivors should keep their order", ready_queue_front(&sch->ready, LEVEL) == survivor_second);
-	kernel_assert("the first survivor should link to the second", survivor_second->ready_next == survivor_main);
-	kernel_assert("the second survivor should link back", survivor_main->ready_prev == survivor_second);
-	kernel_assert("the first survivor should be the head", survivor_second->ready_prev == NULL);
-	kernel_assert("the second survivor should be the tail", survivor_main->ready_next == NULL);
-
-	kernel_assert("a survivor should run", test_teardown_next(sch) == survivor_second);
-	kernel_assert("the other survivor should run", test_teardown_next(sch) == survivor_main);
-	process_exit(survivor);
-	proc_delete_proc(fixture->list, survivor);
-	kernel_assert("nothing should be left at the level", ready_queue_size(&sch->ready, LEVEL) == 0);
-	kernel_assert("idle should run", test_teardown_next(sch) == fixture->idle);
 }
 
 void test_thread_teardown(void)
@@ -253,4 +172,104 @@ void test_thread_teardown(void)
 	test_teardown_process_exit(&fixture);
 
 	mem_free(mem_get_default_pool(), pool_mem);
+}
+
+static void test_teardown_current_thread(const teardown_fixture_t * const fixture)
+{
+	scheduler_t * const sch = fixture->scheduler;
+	process_t * const process = test_teardown_process(fixture, "current");
+	thread_t * const thread = test_teardown_thread(process, "current");
+	const uint32_t queued = ready_queue_size(&sch->ready, LEVEL);
+	kernel_assert("the thread should be queued", ready_queue_is_queued(thread));
+	kernel_assert("the thread should be running", test_teardown_run_until(sch, thread));
+
+	test_teardown_exit(process, thread);
+	kernel_assert("the exited thread should not be the current thread", sch_get_current_thread(sch) == NULL);
+	kernel_assert("the exited thread should have left the queue", ready_queue_size(&sch->ready, LEVEL) == queued - 1);
+	sch_set_context_for_next_thread(sch, NULL, THREAD_DEAD);
+	kernel_assert("another thread should run", sch_get_current_thread(sch) != NULL);
+
+	sch_set_current_thread(sch, fixture->idle);
+	test_teardown_finish(fixture, process);
+}
+
+static void test_teardown_paused_thread(const teardown_fixture_t * const fixture)
+{
+	scheduler_t * const sch = fixture->scheduler;
+	process_t * const process = test_teardown_process(fixture, "paused");
+	thread_t * const thread = test_teardown_thread(process, "paused");
+	const uint32_t queued = ready_queue_size(&sch->ready, LEVEL);
+
+	thread_set_state(thread, THREAD_WAITING);
+	sch_notify_pause_thread(sch, thread);
+	kernel_assert("the paused thread should leave the queue", !ready_queue_is_queued(thread));
+	kernel_assert("one thread should have left", ready_queue_size(&sch->ready, LEVEL) == queued - 1);
+
+	test_teardown_exit(process, thread);
+	kernel_assert("exiting a paused thread should change nothing", ready_queue_size(&sch->ready, LEVEL) == queued - 1);
+
+	test_teardown_finish(fixture, process);
+}
+
+/*
+ * A timer tells the scheduler its thread has left, then the thread's exit does too. A woken
+ * timer's thread is queued here by hand: a timer that has really fired has no callback left,
+ * so it deletes nothing, and its thread exits itself.
+ */
+static void test_teardown_timer(const teardown_fixture_t * const fixture)
+{
+	scheduler_t * const sch = fixture->scheduler;
+	process_t * const process = test_teardown_process(fixture, "timer");
+	alarm_manager_t * const alarms = alarm_initialse(fixture->pool, NULL);
+	const uint32_t queued = ready_queue_size(&sch->ready, LEVEL);
+	object_number_t oid = INVALID_OBJECT_ID;
+	kernel_assert("the timer should be created",
+			obj_create_timer(sch, alarms, process, &oid, LEVEL, 1, 0, test_teardown_timer_callback, NULL) == NO_ERROR);
+	thread_t * const thread = test_teardown_timer_thread(process);
+	kernel_assert("the timer should have a thread", thread != NULL);
+	kernel_assert("the timer's thread should wait", !ready_queue_is_queued(thread));
+	kernel_assert("the waiting thread should not be queued", ready_queue_size(&sch->ready, LEVEL) == queued);
+
+	thread_set_state(thread, THREAD_READY);
+	sch_notify_resume_thread(sch, thread);
+	kernel_assert("the woken thread should be queued", ready_queue_size(&sch->ready, LEVEL) == queued + 1);
+
+	object_timer_t * const timer = obj_cast_timer(obj_get_object(process_get_object_table(process), oid));
+	kernel_assert("the timer should exist", timer != NULL);
+	kernel_assert("the timer should delete", obj_delete_timer(timer) == NO_ERROR);
+	obj_remove_object(process_get_object_table(process), oid);
+	kernel_assert("the timer's thread should have left the queue", ready_queue_size(&sch->ready, LEVEL) == queued);
+
+	test_teardown_finish(fixture, process);
+}
+
+/* the threads of other processes either side of a killed process's must keep their links */
+static void test_teardown_process_exit(const teardown_fixture_t * const fixture)
+{
+	scheduler_t * const sch = fixture->scheduler;
+	process_t * const killed = test_teardown_process(fixture, "killed");
+	process_t * const survivor = test_teardown_process(fixture, "survivor");
+	thread_t * const killed_second = test_teardown_thread(killed, "killed2");
+	thread_t * const survivor_second = test_teardown_thread(survivor, "survivor2");
+	test_teardown_thread(killed, "killed3");
+	thread_t * const survivor_main = process_get_main_thread(survivor);
+	kernel_assert("all five should be queued", ready_queue_size(&sch->ready, LEVEL) == 5);
+	kernel_assert("a thread of the process should be running", test_teardown_run_until(sch, killed_second));
+
+	process_exit(killed);
+	proc_delete_proc(fixture->list, killed);
+	kernel_assert("the killed process's threads should have left", ready_queue_size(&sch->ready, LEVEL) == 2);
+	kernel_assert("the current thread should be cleared", sch_get_current_thread(sch) == NULL);
+	kernel_assert("the survivors should keep their order", ready_queue_front(&sch->ready, LEVEL) == survivor_second);
+	kernel_assert("the first survivor should link to the second", survivor_second->ready_next == survivor_main);
+	kernel_assert("the second survivor should link back", survivor_main->ready_prev == survivor_second);
+	kernel_assert("the first survivor should be the head", survivor_second->ready_prev == NULL);
+	kernel_assert("the second survivor should be the tail", survivor_main->ready_next == NULL);
+
+	kernel_assert("a survivor should run", test_teardown_next(sch) == survivor_second);
+	kernel_assert("the other survivor should run", test_teardown_next(sch) == survivor_main);
+	process_exit(survivor);
+	proc_delete_proc(fixture->list, survivor);
+	kernel_assert("nothing should be left at the level", ready_queue_size(&sch->ready, LEVEL) == 0);
+	kernel_assert("idle should run", test_teardown_next(sch) == fixture->idle);
 }

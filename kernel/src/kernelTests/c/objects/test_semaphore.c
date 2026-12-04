@@ -65,12 +65,15 @@ static bool_t is_scheduled_at(
 		const priority_t priority)
 {
 	const thread_t * const target = obj_get_thread(thread);
-	for (const thread_t * queued = ready_queue_front(&sch->ready, priority) ; queued ; queued = queued->ready_next)
+	const thread_t * queued = ready_queue_front(&sch->ready, priority);
+	const uint32_t size = ready_queue_size(&sch->ready, priority);
+	for (uint32_t position = 0 ; queued && position < size ; position++)
 	{
 		if (queued == target)
 		{
 			return true;
 		}
+		queued = queued->ready_next;
 	}
 	return false;
 }
