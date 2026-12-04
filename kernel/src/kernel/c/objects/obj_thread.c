@@ -13,6 +13,7 @@
 #include "objects/object.h"
 #include "objects/object_private.h"
 #include "console/print_out.h"
+#include "kernel_assert.h"
 #include "memory/memory_manager.h"
 #include "process/process_list.h"
 #include "time/time_manager.h"
@@ -169,6 +170,7 @@ return_t obj_exit_thread(object_thread_t * const o)
 			thread_set_state(t, THREAD_TERMINATED);
 			sch_notify_exit_thread(o->scheduler, t);
 			sch_notify_terminated(o->scheduler, t);
+			kernel_assert("scheduler still has the exiting thread as current", sch_get_current_thread(o->scheduler) != t);
 
 			/* free up the stack space used by the thread*/
 			thread_exit(t);

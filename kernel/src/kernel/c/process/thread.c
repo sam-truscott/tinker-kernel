@@ -282,6 +282,7 @@ void thread_exit(thread_t * const thread)
 {
 	if (thread)
 	{
+		kernel_assert("thread freed while on the ready queue", !thread->on_ready_queue);
 		mem_pool_info_t * const pool = process_get_mem_pool(thread->parent);
 		// stack
 		mem_pages_free(process_get_user_pages(thread->parent), (mem_t)thread->stack);
