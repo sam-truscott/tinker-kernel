@@ -120,75 +120,48 @@ bool_t list_add(list_t * const list, void * const item)
 
 bool_t list_insert(list_t * const list, const uint32_t index, void * const item)
 {
-	bool_t ok = false;
-
 	UNBOUNDED_LIST_DEBUG("unbounded list: insert in list %x at index %d\n", list, index);
-	if (list && index <= list->size)
+	if (!list || index > list->size)
 	{
-		list_t_element_t * const new_element = mem_alloc(
-				list->pool, sizeof(list_t_element_t));
-		if (new_element)
-		{
-			/* setup our new element */
-			new_element->item = item;
-			new_element->next = NULL;
-			new_element->prev = NULL;
-
-			/* get the head of the list */
-			list_t_element_t * element_before = list->head;
-			if (index)
-			{
-				/* get the index we need */
-				for (uint32_t p = 0 ; p < index - 1; p++ )
-				{
-					if (element_before->next)
-					{
-						element_before = element_before->next;
-					}
-					else
-					{
-						element_before = NULL;
-						break;
-					}
-				}
-			}
-			/* setup our pointers correctly */
-			if (element_before)
-			{
-				/* before something */
-				if (element_before->next)
-				{
-					new_element->next = element_before->next;
-					if (element_before->next)
-					{
-						element_before->next->prev = new_element;
-					}
-				}
-
-				/* the last thing */
-				if (element_before == list->tail)
-				{
-					list->tail = new_element;
-				}
-
-				new_element->prev = element_before;
-				element_before->next = new_element;
-				ok = true;
-				list->size++;
-			}
-			else if (!list->size)
-			{
-				list->head = list->tail = new_element;
-				ok = true;
-				list->size++;
-			}
-			else
-			{
-				mem_free(list->pool, new_element);
-			}
-		}
+		return false;
 	}
-	return ok;
+	list_t_element_t * const new_element = mem_alloc(list->pool, sizeof(list_t_element_t));
+	if (!new_element)
+	{
+		return false;
+	}
+	new_element->item = item;
+	new_element->prev = NULL;
+	new_element->next = list->head;
+	if (index)
+	{
+		/* index <= size, so the element before the new one exists */
+		list_t_element_t * element_before = list->head;
+		for (uint32_t position = 1 ; position < index ; position++)
+		{
+			element_before = element_before->next;
+		}
+		new_element->prev = element_before;
+		new_element->next = element_before->next;
+	}
+	if (new_element->prev)
+	{
+		new_element->prev->next = new_element;
+	}
+	else
+	{
+		list->head = new_element;
+	}
+	if (new_element->next)
+	{
+		new_element->next->prev = new_element;
+	}
+	else
+	{
+		list->tail = new_element;
+	}
+	list->size++;
+	return true;
 }
 
 bool_t list_remove(list_t * const list, const uint32_t index)

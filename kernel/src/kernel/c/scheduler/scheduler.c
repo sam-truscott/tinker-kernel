@@ -60,61 +60,51 @@ static void insert_lower_priority_queue_to_stack(
 	 *  new lower priority task will be executed */
 	queue_t * stack_queue = NULL;
 	list_t * const list = stack_list(scheduler->queue_stack);
-	list_it_t * stack_it = list_it_create(list);
+	list_it_t * const stack_it = list_it_create(list);
+	if (!stack_it)
+	{
+		kernel_panic();
+	}
 
 	/*
-	 * the stack queue uses the end of the queue (size) as the highest priority
-	 * and the start (0) of the queue as the lowest priority
-	 *
-	 * --> the below code works out where to install the priority queue into
-	 * --> the stack which is priority based
+	 * the stack is ordered by priority, the lowest at the start (0) and the
+	 * highest at the end (the top), so the queue goes before the first queue
+	 * of a higher priority, or on the top if there's none
 	 *
 	 * FIXME: This is a poor linear search
-	 * TODO: Binary search?
-	 *
-	 * Fix and use a binary search using double linked list via iterator fwd/back functions
-	 *
 	 */
+	bool_t placed = false;
 	list_it_get(stack_it, &stack_queue);
-	while (stack_queue)
+	while (stack_queue && !placed)
 	{
-		const uint32_t queue_sz = queue_size(stack_queue);
-		if (queue_sz)
+		thread_t * first_thread_in_queue = NULL;
+		if (queue_front(stack_queue, &first_thread_in_queue))
 		{
-			thread_t * first_thread_in_queue = NULL;
-			if (queue_front(stack_queue, &first_thread_in_queue))
+			const priority_t stack_thread_priority = thread_get_priority(first_thread_in_queue);
+			if (stack_thread_priority == thread_priority)
 			{
-				const priority_t stack_thread_priority = thread_get_priority(first_thread_in_queue);
-				if (stack_thread_priority == thread_priority)
+				/* it's already on the stack */
+				placed = true;
+			}
+			else if (stack_thread_priority > thread_priority)
+			{
+				if (!stack_insert(scheduler->queue_stack, list_it_where(stack_it), queue))
 				{
-					/* it's already on the stack */
-					break;
+					kernel_panic();
 				}
-				else if (stack_thread_priority < thread_priority)
-				{
-					/*
-					 * we need to insert the queue into the stack to ensure
-					 * that at some point it'll be scheduled
-					 */
-					// TODO insert via the iterator? - avoids a second loop
-					if (stack_insert(
-							scheduler->queue_stack,
-							list_it_where(stack_it),
-							queue))
-					{
-						break;
-					}
-					else
-					{
-						/* failed to add it to the scheduler, panic */
-						kernel_panic();
-					}
-				}
+				placed = true;
 			}
 		}
-		list_it_next(stack_it, &stack_queue);
+		if (!placed)
+		{
+			list_it_next(stack_it, &stack_queue);
+		}
 	}
 	list_it_delete(stack_it);
+	if (!placed && !stack_push(scheduler->queue_stack, queue))
+	{
+		kernel_panic();
+	}
 }
 
 void sch_notify_new_thread(scheduler_t * const scheduler, thread_t * const t)

@@ -97,6 +97,26 @@ static void test_list(mem_pool_info_t * const pool)
 	kernel_assert("should return true", list_remove_tail(list));
 	kernel_assert("size should be 0", list_size(list) == 0);
 
+	/* insert at the start, end and middle: 2 -> 1, 2 -> 1, 2, 4 -> 1, 2, 3, 4 */
+	kernel_assert("should return true", list_insert(list, 0, (void*)2));
+	kernel_assert("should return true", list_insert(list, 0, (void*)1));
+	kernel_assert("should return true", list_insert(list, 2, (void*)4));
+	kernel_assert("should return true", list_insert(list, 2, (void*)3));
+	kernel_assert("size should be 4", list_size(list) == 4);
+	for (mem_t position = 0 ; position < 4 ; position++)
+	{
+		kernel_assert("should return true", list_get(list, position, (void*)&value));
+		kernel_assert("value should follow the position", value == position + 1);
+	}
+	/* removing from the tail follows the back links */
+	for (mem_t expected = 4 ; expected > 0 ; expected--)
+	{
+		kernel_assert("should return true", list_get_tail(list, (void*)&value));
+		kernel_assert("tail should be the expected value", value == expected);
+		kernel_assert("should return true", list_remove_tail(list));
+	}
+	kernel_assert("size should be 0", list_size(list) == 0);
+
 	list_delete(list);
 }
 
