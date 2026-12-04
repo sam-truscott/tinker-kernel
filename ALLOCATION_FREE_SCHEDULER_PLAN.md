@@ -125,7 +125,7 @@ Test both build types (release-only failures have happened). The CI check "Build
 - [x] Stage 2: teardown audit (findings below; no code changes needed, fallback design not required)
 - [x] Stage 3: ready-queue module (`scheduler/ready_queue.h/.c`; see "Stage 3 notes")
 - [x] Stage 4: switch scheduler over (see "Stage 4 notes")
-- [ ] Stage 5: teardown asserts
+- [x] Stage 5: teardown asserts (see "Stage 5 notes")
 - [ ] Stage 6: fixed alarm array
 - [ ] Stage 7: docs and full verification
 
@@ -170,3 +170,11 @@ Deviations from the step 2 wording, for stage 4:
 - `test_semaphore.c`'s `is_scheduled_at` walks the level's `ready_next` links instead of `queue_contains`.
 - Verified: host tests; Pi 1 and Pi 2 debug and release builds; the CI QEMU boot matrix (all four kernels, `scripts/qemu-boot-test.sh` with the CI patterns) passes.
 - Not covered at scheduler level (stage 5 or other layers): idle can't be terminated (`sch_terminate_current_thread` asserts, which can't be unit tested because it panics), exit of a thread in the middle of other processes' threads, `curr_thread` cleared on exit.
+
+## Stage 5 notes
+
+- `thread_exit` asserts `!thread->on_ready_queue`; `obj_exit_thread` asserts `sch_get_current_thread() != t` after `sch_notify_terminated`.
+- New `kernelTests/c/scheduler/test_thread_teardown.c` (real processes and threads, same fixture style as `test_priority.c`): exit of the current thread (current cleared, next thread runs after a `THREAD_DEAD` switch), exit of a paused thread, a timer's thread exited while queued (double exit notification), and killing a process whose threads sit between another process's threads (survivors keep their links, current cleared, idle runs after). A mutation (`sch_notify_terminated` not clearing `curr_thread`) trips the new assert.
+- Idle-thread protection is not unit tested: `sch_terminate_current_thread` panics on it.
+- Verified: host tests, Pi 1 and Pi 2 debug and release builds, CI QEMU boot patterns on all four kernels.
+- PR 2 (stages 3 to 5) is complete; no PR has been opened.
