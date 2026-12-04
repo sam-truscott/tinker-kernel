@@ -122,9 +122,32 @@ Test both build types (release-only failures have happened). The CI check "Build
 ## Status
 
 - [x] Stage 1: regression test and fix (the change-priority fix compares against `curr_priority` instead of `original_priority`; note `obj_thread_priority_changed` in `obj_thread.c` already skips `WAITING` threads, so the scheduler guard in step 3 is defence in depth)
-- [ ] Stage 2: teardown audit
+- [x] Stage 2: teardown audit (findings below; no code changes needed, fallback design not required)
 - [ ] Stage 3: ready-queue module
 - [ ] Stage 4: switch scheduler over
 - [ ] Stage 5: teardown asserts
 - [ ] Stage 6: fixed alarm array
 - [ ] Stage 7: docs and full verification
+
+## Stage 2 audit findings
+
+Result: **dequeue-first holds on every path; the fallback design is not needed.** No path frees a `thread_t` without the scheduler's exit notification first, so no fix commits were required.
+
+`thread_exit` has two callers:
+- `obj_exit_thread` (`obj_thread.c`): `thread_set_state(TERMINATED)`, `sch_notify_exit_thread`, `sch_notify_terminated`, then `thread_exit`. It skips all of that when the state is already `TERMINATED`/`NOT_CREATED`. That is safe because `TERMINATED` is only ever set by this function and by `sch_terminate_current_thread`, and both dequeue first.
+- `proc_create_thread` failure (`process_list.c`): the thread was never notified. `obj_create_thread` only calls `sch_notify_new_thread` after the object is added, and `process_add_thread` returns false otherwise. Safe as long as `on_ready_queue` is initialised false in `thread_create` (stage 3).
+
+Everything else reaches `obj_exit_thread`:
+- `SYSCALL_EXIT_THREAD` -> `obj_process_exit_thread` -> `obj_process_thread_exit` -> `obj_exit_thread`. The last thread then calls `obj_process_exit` -> `process_exit`.
+- Fatal fault (`interrupt_manager.c`): user threads go through `obj_process_exit_thread` (same as above). Kernel threads, or a user thread where that returns an error, go through `sch_terminate_current_thread`: state `TERMINATED`, dequeued, **never freed** (a leak, not a dangling pointer). `curr_thread` is deliberately left pointing at it because `sch_set_context_for_next_thread` needs it to save the context.
+- `process_exit`: every non-timer thread object goes through `obj_exit_thread`; timer objects through `obj_delete_timer`. This is also the cleanup on a failed process creation.
+- Timers: `obj_timer_delete_thread` calls `sch_notify_exit_thread` and then `obj_exit_thread`, which calls it again (the state is still not `TERMINATED`). The second call finds the thread already dequeued, so the exit notification must be idempotent (already in step 3). This path also calls it for a `WAITING` thread that was never queued.
+
+`curr_thread` clearing: `sch_notify_terminated` clears it in `obj_exit_thread` on every freeing path. The fault path sets `TERMINATED` and leaves it, which is safe because the thread is never freed. `sch_set_context_for_next_thread` must keep handling `curr_thread == NULL` (after a `THREAD_DEAD` switch): `thread_get_parent(NULL)` is passed to `tgt_prepare_context` today.
+
+Observations that need no change (note for later, not in scope):
+- `process_exit` skips `THREAD_FLAG_TIMER` threads, and `obj_delete_timer` only deletes the thread while `timer->callback` is set. A *fired* timer's callback thread is therefore not freed by `process_exit`. It is unreachable today because `obj_process_exit` only runs when the thread count is zero and the timer thread still counts, but it would leave a queued thread behind if that ever changed.
+- If the last non-timer thread exits while an unfired timer thread remains (it is `WAITING`, not queued), the process never exits. That is a leak, not a scheduler problem.
+- A faulting kernel thread is never freed (leak).
+
+Additions to stage 5: in `obj_exit_thread`, after `sch_notify_terminated`, assert `sch_get_current_thread(o->scheduler) != t`, so the `curr_thread` check lives next to the free (`thread_exit` has no scheduler access). Add `kernel_assert(!thread->on_ready_queue)` in `thread_exit` as planned.
