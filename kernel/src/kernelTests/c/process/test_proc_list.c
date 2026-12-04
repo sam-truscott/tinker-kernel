@@ -128,10 +128,12 @@ void test_proc_list(void)
 	kernel_assert("should be equal", proc == (&kproc));
 
 	thread_t idle;
+	util_memset(&idle, 0, sizeof(idle));
 	idle.parent = &kproc;
 	sch->curr_thread = &idle;
 
 	tinker_meminfo_t kp_mem_info;
+	util_memset(&kp_mem_info, 0, sizeof(kp_mem_info));
 	kp_mem_info.heap_size = 1024;
 	kp_mem_info.stack_size = 1024;
 	return_t err = proc_create_process(list, "proc", "task", NULL, 2, &kp_mem_info, 0, NULL, 0, &proc);

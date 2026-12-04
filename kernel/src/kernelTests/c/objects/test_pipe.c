@@ -83,6 +83,7 @@ void test_pipe(void)
 	proc_list_t * const list = proc_create(pool, sch, NULL);
 	proc_set_kernel_process(list, &kproc);
 	thread_t idle;
+	util_memset(&idle, 0, sizeof(idle));
 	idle.parent = &kproc;
 	sch->curr_thread = &idle;
 	registry_t * const reg = registry_create(pool);
