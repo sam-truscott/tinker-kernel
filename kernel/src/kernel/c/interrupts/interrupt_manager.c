@@ -12,6 +12,7 @@
 #include "kernel_assert.h"
 #include "console/print_out.h"
 #include "console/stack_trace.h"
+#include "objects/obj_process.h"
 #include "scheduler/scheduler.h"
 #include "syscall/syscall_handler.h"
 #include "utils/util_memcpy.h"
@@ -126,12 +127,18 @@ void int_fatal_program_error_interrupt(
 #endif /* PRINT_STACK_ON_ERROR */
 	mem_t real_pc = virtual_to_real(thread_get_parent(current), tgt_get_pc(context));
 	error_print("Real PC: %x\n", real_pc);
-	sch_terminate_current_thread(intc->scheduler, context);
-	sch_set_context_for_next_thread(
-			intc->scheduler,
-			context,
-			THREAD_TERMINATED);
-
+	/* a user thread exits as if it called exit, so the process goes with its last thread;
+	 * a kernel thread is only taken off the scheduler, which refuses the idle thread */
+	if (!process_is_kernel(thread_get_parent(current))
+			&& obj_process_exit_thread(current) == NO_ERROR)
+	{
+		sch_set_context_for_next_thread(intc->scheduler, context, THREAD_DEAD);
+	}
+	else
+	{
+		sch_terminate_current_thread(intc->scheduler, context);
+		sch_set_context_for_next_thread(intc->scheduler, context, THREAD_TERMINATED);
+	}
 }
 
 void int_syscall_request_interrupt(

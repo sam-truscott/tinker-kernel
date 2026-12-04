@@ -276,34 +276,6 @@ static return_t syscall_get_thread_id(
 	return NO_ERROR;
 }
 
-static return_t syscall_exit_thread(
-		thread_t* const this_thread)
-{
-	return_t ret;
-	process_t* const parent = thread_get_parent(this_thread);
-	const object_table_t* const table = process_get_object_table(parent);
-	object_thread_t* const thread_obj = obj_cast_thread(
-			obj_get_object(table, syscall_get_thread_oid(this_thread)));
-	if (thread_obj)
-	{
-		object_process_t* const proc_obj = obj_cast_process(
-				obj_get_object(table, process_get_oid(parent)));
-		if (proc_obj)
-		{
-			ret = obj_process_thread_exit(proc_obj, thread_obj);
-		}
-		else
-		{
-			ret = INVALID_OBJECT;
-		}
-	}
-	else
-	{
-		ret = INVALID_OBJECT;
-	}
-	return ret;
-}
-
 static return_t syscall_wait_thread(
 		syscall_handler_t* const handler,
 		thread_t* const this_thread)
@@ -769,7 +741,7 @@ void syscall_handle_system_call(
 			ret = syscall_get_thread_id(context, this_thread);
 			break;
 		case SYSCALL_EXIT_THREAD:
-			ret = syscall_exit_thread(this_thread);
+			ret = obj_process_exit_thread(this_thread);
 			break;
 		case SYSCALL_WAIT_THREAD:
 			ret = syscall_wait_thread(handler, this_thread);

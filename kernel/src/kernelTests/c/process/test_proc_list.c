@@ -165,6 +165,16 @@ void test_proc_list(void)
 	kernel_assert("should be one", list_size(list->process_list) == 1);
 	kernel_assert("should be removed", !list_contains(list->process_list, proc2));
 
+	// exiting a process's last thread, as a fault does, must remove the process too
+	process_t * proc3 = NULL;
+	err = proc_create_process(list, "proc3", "task3", NULL, 2, &kp_mem_info, 0, NULL, 0, &proc3);
+	kernel_assert("should be no error", err == NO_ERROR);
+	kernel_assert("should be two", list_size(list->process_list) == 2);
+	kernel_assert("thread should exit", obj_process_exit_thread(process_get_main_thread(proc3)) == NO_ERROR);
+	kernel_assert("should be one", list_size(list->process_list) == 1);
+	kernel_assert("should be removed", !list_contains(list->process_list, proc3));
+	kernel_assert("no thread", obj_process_exit_thread(NULL) == PARAMETERS_NULL);
+
 	thread_t * const task = process_get_main_thread(proc);
 	process_thread_exit(proc, task);
 	process_exit(proc);

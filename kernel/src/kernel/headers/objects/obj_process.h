@@ -35,6 +35,9 @@ return_t obj_process_thread_exit(
 		object_process_t * const o,
 		object_thread_t * const thread);
 
+/* exits the thread through its process, deleting the process with its last thread */
+return_t obj_process_exit_thread(thread_t * const thread);
+
 void obj_process_exit(object_process_t * const o);
 
 void obj_delete_process(object_process_t * const o);

@@ -122,6 +122,23 @@ return_t obj_process_thread_exit(
 	return ret;
 }
 
+return_t obj_process_exit_thread(thread_t * const thread)
+{
+	if (!thread)
+	{
+		return PARAMETERS_NULL;
+	}
+	process_t * const parent = thread_get_parent(thread);
+	const object_table_t * const table = process_get_object_table(parent);
+	object_thread_t * const thread_obj = obj_cast_thread(obj_get_object(table, thread_get_object_no(thread)));
+	object_process_t * const proc_obj = obj_cast_process(obj_get_object(table, process_get_oid(parent)));
+	if (!thread_obj || !proc_obj)
+	{
+		return INVALID_OBJECT;
+	}
+	return obj_process_thread_exit(proc_obj, thread_obj);
+}
+
 void obj_process_exit(object_process_t * const o)
 {
 	kernel_assert("obj_process_exit - check process object exists\n", o != NULL);

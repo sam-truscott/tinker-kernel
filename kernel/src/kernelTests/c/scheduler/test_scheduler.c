@@ -20,6 +20,15 @@
 
 #define SIZE (1024 * 8)
 
+static void test_scheduler_thread(thread_t * const thread, const priority_t priority)
+{
+	util_memset(thread, 0, sizeof(thread_t));
+	thread->entry_point = (thread_entry_point*)0x123;
+	thread->parent = (process_t*)0x456;
+	thread->priority = priority;
+	thread->state = THREAD_READY;
+}
+
 void test_scheduler(void)
 {
 	mem_pool_info_t * pool = NULL;
@@ -100,6 +109,37 @@ void test_scheduler(void)
 
 	sch_set_context_for_next_thread(sch, NULL, THREAD_READY);
 	kernel_assert("thread should be equal", &idle_thread == sch_get_current_thread(sch));
+
+	/* a lower priority thread's queue goes between the queues below and above it */
+	thread_t low;
+	thread_t mid;
+	thread_t high;
+	test_scheduler_thread(&low, 1);
+	test_scheduler_thread(&mid, 3);
+	test_scheduler_thread(&high, 5);
+	sch_notify_new_thread(sch, &low);
+	sch_notify_new_thread(sch, &high);
+	sch_notify_new_thread(sch, &mid);
+	kernel_assert("high should run", sch->curr_priority == 5);
+	q = NULL;
+	kernel_assert("should get", stack_get(sch->queue_stack, 2, (void**)&q));
+	kernel_assert("mid should be below high", q == sch->priority_queues[3]);
+	sch_notify_exit_thread(sch, &high);
+	kernel_assert("mid should run after high", sch->curr_priority == 3);
+	sch_notify_exit_thread(sch, &mid);
+	kernel_assert("low should run after mid", sch->curr_priority == 1);
+	sch_notify_exit_thread(sch, &low);
+	kernel_assert("idle should run after low", sch->curr_priority == 0);
+
+	/* lowering the only thread above idle must keep it on the stack */
+	test_scheduler_thread(&high, 5);
+	sch_notify_new_thread(sch, &high);
+	high.priority = 3;
+	sch_notify_change_priority(sch, &high, 5);
+	kernel_assert("lowered thread should run", sch->curr_priority == 3);
+	kernel_assert("lowered thread's queue", sch->curr_queue == sch->priority_queues[3]);
+	sch_notify_exit_thread(sch, &high);
+	kernel_assert("idle should run", sch->curr_priority == 0);
 
 	// TODO sch_terminate_current_thread
 
