@@ -141,6 +141,26 @@ void test_scheduler(void)
 	sch_notify_exit_thread(sch, &high);
 	kernel_assert("idle should run", sch->curr_priority == 0);
 
+	/* raising a thread to a level still below the running one must not pre-empt it */
+	test_scheduler_thread(&high, 5);
+	test_scheduler_thread(&low, 1);
+	sch_notify_new_thread(sch, &high);
+	sch_notify_new_thread(sch, &low);
+	sch_set_context_for_next_thread(sch, NULL, THREAD_READY);
+	kernel_assert("high should be running", &high == sch_get_current_thread(sch));
+	low.priority = 3;
+	sch_notify_change_priority(sch, &low, 1);
+	kernel_assert("priority should stay at the running thread's", sch->curr_priority == 5);
+	kernel_assert("no re-evaluation is needed", !sch->eval_new_thread);
+	sch_set_context_for_next_thread(sch, NULL, THREAD_READY);
+	kernel_assert("high should still be running", &high == sch_get_current_thread(sch));
+	sch_notify_exit_thread(sch, &high);
+	kernel_assert("raised thread should run after high", sch->curr_priority == 3);
+	sch_set_context_for_next_thread(sch, NULL, THREAD_READY);
+	kernel_assert("raised thread should be running", &low == sch_get_current_thread(sch));
+	sch_notify_exit_thread(sch, &low);
+	kernel_assert("idle should run", sch->curr_priority == 0);
+
 	// TODO sch_terminate_current_thread
 
 	mem_free(mem_get_default_pool(), pool_mem);

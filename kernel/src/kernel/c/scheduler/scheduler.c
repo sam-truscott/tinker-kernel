@@ -227,7 +227,7 @@ void sch_notify_change_priority(
 			/* pop the one we're using off */
 			stack_pop(scheduler->queue_stack, &scheduler->curr_queue);
 		}
-		if (thread_priority > original_priority)
+		if (thread_priority > scheduler->curr_priority)
 		{
 			scheduler->eval_new_thread = true;
 			scheduler->curr_priority = thread_priority;
