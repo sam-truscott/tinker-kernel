@@ -13,7 +13,6 @@
 #include "board_support.h"
 
 #include "kernel_assert.h"
-#include "kernel_panic.h"
 #include "process/process_list.h"
 #include "objects/object_table.h"
 #include "objects/obj_semaphore.h"
