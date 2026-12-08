@@ -25,12 +25,18 @@
 #include "objects/obj_thread.h"
 #include "memory/test_exhaust.h"
 #include "process/fp_block.h"
+#if defined(IS_HOST_UNIT_TEST)
+#include "host_stubs.h"
+#endif /* IS_HOST_UNIT_TEST */
 
 #define SIZE (1024 * 128)
 #define TEST_THREAD_STACK 0x400
 
 /* each thread has its own zeroed FP block and exiting a thread takes it back, including its ownership */
 static void test_thread_fp_block(process_t * const proc);
+
+/* a thread (or process) ending while it owns the FPU releases it */
+static void test_thread_exit_while_owner(process_t * const proc);
 
 /* what a thread and its context take from the pool on this target */
 static mem_t test_thread_alloc_size(process_t * const proc);
@@ -175,6 +181,7 @@ void test_proc_list(void)
 
 	test_thread_alloc_failures(proc);
 	test_thread_fp_block(proc);
+	test_thread_exit_while_owner(proc);
 
 	list_it_t * const it = proc_list_procs(list);
 	process_t * item = NULL;
@@ -196,7 +203,9 @@ void test_proc_list(void)
 	object_process_t * const proc2_obj = obj_cast_process(
 			obj_get_object(process_get_object_table(proc2), process_get_oid(proc2)));
 	kernel_assert("should be non null", proc2_obj != NULL);
+	fp_owner_set(thread_get_fp_block(process_get_main_thread(proc2)));
 	obj_process_exit(proc2_obj);
+	kernel_assert("a process ending should release its thread as FPU owner", fp_owner_get() == NULL);
 	kernel_assert("should be one", list_size(list->process_list) == 1);
 	kernel_assert("should be removed", !list_contains(list->process_list, proc2));
 
@@ -205,7 +214,9 @@ void test_proc_list(void)
 	err = proc_create_process(list, "proc3", "task3", NULL, 2, &kp_mem_info, 0, NULL, 0, &proc3);
 	kernel_assert("should be no error", err == NO_ERROR);
 	kernel_assert("should be two", list_size(list->process_list) == 2);
+	fp_owner_set(thread_get_fp_block(process_get_main_thread(proc3)));
 	kernel_assert("thread should exit", obj_process_exit_thread(process_get_main_thread(proc3)) == NO_ERROR);
+	kernel_assert("a fault ending the last thread should release it as FPU owner", fp_owner_get() == NULL);
 	kernel_assert("should be one", list_size(list->process_list) == 1);
 	kernel_assert("should be removed", !list_contains(list->process_list, proc3));
 	kernel_assert("no thread", obj_process_exit_thread(NULL) == PARAMETERS_NULL);
@@ -273,4 +284,73 @@ static void test_thread_fp_block(process_t * const proc)
 	thread_exit(second);
 	kernel_assert("the owner exiting clears it", fp_owner_get() == NULL);
 	kernel_assert("FP blocks leaked memory", mem_get_allocd_size(pool) == pool_used);
+}
+
+#if defined(IS_HOST_UNIT_TEST)
+/* the host's tgt_fpu_* stubs record what they were asked to do, see host_stubs.h */
+static bool_t test_fp_calls_are(const char * const expected)
+{
+	uint32_t index = 0;
+	while (expected[index] != 0 && index < host_fpu_call_count)
+	{
+		if (expected[index] != host_fpu_calls[index])
+		{
+			return false;
+		}
+		index++;
+	}
+	return expected[index] == 0 && index == host_fpu_call_count;
+}
+#endif /* IS_HOST_UNIT_TEST */
+
+/*
+ * A thread that ends while it owns the FPU: nothing may save into it afterwards, and a thread made
+ * in its place (likely the same memory) must not be taken for the owner and left with the dead thread's registers.
+ */
+static void test_thread_exit_while_owner(process_t * const proc)
+{
+	mem_pool_info_t * const pool = process_get_mem_pool(proc);
+	const mem_t pool_used = mem_get_allocd_size(pool);
+	fp_owner_set(NULL);
+#if defined(IS_HOST_UNIT_TEST)
+	host_fpu_reset();
+#endif /* IS_HOST_UNIT_TEST */
+
+	thread_t * const dying = test_fp_thread(proc, "fp-dying");
+	thread_t * const other = test_fp_thread(proc, "fp-other");
+	fp_block_t * const other_block = thread_get_fp_block(other);
+	fp_owner_acquire(thread_get_fp_block(dying));
+	kernel_assert("the thread should own the FPU", fp_owner_is(thread_get_fp_block(dying)));
+
+	thread_exit(dying);
+	kernel_assert("nothing should own the FPU once its owner has ended", fp_owner_get() == NULL);
+#if defined(IS_HOST_UNIT_TEST)
+	host_fpu_reset();
+#endif /* IS_HOST_UNIT_TEST */
+
+	/* another thread takes over: with no owner there is nothing to save, and the freed block must not be touched */
+	fp_owner_acquire(other_block);
+	kernel_assert("the other thread should own the FPU", fp_owner_is(other_block));
+#if defined(IS_HOST_UNIT_TEST)
+	kernel_assert("the ended owner is never saved", test_fp_calls_are("EZL") && host_fpu_saved == NULL);
+	kernel_assert("the other thread is loaded", host_fpu_loaded == other_block);
+	host_fpu_reset();
+#endif /* IS_HOST_UNIT_TEST */
+
+	/* a thread made after the owner ended, likely in the same memory, is not the owner: it gets zeros, not the old registers */
+	thread_t * const reused = test_fp_thread(proc, "fp-reused");
+	fp_block_t * const reused_block = thread_get_fp_block(reused);
+	kernel_assert("a new thread should not own the FPU", !fp_owner_is(reused_block));
+	fp_owner_acquire(reused_block);
+	kernel_assert("the new thread should own the FPU", fp_owner_is(reused_block));
+	kernel_assert("the new thread's block should be clear", test_fp_block_clear(reused_block));
+#if defined(IS_HOST_UNIT_TEST)
+	kernel_assert("the new thread is zeroed then loaded and the other thread saved",
+			test_fp_calls_are("ESZL") && host_fpu_saved == other_block && host_fpu_loaded == reused_block);
+#endif /* IS_HOST_UNIT_TEST */
+
+	thread_exit(reused);
+	kernel_assert("the new owner ending should clear the owner", fp_owner_get() == NULL);
+	thread_exit(other);
+	kernel_assert("threads leaked memory", mem_get_allocd_size(pool) == pool_used);
 }

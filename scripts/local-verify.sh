@@ -13,6 +13,10 @@ EXEC_HEAP_APP=elfNxTest/build/exe/elfExecHeapTest/debug/elfExecHeapTest
 SHARED_PAGE_APP=elfNxTest/build/exe/elfSharedPageTest/debug/elfSharedPageTest
 FP_APP=elfFpTest/build/exe/elfFpTest/debug/elfFpTest
 FP_NEON_APP=elfFpTest/build/exe/elfFpNeonTest/debug/elfFpNeonTest
+FP_PROCESS_APP=elfFpTest/build/exe/elfFpProcessTest/debug/elfFpProcessTest
+FP_PROCESS_LATE_APP=elfFpTest/build/exe/elfFpProcessLateTest/debug/elfFpProcessLateTest
+FP_PROCESS_NEON_APP=elfFpTest/build/exe/elfFpProcessNeonTest/debug/elfFpProcessNeonTest
+FP_PROCESS_NEON_LATE_APP=elfFpTest/build/exe/elfFpProcessNeonLateTest/debug/elfFpProcessNeonLateTest
 UNDEFINED_APP=elfFpTest/build/exe/elfUndefinedTest/debug/elfUndefinedTest
 UTIL_BUILDER=${UTIL_BUILDER:-utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar}
 [ -f "$UTIL_BUILDER" ] || UTIL_BUILDER=/home/sam/git/tinker-kernel/utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar
@@ -38,7 +42,9 @@ echo "== Build apps"
 ./gradlew --console=plain installTinkerArm
 ./gradlew --console=plain elfLoaderTestTinkerArm6DebugExecutable elfNewlibTestDebugExecutable elfNewlibHwFpTestDebugExecutable \
     elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable \
-    elfFpTestDebugExecutable elfFpNeonTestDebugExecutable elfUndefinedTestDebugExecutable
+    elfFpTestDebugExecutable elfFpNeonTestDebugExecutable elfUndefinedTestDebugExecutable \
+    elfFpProcessTestDebugExecutable elfFpProcessLateTestDebugExecutable \
+    elfFpProcessNeonTestDebugExecutable elfFpProcessNeonLateTestDebugExecutable
 
 echo "== Newlib app floating point: Pi 1 software, Pi 2 hardware"
 scripts/check-app-float.sh soft "$NEWLIB_SOFT_APP"
@@ -49,26 +55,31 @@ boot() {
     local machine=$2
     echo "== Boot $kernel on $machine"
     local newlib_fp_line='fp test passed \(software\)'
-    local apps=("$LOADER_APP" "$NEWLIB_SOFT_APP" "$WRITE_CODE_APP" "$EXEC_HEAP_APP" "$SHARED_PAGE_APP" "$FP_APP" "$UNDEFINED_APP")
+    # each FP test app: the threads one (sleep and timer tick switches, threads ending as owner) and the early/late process pair
+    local apps=("$LOADER_APP" "$NEWLIB_SOFT_APP" "$WRITE_CODE_APP" "$EXEC_HEAP_APP" "$SHARED_PAGE_APP" "$FP_APP" "$UNDEFINED_APP"
+        "$FP_PROCESS_APP" "$FP_PROCESS_LATE_APP")
     local fail='nx-test: FAILED, wrote to code|fp-trap-test: FAILED|undef-test: FAILED|fp test FAILED'
     local fpu_line='FPU: vfp, 16 double registers'
-    local machine_checks=()
+    local machine_checks=('fp-trap-test: process early passed d0-d15' 'fp-trap-test: process late passed d0-d15')
     if [ "$machine" = raspi2b ]; then
-        # the Pi 2 newlib app uses the FPU; the NEON build only runs where there are d16-d31
+        # the Pi 2 newlib app uses the FPU; the NEON builds only run where there are d16-d31
         apps[1]=$NEWLIB_HARD_APP
         newlib_fp_line='fp test passed \(hardware\)'
+        apps[7]=$FP_PROCESS_NEON_APP
+        apps[8]=$FP_PROCESS_NEON_LATE_APP
         apps+=("$FP_NEON_APP")
         fail='FAILED'
         fpu_line='FPU: vfp, 32 double registers'
         machine_checks=('nx-test: running code from the heap' 'Prefetch sp=.*status=\[[df]\]' 'Fatal Fault: process: elfExecHeapTest'
-            'fp-trap-test: passed d0-d31')
+            'fp-trap-test: passed d0-d31' 'fp-trap-test: timer preemption passed d0-d31' 'fp-trap-test: thread exit while owner passed d0-d31'
+            'fp-trap-test: process early passed d0-d31' 'fp-trap-test: process late passed d0-d31')
     fi
     java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
     BOOT_FAIL_REGEX=$fail scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
         "$fpu_line" ': hello world$' 'hello world from newlib' 'malloc test passed' "$newlib_fp_line" \
         'nx-test: shared page ok' \
         'nx-test: writing to code' 'Data Abort .*status=\[80[df]\]' 'Fatal Fault: process: elfWriteCodeTest' \
-        'fp-trap-test: passed d0-d15' \
+        'fp-trap-test: passed d0-d15' 'fp-trap-test: timer preemption passed d0-d15' 'fp-trap-test: thread exit while owner passed d0-d15' \
         'undef-test: executing' 'Undefined sp=' 'Fatal Fault: process: elfUndefinedTest' \
         ${machine_checks[@]+"${machine_checks[@]}"}
 }
