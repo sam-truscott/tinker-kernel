@@ -18,6 +18,9 @@ echo "== Build kernels (Pi 1 and Pi 2, debug and release)"
     armRaspPiDebugExecutable armRaspPiReleaseExecutable \
     armRaspPi2DebugExecutable armRaspPi2ReleaseExecutable
 
+echo "== Kernels are soft-float (no FPU instructions outside arm_fpu_*)"
+scripts/check-kernel-soft-float.sh
+
 echo "== Host unit tests"
 ./gradlew --console=plain hostTestDriverDebugExecutable
 timeout 300 hostTestDriver/build/exe/hostTestDriver/debug/hostTestDriver 2>&1 | tee host-tests.log
@@ -39,13 +42,15 @@ boot() {
     java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" \
         "$LOADER_APP" "$NEWLIB_APP" "$WRITE_CODE_APP" "$EXEC_HEAP_APP" "$SHARED_PAGE_APP"
     local fail='nx-test: FAILED, wrote to code'
+    local fpu_line='FPU: vfp, 16 double registers'
     local exec_checks=()
     if [ "$machine" = raspi2b ]; then
         fail='nx-test: FAILED'
+        fpu_line='FPU: vfp, 32 double registers'
         exec_checks=('nx-test: running code from the heap' 'Prefetch sp=.*status=\[[df]\]' 'Fatal Fault: process: elfExecHeapTest')
     fi
     BOOT_FAIL_REGEX=$fail scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
-        ': hello world$' 'hello world from newlib' 'malloc test passed' \
+        "$fpu_line" ': hello world$' 'hello world from newlib' 'malloc test passed' \
         'nx-test: shared page ok' \
         'nx-test: writing to code' 'Data Abort .*status=\[80[df]\]' 'Fatal Fault: process: elfWriteCodeTest' \
         ${exec_checks[@]+"${exec_checks[@]}"}

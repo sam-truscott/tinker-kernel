@@ -13,6 +13,7 @@
 #include "arm.h"
 #include "arm_vec.h"
 #include "arm_cpsr.h"
+#include "arm_fpu.h"
 #include "arm_mmu.h"
 
 #include "kernel_initialise.h"
@@ -169,6 +170,9 @@ void bsp_initialise(void)
 			early_uart_put("MMU on\n");
 		}
 	}
+
+	/* after the MMU is on: printing a number does unaligned accesses, which fault while it is off */
+	arm_fpu_initialise();
 }
 
 void bsp_setup(

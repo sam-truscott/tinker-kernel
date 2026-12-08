@@ -43,6 +43,10 @@ jobs:
           armRaspPiDebugExecutable armRaspPiReleaseExecutable
           armRaspPi2DebugExecutable armRaspPi2ReleaseExecutable
 
+      # The kernel stays soft-float and relies on lazy FPU switching, so only arm_fpu_* may use VFP/NEON
+      - name: Kernels are soft-float
+        run: scripts/check-kernel-soft-float.sh
+
       - name: Host unit tests
         run: |
           ./gradlew --no-daemon hostTestDriverDebugExecutable
@@ -101,13 +105,15 @@ jobs:
             # one with code and data sharing a page must run (the page gets both permissions).
             # QEMU's ARM1176 (Pi 1) ignores the XN bit, so only the Pi 2 can be checked for running from the heap.
             local fail='nx-test: FAILED, wrote to code'
+            local fpu_line='FPU: vfp, 16 double registers'
             local exec_checks=()
             if [ "$machine" = raspi2b ]; then
               fail='nx-test: FAILED'
+              fpu_line='FPU: vfp, 32 double registers'
               exec_checks=('nx-test: running code from the heap' 'Prefetch sp=.*status=\[[df]\]' 'Fatal Fault: process: elfExecHeapTest')
             fi
             BOOT_FAIL_REGEX=$fail scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
-              ': hello world$' 'hello world from newlib' 'malloc test passed' \
+              "$fpu_line" ': hello world$' 'hello world from newlib' 'malloc test passed' \
               'nx-test: shared page ok' \
               'nx-test: writing to code' 'Data Abort .*status=\[80[df]\]' 'Fatal Fault: process: elfWriteCodeTest' \
               ${exec_checks[@]+"${exec_checks[@]}"}
