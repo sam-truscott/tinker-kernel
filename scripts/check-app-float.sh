@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Checks that a user app is built the way it claims: "soft" = software floating point, so the ELF (the app, newlib and
 # libgcc) contains no VFP/NEON instruction at all; "hard" = the app's own code uses the FPU. For "hard" the named
-# functions (if any) must each contain a VFP/NEON instruction, otherwise any one will do.
+# functions (if any) must each contain a VFP/NEON instruction, otherwise any one will do. ARM and Thumb-2 code are
+# both checked. An empty disassembly, or a missing objdump, is a failure.
 #
 #   scripts/check-app-float.sh soft <elf>
 #   scripts/check-app-float.sh hard <elf> [function]...
 set -uo pipefail
+scripts=$(cd "$(dirname "$0")" && pwd)
 
 if [ $# -lt 2 ] || { [ "$1" != soft ] && [ "$1" != hard ]; }; then
     echo "usage: $0 soft|hard <elf> [function]..." >&2
@@ -16,27 +18,29 @@ elf=$2
 shift 2
 
 objdump=${OBJDUMP:-arm-eabi-objdump}
+if ! command -v "$objdump" > /dev/null; then
+    echo "FAIL: $objdump not found, nothing was checked"
+    exit 1
+fi
 if [ ! -f "$elf" ]; then
     echo "FAIL: $elf not found"
     exit 1
 fi
 
-# one "symbol: instruction" line for every VFP/NEON instruction or coprocessor 10/11 access
-fpu_instructions=$("$objdump" -d "$elf" | awk '
-    /^[0-9a-f]+ <.*>:$/ {
-        symbol = $2
-        gsub(/[<>:]/, "", symbol)
-        next
-    }
-    /^ *[0-9a-f]+:\t[0-9a-f]+ +\t/ {
-        mnemonic = $3
-        coprocessor_access = mnemonic ~ /^(mrc|mcr|mrrc|mcrr|ldc|stc|cdp)/ && $4 ~ /^p?1[01],?$/
-        if (mnemonic ~ /^v[a-z]/ || coprocessor_access) {
-            print symbol ": " mnemonic
-        }
-    }')
+# one "FPU symbol: instruction" line for every VFP/NEON instruction or coprocessor 10/11 access, then the totals
+if ! analysis=$("$objdump" -d "$elf" | awk -f "$scripts/fpu-instructions.awk"); then
+    echo "FAIL: could not disassemble $elf"
+    exit 1
+fi
+instructions=$(sed -n 's/^INSTRUCTIONS //p' <<< "$analysis")
+fpu_instructions=$(grep '^FPU ' <<< "$analysis")
 count=0
-[ -n "$fpu_instructions" ] && count=$(echo "$fpu_instructions" | wc -l)
+[ -n "$fpu_instructions" ] && count=$(wc -l <<< "$fpu_instructions")
+
+if [ "${instructions:-0}" -eq 0 ]; then
+    echo "FAIL: $elf has no instructions in its disassembly, nothing was checked"
+    exit 1
+fi
 
 if [ "$mode" = soft ]; then
     if [ "$count" -ne 0 ]; then
@@ -44,7 +48,7 @@ if [ "$mode" = soft ]; then
         echo "$fpu_instructions" | head -20
         exit 1
     fi
-    echo "OK: $elf has no VFP/NEON instructions"
+    echo "OK: $elf has no VFP/NEON instructions ($instructions instructions checked)"
     exit 0
 fi
 
@@ -53,7 +57,7 @@ if [ "$count" -eq 0 ]; then
     exit 1
 fi
 for function in "$@"; do
-    if ! echo "$fpu_instructions" | grep -q "^$function: "; then
+    if ! grep -q "^FPU $function: " <<< "$fpu_instructions"; then
         echo "FAIL: $elf has no VFP/NEON instruction in $function"
         exit 1
     fi
