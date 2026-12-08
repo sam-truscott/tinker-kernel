@@ -270,7 +270,7 @@ Not done yet:
 * AArch64: needs `-mgeneral-regs-only` for the kernel (GCC uses SIMD registers for `memcpy` and struct copies) and the FP/SIMD trap handling; none of this exists
 * A real hard-float ABI (`-mfloat-abi=hard`) needs a multilib newlib/libgcc, i.e. a toolchain rebuild and republished image (`newlib/build.gradle` has `--disable-multilib`)
 * Only QEMU (`raspi1ap`, `raspi2b`) has run any of this; a real Pi is untested, including whether the secure world leaves CP10/CP11 accessible to the kernel (`NSACR`) on a Pi 2
-* The `FPEXC.EX`/`FP2V` path (saving `FPINST`/`FPINST2`) is untested because QEMU never sets those bits
+* The `FPEXC.EX`/`FP2V` path (saving `FPINST`/`FPINST2`) is untested because QEMU never sets those bits. What is done: `FPEXC` is read (with `FPINST`/`FPINST2`) before any register store and set to `EN` only before every register store or load, so a pending VFP11 exception left by one thread can't bounce a kernel `stc`/`ldc` into a panic; the thread that owns the pending exception is ended at its next VFP instruction instead (no software exception handling). The instruction order is checked in the disassembly only
 * Pi 2 multicore: there is a single `fp_owner`, so other cores would need their own owner and the registers would have to be saved when a thread moves cores
 * No instruction decoding in the trap (see above)
 
@@ -302,7 +302,7 @@ These are the things I need to address in a rough order:
 * Arch: Floating point / SIMD is implemented for the Pi 1 and Pi 2 (lazy per-thread switching with `fp_owner`, zeroed on every ownership change, FP block beside `tgt_context_t`; the kernel stays soft-float and `scripts/check-kernel-soft-float.sh` checks it - see "Floating point"). What is left:
   * AArch64: build the kernel with `-mgeneral-regs-only` and add the FP/SIMD trap handling (GCC uses SIMD/FP registers for `memcpy`/struct copies)
   * A real hard-float ABI needs a multilib newlib/libgcc (toolchain rebuild and republished image); user apps use `softfp` until then
-  * Real hardware is untested (QEMU only): including `NSACR`/secure-world access to CP10/CP11 on a Pi 2, and the `FPEXC.EX`/`FP2V` (`FPINST`/`FPINST2`) path, which QEMU never exercises
+  * Real hardware is untested (QEMU only): including `NSACR`/secure-world access to CP10/CP11 on a Pi 2, and the `FPEXC.EX`/`FP2V` (`FPINST`/`FPINST2`) path, which QEMU never exercises (the instruction order that keeps a pending exception from panicking the kernel is only checked in the disassembly)
   * Pi 2 multicore: one `fp_owner` isn't enough
   * The trap doesn't decode the instruction, so a real undefined instruction in user code costs one extra trap before it aborts
 

@@ -18,6 +18,7 @@
  */
 #define CPACR_CP10_CP11_FULL_ACCESS 0x00F00000u
 #define CPACR_D32DIS (1u << 30)
+#define CPACR_ASEDIS (1u << 31)
 #define FPSID_SOFTWARE_ONLY (1u << 23)
 #define FPSID_SUBARCH_SHIFT 16u
 #define FPSID_SUBARCH_MASK 0x7Fu
@@ -54,6 +55,16 @@ static void arm_set_cpacr(const uint32_t value)
 {
 	asm volatile("mcr p15, 0, %[val], c1, c0, 2" : : [val]"r" (value) : "memory");
 	arm_instruction_barrier();
+}
+
+static uint32_t arm_fpu_cpacr_with_fpu_access(const uint32_t original)
+{
+	const uint32_t value = (original | CPACR_CP10_CP11_FULL_ACCESS) & ~CPACR_D32DIS;
+#if __ARM_ARCH >= 7
+	return value & ~CPACR_ASEDIS;
+#else
+	return value;
+#endif
 }
 
 static uint32_t arm_fpu_read_fpsid(void)
@@ -118,6 +129,13 @@ static void arm_fpu_write_fpinst2(const uint32_t value)
 	asm volatile("mcr p10, 7, %[val], c10, c0, 0" : : [val]"r" (value) : "memory");
 }
 
+/* FPEXC.EX (a pending exception, which bounces the next VFP instruction) and FP2V are cleared, only the enable bit is set */
+static void arm_fpu_set_clean_enabled(void)
+{
+	arm_fpu_write_fpexc(FPEXC_EN);
+	arm_instruction_barrier();
+}
+
 /* vstm/vldm of d0-d15, and of d16-d31 on a NEON FPU, as generic coprocessor transfers like the registers above */
 static void arm_fpu_store_registers(uint32_t * words)
 {
@@ -153,7 +171,7 @@ void arm_fpu_initialise(void)
 {
 	fpu_double_registers = 0;
 	const uint32_t original = arm_get_cpacr();
-	arm_set_cpacr((original | CPACR_CP10_CP11_FULL_ACCESS) & ~CPACR_D32DIS);
+	arm_set_cpacr(arm_fpu_cpacr_with_fpu_access(original));
 	/* the bits don't stick if there is no VFP (or the secure side doesn't allow access to it) */
 	if ((arm_get_cpacr() & CPACR_CP10_CP11_FULL_ACCESS) == CPACR_CP10_CP11_FULL_ACCESS)
 	{
@@ -182,7 +200,10 @@ bool_t arm_fpu_is_enabled(void)
 	return fpu_double_registers != 0 && (arm_fpu_read_fpexc() & FPEXC_EN) != 0;
 }
 
-/* only the enable bit: FPEXC.EX can hold the state of the thread whose registers are still live */
+/*
+ * only the enable bit: FPEXC.EX can hold the state of the thread whose registers are still live. If that
+ * thread's next VFP instruction bounces, it is undefined with EN set and so ends that thread, not the kernel.
+ */
 void arm_fpu_enable(void)
 {
 	if (fpu_double_registers != 0)
@@ -201,31 +222,39 @@ void arm_fpu_disable(void)
 	}
 }
 
-/* the FPU must be enabled */
+/*
+ * The FPU must be enabled. FPEXC, FPINST and FPINST2 are read first, while a pending exception (EX) is still
+ * set: the VFP11 bounces any other VFP instruction, including the register stores, until EX is cleared.
+ */
 void arm_fpu_save(fp_block_t * const block)
 {
 	if (!block || fpu_double_registers == 0)
 	{
 		return;
 	}
+	const uint32_t fpexc = arm_fpu_read_fpexc();
+	const bool_t has_instruction = (fpexc & FPEXC_EX) != 0;
+	block->fpexc = fpexc;
+	block->fpinst = has_instruction ? arm_fpu_read_fpinst() : 0;
+	block->fpinst2 = (has_instruction && (fpexc & FPEXC_FP2V)) ? arm_fpu_read_fpinst2() : 0;
+	arm_fpu_set_clean_enabled();
 	arm_fpu_store_registers(block->registers);
 	block->fpscr = arm_fpu_read_fpscr();
-	block->fpexc = arm_fpu_read_fpexc();
-	const bool_t has_instruction = (block->fpexc & FPEXC_EX) != 0;
-	block->fpinst = has_instruction ? arm_fpu_read_fpinst() : 0;
-	block->fpinst2 = (has_instruction && (block->fpexc & FPEXC_FP2V)) ? arm_fpu_read_fpinst2() : 0;
 }
 
-/* the FPU must be enabled, and stays enabled */
+/*
+ * The FPU must be enabled, and stays enabled. EX is cleared before the register loads (the previous
+ * owner's can still be set), and the block's own FPEXC, FPINST and FPINST2 are the last thing written.
+ */
 void arm_fpu_load(const fp_block_t * const block)
 {
 	if (!block || fpu_double_registers == 0)
 	{
 		return;
 	}
+	arm_fpu_set_clean_enabled();
 	arm_fpu_load_registers(block->registers);
 	arm_fpu_write_fpscr(block->fpscr);
-	arm_fpu_write_fpexc(FPEXC_EN);
 	if (block->fpexc & FPEXC_EX)
 	{
 		arm_fpu_write_fpinst(block->fpinst);

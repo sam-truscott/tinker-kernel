@@ -31,13 +31,16 @@ void arm_fpu_enable(void);
 
 void arm_fpu_disable(void);
 
-/* writes every register the CPU has plus FPSCR, FPEXC and, if FPEXC.EX is set, FPINST/FPINST2. The FPU must be enabled. */
+/*
+ * writes every register the CPU has plus FPSCR, FPEXC and, if FPEXC.EX is set, FPINST/FPINST2. The FPU must be
+ * enabled. Leaves FPEXC as EN only (EX and FP2V cleared) so the next owner's loads can't bounce.
+ */
 void arm_fpu_save(fp_block_t * const block);
 
-/* the reverse of save; the FPU must be enabled and is left enabled */
+/* the reverse of save; the FPU must be enabled and is left enabled (with the block's own FPEXC, EX included) */
 void arm_fpu_load(const fp_block_t * const block);
 
-/* every register and FPSCR to zero; the FPU must be enabled and is left enabled */
+/* every register and FPSCR to zero and FPEXC to EN only; the FPU must be enabled and is left enabled */
 void arm_fpu_zero(void);
 
 #endif /* ARM_FPU_H_ */
