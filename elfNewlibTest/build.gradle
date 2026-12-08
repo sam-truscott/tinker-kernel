@@ -1,5 +1,12 @@
 apply plugin: 'c'
 
+/*
+ * The newlib example, built twice from the same source:
+ *  - elfNewlibTest: Pi 1, software floating point (no VFP instructions)
+ *  - elfNewlibHwFpTest: Pi 2, hardware floating point. softfp passes arguments in integer registers like the
+ *    toolchain's single soft-float newlib and libgcc, so it links against them, but the app's own code uses VFP/NEON.
+ * The platforms pass -mfloat-abi=soft unless the component's own flags give another one.
+ */
 model {
     components {
         elfNewlibTest(NativeExecutableSpec) {
@@ -11,6 +18,23 @@ model {
                      "-Wl,--start-group", "-lc", "-ltinker", "-lgcc", "-Wl,--end-group",
                      "-T",
                      projectDir.path + "/src/elfNewlibTest/resources/linker.ld"
+            }
+        }
+        elfNewlibHwFpTest(NativeExecutableSpec) {
+            targetPlatform "tinkerArm7"
+            binaries.all {
+                cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DNEWLIB_FP_HARDWARE"
+                linker.args "-l:crt0.o",
+                     "-Wl,--start-group", "-lc", "-ltinker", "-lgcc", "-Wl,--end-group",
+                     "-T",
+                     projectDir.path + "/src/elfNewlibTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    source {
+                        srcDir "src/elfNewlibTest/c"
+                    }
+                }
             }
         }
     }

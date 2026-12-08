@@ -6,7 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 LOADER_APP=elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/debug/elfLoaderTest
-NEWLIB_APP=elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest
+NEWLIB_SOFT_APP=elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest
+NEWLIB_HARD_APP=elfNewlibTest/build/exe/elfNewlibHwFpTest/debug/elfNewlibHwFpTest
 WRITE_CODE_APP=elfNxTest/build/exe/elfWriteCodeTest/debug/elfWriteCodeTest
 EXEC_HEAP_APP=elfNxTest/build/exe/elfExecHeapTest/debug/elfExecHeapTest
 SHARED_PAGE_APP=elfNxTest/build/exe/elfSharedPageTest/debug/elfSharedPageTest
@@ -35,20 +36,27 @@ grep -qx done host-tests.log
 
 echo "== Build apps"
 ./gradlew --console=plain installTinkerArm
-./gradlew --console=plain elfLoaderTestTinkerArm6DebugExecutable elfNewlibTestDebugExecutable \
+./gradlew --console=plain elfLoaderTestTinkerArm6DebugExecutable elfNewlibTestDebugExecutable elfNewlibHwFpTestDebugExecutable \
     elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable \
     elfFpTestDebugExecutable elfFpNeonTestDebugExecutable elfUndefinedTestDebugExecutable
+
+echo "== Newlib app floating point: Pi 1 software, Pi 2 hardware"
+scripts/check-app-float.sh soft "$NEWLIB_SOFT_APP"
+scripts/check-app-float.sh hard "$NEWLIB_HARD_APP" series_test hardware_test
 
 boot() {
     local kernel=$1
     local machine=$2
     echo "== Boot $kernel on $machine"
-    local apps=("$LOADER_APP" "$NEWLIB_APP" "$WRITE_CODE_APP" "$EXEC_HEAP_APP" "$SHARED_PAGE_APP" "$FP_APP" "$UNDEFINED_APP")
-    local fail='nx-test: FAILED, wrote to code|fp-trap-test: FAILED|undef-test: FAILED'
+    local newlib_fp_line='fp test passed \(software\)'
+    local apps=("$LOADER_APP" "$NEWLIB_SOFT_APP" "$WRITE_CODE_APP" "$EXEC_HEAP_APP" "$SHARED_PAGE_APP" "$FP_APP" "$UNDEFINED_APP")
+    local fail='nx-test: FAILED, wrote to code|fp-trap-test: FAILED|undef-test: FAILED|fp test FAILED'
     local fpu_line='FPU: vfp, 16 double registers'
     local machine_checks=()
     if [ "$machine" = raspi2b ]; then
-        # the NEON build only runs where there are d16-d31
+        # the Pi 2 newlib app uses the FPU; the NEON build only runs where there are d16-d31
+        apps[1]=$NEWLIB_HARD_APP
+        newlib_fp_line='fp test passed \(hardware\)'
         apps+=("$FP_NEON_APP")
         fail='FAILED'
         fpu_line='FPU: vfp, 32 double registers'
@@ -57,7 +65,7 @@ boot() {
     fi
     java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
     BOOT_FAIL_REGEX=$fail scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
-        "$fpu_line" ': hello world$' 'hello world from newlib' 'malloc test passed' \
+        "$fpu_line" ': hello world$' 'hello world from newlib' 'malloc test passed' "$newlib_fp_line" \
         'nx-test: shared page ok' \
         'nx-test: writing to code' 'Data Abort .*status=\[80[df]\]' 'Fatal Fault: process: elfWriteCodeTest' \
         'fp-trap-test: passed d0-d15' \
