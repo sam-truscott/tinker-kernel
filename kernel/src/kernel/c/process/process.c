@@ -280,6 +280,8 @@ return_t process_create(
 		return OUT_OF_MEMORY;
 	}
 	util_memset(new_proc, 0, sizeof(process_t));
+	/* the pool doesn't clear freed memory: the user part could hold another process's data or kernel pointers */
+	util_memset(region, 0, user_size);
 	new_proc->process_id = pid;
 	new_proc->kernel_process = is_kernel;
 	new_proc->parent_pool = mempool;

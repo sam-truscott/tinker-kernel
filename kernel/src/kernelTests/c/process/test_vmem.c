@@ -12,6 +12,7 @@
 /* the page table code is ARM only, so the host can only make tgt_map_memory fail as a whole */
 #if defined(IS_HOST_UNIT_TEST)
 
+#include "config.h"
 #include "devices/kernel_device.h"
 #include "host_stubs.h"
 #include "kernel_assert.h"
@@ -25,6 +26,32 @@
 #define SIZE (1024 * 128)
 /* far more than a test process has, only there to bound the walk */
 #define TEST_MAX_SECTIONS 64
+/* bigger than the memory a test process takes, so it's carved out of memory that was dirtied */
+#define TEST_DIRTY_SIZE (1024 * 1024)
+#define TEST_DIRTY_BYTE 0xA5
+
+static void test_vmem_dirty_pool(void)
+{
+	mem_pool_info_t * const pool = mem_get_default_pool();
+	void * const dirt = mem_alloc(pool, TEST_DIRTY_SIZE);
+	kernel_assert("the dirt should be allocated", dirt != NULL);
+	util_memset(dirt, TEST_DIRTY_BYTE, TEST_DIRTY_SIZE);
+	mem_free(pool, dirt);
+}
+
+/* the pool never clears memory, so a process would see what the last user of its memory left */
+static void test_vmem_region_clear(
+		const process_t * const process,
+		const mem_t size)
+{
+	const uint8_t * const region = (const uint8_t*)process->region;
+	uint32_t dirty = 0;
+	for (mem_t offset = 0 ; offset < size ; offset++)
+	{
+		dirty += (region[offset] != 0);
+	}
+	kernel_assert("a new process's memory should be clear", dirty == 0);
+}
 
 static uint32_t test_vmem_section_count(const process_t * const process)
 {
@@ -69,8 +96,10 @@ void test_vmem(void)
 	meminfo.heap_size = 4096;
 	meminfo.stack_size = 4096;
 	process_t * user = NULL;
+	test_vmem_dirty_pool();
 	kernel_assert("user process should be created",
 			proc_create_process(list, "user", "task", NULL, 2, &meminfo, 0, NULL, 0, &user) == NO_ERROR);
+	test_vmem_region_clear(user, meminfo.heap_size + meminfo.stack_size + PROCESS_EXTRA_MEMORY);
 
 	test_vmem_map_failure(user);
 	test_vmem_access(user);
