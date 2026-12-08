@@ -42,6 +42,47 @@ static void test_mem_pages(mem_pool_info_t * const pool)
 	kernel_assert("pages memory leak in pool", allocated == mem_get_allocd_size(pool));
 }
 
+/* a pool that can't hold its own bookkeeping must be refused rather than handed out as a NULL mspace */
+static void test_mem_pool_too_small(mem_pool_info_t * const pool)
+{
+	const mem_t size = 64;
+	void * const block = mem_alloc(pool, size);
+	kernel_assert("a block for the small pool", block != NULL);
+	mem_pool_info_t * small = NULL;
+	kernel_assert("a pool too small for an mspace is refused", !mem_init_memory_pool((mem_t)block, size, &small));
+	kernel_assert("a refused pool gives no pool", small == NULL);
+	kernel_assert("a pool smaller than its header is refused", !mem_init_memory_pool((mem_t)block, 4, &small));
+	kernel_assert("a pool without memory is refused", !mem_init_memory_pool(0, size, &small));
+	kernel_assert("refused pools give no pool", small == NULL);
+	mem_free(pool, block);
+}
+
+/* the pool keeps its own count of what's allocated, it must follow every way memory comes and goes */
+static void test_mem_used(mem_pool_info_t * const pool)
+{
+	const mem_t start = mem_get_allocd_size(pool);
+	void * const small = mem_alloc(pool, 100);
+	kernel_assert("an allocation is counted", mem_get_allocd_size(pool) >= start + 100);
+	void * const aligned = mem_alloc_aligned(pool, 100, MMU_PAGE_SIZE);
+	kernel_assert("an aligned allocation is counted", mem_get_allocd_size(pool) >= start + 200);
+	void * const grown = mem_realloc(pool, small, 1000);
+	kernel_assert("growing is counted", mem_get_allocd_size(pool) >= start + 1100);
+	mem_free(pool, aligned);
+	kernel_assert("freeing is counted", mem_get_allocd_size(pool) >= start + 1000
+			&& mem_get_allocd_size(pool) < start + 1100);
+	const mem_t before_failure = mem_get_allocd_size(pool);
+	kernel_assert("an impossible allocation fails", mem_alloc(pool, mem_get_alloc_size(pool)) == NULL);
+	kernel_assert("a failed allocation costs nothing", mem_get_allocd_size(pool) == before_failure);
+	void * const shrunk = mem_realloc(pool, grown, 10);
+	kernel_assert("shrinking keeps a block", shrunk != NULL);
+	kernel_assert("shrinking is counted", mem_get_allocd_size(pool) >= start + 10
+			&& mem_get_allocd_size(pool) < start + 1000);
+	mem_free(pool, shrunk);
+	kernel_assert("everything was returned", mem_get_allocd_size(pool) == start);
+	mem_free(pool, NULL);
+	kernel_assert("freeing nothing costs nothing", mem_get_allocd_size(pool) == start);
+}
+
 void test_memory(void)
 {
 	mem_pool_info_t * const pool = mem_get_default_pool();
@@ -60,6 +101,9 @@ void test_memory(void)
 	kernel_assert("collection memory leak in pool", allocated == mem_get_allocd_size(pool));
 
 	test_mem_pages(pool);
+	test_mem_pool_too_small(pool);
+	test_mem_used(pool);
+	kernel_assert("small pool memory leak", allocated == mem_get_allocd_size(pool));
 }
 
 

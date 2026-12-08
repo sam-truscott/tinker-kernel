@@ -12,7 +12,7 @@
 #if defined(IS_HOST_UNIT_TEST)
 
 #define MSPACES 1
-#define ONLY_MSPACES 0
+#define ONLY_MSPACES 1
 
 #define HAVE_MMAP 0
 #define HAVE_MORECORE 0
@@ -62,7 +62,7 @@
 #define malloc_getpagesize MMU_PAGE_SIZE
 
 #define MSPACES 1
-#define ONLY_MSPACES 0
+#define ONLY_MSPACES 1
 
 #define HAVE_MMAP 0
 #define HAVE_MORECORE 0
