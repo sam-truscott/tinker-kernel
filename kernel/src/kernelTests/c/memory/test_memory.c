@@ -42,6 +42,21 @@ static void test_mem_pages(mem_pool_info_t * const pool)
 	kernel_assert("pages memory leak in pool", allocated == mem_get_allocd_size(pool));
 }
 
+/* a pool that can't hold its own bookkeeping must be refused rather than handed out as a NULL mspace */
+static void test_mem_pool_too_small(mem_pool_info_t * const pool)
+{
+	const mem_t size = 64;
+	void * const block = mem_alloc(pool, size);
+	kernel_assert("a block for the small pool", block != NULL);
+	mem_pool_info_t * small = NULL;
+	kernel_assert("a pool too small for an mspace is refused", !mem_init_memory_pool((mem_t)block, size, &small));
+	kernel_assert("a refused pool gives no pool", small == NULL);
+	kernel_assert("a pool smaller than its header is refused", !mem_init_memory_pool((mem_t)block, 4, &small));
+	kernel_assert("a pool without memory is refused", !mem_init_memory_pool(0, size, &small));
+	kernel_assert("refused pools give no pool", small == NULL);
+	mem_free(pool, block);
+}
+
 void test_memory(void)
 {
 	mem_pool_info_t * const pool = mem_get_default_pool();
@@ -60,6 +75,8 @@ void test_memory(void)
 	kernel_assert("collection memory leak in pool", allocated == mem_get_allocd_size(pool));
 
 	test_mem_pages(pool);
+	test_mem_pool_too_small(pool);
+	kernel_assert("small pool memory leak", allocated == mem_get_allocd_size(pool));
 }
 
 

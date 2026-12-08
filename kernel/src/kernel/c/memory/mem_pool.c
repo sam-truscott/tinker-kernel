@@ -38,17 +38,27 @@ bool_t 	mem_init_memory_pool(
 		debug_print(MEMORY, "mem: creating new pool at 0x%x for %d bytes\n", base_addr, pool_size);
 	}
 
+	if (base_addr == 0 || pool_size <= sizeof(mem_pool_info_t))
+	{
+		return false;
+	}
+
 	/*
 	 * put the first info block after the heap at the beginning
 	 * of the next page. this gives access to the full heap
 	 */
 	pool_info = (mem_pool_info_t*)(base_addr);
-	pool_info->pool_alloc_size = pool_size;
 	if (is_debug_enabled(MEMORY))
 	{
 		debug_prints(MEMORY, "mem: creating mspace\n");
 	}
-	pool_info->space = create_mspace_with_base((void*)(base_addr + sizeof(mem_pool_info_t)), pool_size - sizeof(mem_pool_info_t), 0);
+	const mspace space = create_mspace_with_base((void*)(base_addr + sizeof(mem_pool_info_t)), pool_size - sizeof(mem_pool_info_t), 0);
+	if (!space)
+	{
+		return false;
+	}
+	pool_info->pool_alloc_size = pool_size;
+	pool_info->space = space;
 
 	if (is_debug_enabled(MEMORY))
 	{
@@ -95,6 +105,7 @@ void* mem_alloc_aligned(
 {
 	void* new_base = NULL;
 
+	kernel_assert("mem: attempt to allocate to a null pool\n", pool != NULL);
 	if (is_debug_enabled(MEMORY))
 	{
 		debug_print(MEMORY, "mem: alloc %d bytes (align 0x%x) in pool 0x%x (t=%X/u=%X/f=%X)\n", size, alignment, pool,
@@ -103,7 +114,6 @@ void* mem_alloc_aligned(
 				mspace_mallinfo(pool->space).fordblks);
 	}
 
-	kernel_assert("mem: attempt to allocate to a null pool\n", pool != NULL);
 	if (alignment == 0)
 	{
 		new_base = mspace_malloc(pool->space, size);
