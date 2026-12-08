@@ -24,7 +24,29 @@ typedef struct mem_pool_info_t
 	mspace space;
 	/* total heap in bytes */
 	mem_t pool_alloc_size;
+	/* usable bytes of the allocations not yet freed */
+	mem_t pool_used;
 } mem_pool_info_internal_t;
+
+static mem_t mem_pool_block_size(const void * const base)
+{
+	return base ? mspace_usable_size(base) : 0;
+}
+
+static void mem_pool_use(
+		mem_pool_info_t * const pool,
+		const mem_t size)
+{
+	pool->pool_used += size;
+}
+
+static void mem_pool_unuse(
+		mem_pool_info_t * const pool,
+		const mem_t size)
+{
+	kernel_assert("mem: freed more than the pool handed out\n", size <= pool->pool_used);
+	pool->pool_used -= size;
+}
 
 bool_t 	mem_init_memory_pool(
 		const mem_t base_addr,
@@ -58,6 +80,7 @@ bool_t 	mem_init_memory_pool(
 		return false;
 	}
 	pool_info->pool_alloc_size = pool_size;
+	pool_info->pool_used = 0;
 	pool_info->space = space;
 
 	if (is_debug_enabled(MEMORY))
@@ -90,7 +113,14 @@ void *  mem_realloc(
 		const mem_t size)
 {
 	kernel_assert("mem: attempt to allocate to a null pool\n", pool != NULL);
+	const mem_t old_size = mem_pool_block_size(mem);
 	void * const new_base = mspace_realloc(pool->space, mem, size);
+	/* a failed realloc leaves the old block alone */
+	if (new_base)
+	{
+		mem_pool_unuse(pool, old_size);
+		mem_pool_use(pool, mem_pool_block_size(new_base));
+	}
 	if (is_debug_enabled(MEMORY))
 	{
 		debug_print(MEMORY, "mem: base at 0x%x, size 0x%x, now 0x%x\n", mem, size, new_base);
@@ -108,10 +138,9 @@ void* mem_alloc_aligned(
 	kernel_assert("mem: attempt to allocate to a null pool\n", pool != NULL);
 	if (is_debug_enabled(MEMORY))
 	{
-		debug_print(MEMORY, "mem: alloc %d bytes (align 0x%x) in pool 0x%x (t=%X/u=%X/f=%X)\n", size, alignment, pool,
-				mspace_mallinfo(pool->space).usmblks,
-				mspace_mallinfo(pool->space).uordblks,
-				mspace_mallinfo(pool->space).fordblks);
+		debug_print(MEMORY, "mem: alloc %d bytes (align 0x%x) in pool 0x%x (t=%X/u=%X)\n", size, alignment, pool,
+				pool->pool_alloc_size,
+				pool->pool_used);
 	}
 
 	if (alignment == 0)
@@ -122,6 +151,7 @@ void* mem_alloc_aligned(
 	{
 		new_base = mspace_memalign(pool->space, alignment, size);
 	}
+	mem_pool_use(pool, mem_pool_block_size(new_base));
 
 	if (is_debug_enabled(MEMORY))
 	{
@@ -139,6 +169,7 @@ void mem_free(
 	{
 		debug_print(MEMORY, "mem: free pool 0x%x, base 0x%x\n", pool, base);
 	}
+	mem_pool_unuse(pool, mem_pool_block_size(base));
 	mspace_free(pool->space, (void*)base);
 }
 
@@ -161,10 +192,7 @@ mem_t mem_get_alloc_size(const mem_pool_info_t * const pool)
 	return size;
 }
 
-
-#pragma GCC diagnostic ignored "-Waggregate-return"
-
 mem_t mem_get_allocd_size(const mem_pool_info_t * const pool)
 {
-	return mspace_mallinfo(pool->space).uordblks;
+	return pool ? pool->pool_used : 0;
 }

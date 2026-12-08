@@ -57,6 +57,10 @@ void	mem_free(
 
 mem_t mem_get_start_addr(const mem_pool_info_t * const pool);
 mem_t mem_get_alloc_size(const mem_pool_info_t * const pool);
+/**
+ * The usable bytes of the allocations in the pool that haven't been freed.
+ * Kept as a count, so it's cheap, and doesn't include the allocator's own overhead.
+ */
 mem_t mem_get_allocd_size(const mem_pool_info_t * const pool);
 
 #endif /* MEM_POOL_H_ */
