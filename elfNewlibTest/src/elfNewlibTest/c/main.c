@@ -46,7 +46,7 @@ static bool same(
 	const double first,
 	const double second)
 {
-	return !(first < second) && !(first > second);
+	return first >= second && first <= second;
 }
 
 static void fill(unsigned char * const p, const size_t from, const size_t to, const unsigned char seed)

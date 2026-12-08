@@ -54,6 +54,14 @@ static void pause_thread(void)
 	tinker_sleep(&pause_time);
 }
 
+/* true only for equal numbers: a NaN is never exact */
+static bool_t is_exact(
+		const double value,
+		const double expected)
+{
+	return value >= expected && value <= expected;
+}
+
 /* fills the registers and FPSCR, lets the other thread use the FPU, then checks nothing changed */
 static uint32_t hold_registers(
 		const uint32_t pattern,
@@ -102,10 +110,10 @@ static uint32_t __attribute__((noinline, optimize("O2"))) accumulate(const uint3
 	const double expected_c = step_c * total;
 	const float expected_f = step_f * (float)(ACCUMULATE_ROUNDS * ACCUMULATE_STEPS);
 	uint32_t wrong = 0;
-	wrong += (sum_a < expected_a || sum_a > expected_a) ? 1u : 0u;
-	wrong += (sum_b < expected_b || sum_b > expected_b) ? 1u : 0u;
-	wrong += (sum_c < expected_c || sum_c > expected_c) ? 1u : 0u;
-	wrong += (sum_f < expected_f || sum_f > expected_f) ? 1u : 0u;
+	wrong += is_exact(sum_a, expected_a) ? 0u : 1u;
+	wrong += is_exact(sum_b, expected_b) ? 0u : 1u;
+	wrong += is_exact(sum_c, expected_c) ? 0u : 1u;
+	wrong += is_exact(sum_f, expected_f) ? 0u : 1u;
 	return wrong;
 }
 
@@ -204,7 +212,7 @@ static uint32_t __attribute__((noinline, optimize("O2"))) busy_arithmetic(const 
 			sum_b += step_b;
 			sum_f += step_f;
 		}
-		wrong += (sum_f < expected_f || sum_f > expected_f) ? 1u : 0u;
+		wrong += is_exact(sum_f, expected_f) ? 0u : 1u;
 		chunks++;
 		busy_observe(BUSY_ARITHMETIC, id, &last_seen);
 		if (busy_timed_out(start))
@@ -216,8 +224,8 @@ static uint32_t __attribute__((noinline, optimize("O2"))) busy_arithmetic(const 
 	const double steps = (double)chunks * (double)BUSY_CHUNK_STEPS;
 	const double expected_a = step_a * steps;
 	const double expected_b = step_b * steps;
-	wrong += (sum_a < expected_a || sum_a > expected_a) ? 1u : 0u;
-	wrong += (sum_b < expected_b || sum_b > expected_b) ? 1u : 0u;
+	wrong += is_exact(sum_a, expected_a) ? 0u : 1u;
+	wrong += is_exact(sum_b, expected_b) ? 0u : 1u;
 	return wrong;
 }
 

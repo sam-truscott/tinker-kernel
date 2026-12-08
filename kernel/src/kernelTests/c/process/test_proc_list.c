@@ -13,6 +13,7 @@
 #pragma GCC diagnostic ignored "-Wunused-function"
 
 #include "kernel_assert.h"
+#include "interrupts/interrupt_manager.h"
 #include "process/process_list.h"
 #include "process/process_list_private.h"
 #include "scheduler/scheduler.h"
@@ -37,6 +38,11 @@ static void test_thread_fp_block(process_t * const proc);
 
 /* a thread (or process) ending while it owns the FPU releases it */
 static void test_thread_exit_while_owner(process_t * const proc);
+
+#if defined(IS_HOST_UNIT_TEST)
+/* the undefined instruction trap gives the FPU to the current thread only when it is the FPU access trap and the thread has an FP block */
+static void test_fpu_trap_interrupt(process_t * const proc);
+#endif /* IS_HOST_UNIT_TEST */
 
 /* what a thread and its context take from the pool on this target */
 static mem_t test_thread_alloc_size(process_t * const proc);
@@ -182,6 +188,9 @@ void test_proc_list(void)
 	test_thread_alloc_failures(proc);
 	test_thread_fp_block(proc);
 	test_thread_exit_while_owner(proc);
+#if defined(IS_HOST_UNIT_TEST)
+	test_fpu_trap_interrupt(proc);
+#endif /* IS_HOST_UNIT_TEST */
 
 	list_it_t * const it = proc_list_procs(list);
 	process_t * item = NULL;
@@ -317,6 +326,7 @@ static void test_thread_exit_while_owner(process_t * const proc)
 	thread_t * const dying = test_fp_thread(proc, "fp-dying");
 	thread_t * const other = test_fp_thread(proc, "fp-other");
 	fp_block_t * const other_block = thread_get_fp_block(other);
+	const fp_block_t * const dying_block = thread_get_fp_block(dying);
 	fp_owner_acquire(thread_get_fp_block(dying));
 	kernel_assert("the thread should own the FPU", fp_owner_is(thread_get_fp_block(dying)));
 
@@ -338,6 +348,7 @@ static void test_thread_exit_while_owner(process_t * const proc)
 	/* a thread made after the owner ended, likely in the same memory, is not the owner: it gets zeros, not the old registers */
 	thread_t * const reused = test_fp_thread(proc, "fp-reused");
 	fp_block_t * const reused_block = thread_get_fp_block(reused);
+	kernel_assert("the new thread should have been given the ended owner's memory", reused_block == dying_block);
 	kernel_assert("a new thread should not own the FPU", !fp_owner_is(reused_block));
 	fp_owner_acquire(reused_block);
 	kernel_assert("the new thread should own the FPU", fp_owner_is(reused_block));
@@ -352,3 +363,68 @@ static void test_thread_exit_while_owner(process_t * const proc)
 	thread_exit(other);
 	kernel_assert("threads leaked memory", mem_get_allocd_size(pool) == pool_used);
 }
+
+#if defined(IS_HOST_UNIT_TEST)
+static void test_fpu_trap_interrupt(process_t * const proc)
+{
+	mem_pool_info_t * const pool = process_get_mem_pool(proc);
+	const mem_t pool_used = mem_get_allocd_size(pool);
+	scheduler_t * const trap_scheduler = sch_create_scheduler(pool);
+	interrupt_controller_t * const intc = int_create(pool, NULL, trap_scheduler);
+	thread_t no_block_thread;
+	util_memset(&no_block_thread, 0, sizeof(no_block_thread));
+	thread_t * const first = test_fp_thread(proc, "trap-first");
+	thread_t * const second = test_fp_thread(proc, "trap-second");
+	fp_block_t * const first_block = thread_get_fp_block(first);
+	fp_block_t * const second_block = thread_get_fp_block(second);
+	tgt_context_t * const context = thread_get_context(first);
+	kernel_assert("the controller should be created", intc != NULL && trap_scheduler != NULL);
+	fp_owner_set(NULL);
+	host_fpu_reset();
+
+	host_fpu_access_trap = true;
+	sch_set_current_thread(trap_scheduler, first);
+	kernel_assert("no controller, not handled", !int_fpu_trap_interrupt(NULL, context));
+	kernel_assert("no context, not handled", !int_fpu_trap_interrupt(intc, NULL));
+	kernel_assert("nothing is acquired without a controller or context", test_fp_calls_are("") && fp_owner_get() == NULL);
+
+	host_fpu_access_trap = false;
+	kernel_assert("some other undefined instruction is not handled", !int_fpu_trap_interrupt(intc, context));
+	kernel_assert("nothing is acquired for another undefined instruction", test_fp_calls_are("") && fp_owner_get() == NULL);
+
+	host_fpu_access_trap = true;
+	scheduler_t * const idle_scheduler = sch_create_scheduler(pool);
+	interrupt_controller_t * const idle_intc = int_create(pool, NULL, idle_scheduler);
+	kernel_assert("no current thread, not handled", !int_fpu_trap_interrupt(idle_intc, context));
+	sch_set_current_thread(trap_scheduler, &no_block_thread);
+	kernel_assert("a thread without an FP block is not handled", !int_fpu_trap_interrupt(intc, context));
+	kernel_assert("nothing is acquired without an FP block", test_fp_calls_are("") && fp_owner_get() == NULL);
+
+	sch_set_current_thread(trap_scheduler, first);
+	kernel_assert("the FPU access trap is handled", int_fpu_trap_interrupt(intc, context));
+	kernel_assert("first use enables, zeroes and loads", test_fp_calls_are("EZL") && host_fpu_loaded == first_block);
+	kernel_assert("the current thread owns the FPU", fp_owner_is(first_block));
+
+	host_fpu_reset();
+	kernel_assert("a trap from the owner is handled", int_fpu_trap_interrupt(intc, context));
+	kernel_assert("the owner only re-enables", test_fp_calls_are("E") && fp_owner_is(first_block));
+
+	host_fpu_reset();
+	sch_set_current_thread(trap_scheduler, second);
+	kernel_assert("a trap from another thread is handled", int_fpu_trap_interrupt(intc, context));
+	kernel_assert("the owner is saved before the new one is loaded",
+			test_fp_calls_are("ESZL") && host_fpu_saved == first_block && host_fpu_loaded == second_block);
+	kernel_assert("the other thread owns the FPU", fp_owner_is(second_block));
+
+	host_fpu_access_trap = false;
+	host_fpu_reset();
+	fp_owner_set(NULL);
+	thread_exit(first);
+	thread_exit(second);
+	mem_free(pool, idle_intc);
+	mem_free(pool, idle_scheduler);
+	mem_free(pool, intc);
+	mem_free(pool, trap_scheduler);
+	kernel_assert("the trap test leaked memory", mem_get_allocd_size(pool) == pool_used);
+}
+#endif /* IS_HOST_UNIT_TEST */
