@@ -14,7 +14,6 @@
  *  - compiler generated arithmetic, whose values live in FPU registers across the switches, is exact
  * The switches come from sleeping, then (without any sleep or yield) from the scheduler's timer tick: the
  * threads run at the same priority and the scheduler round-robins them on every tick while more than one is ready.
- * Last, threads that end while they still own the FPU must leave nothing behind for the threads after them.
  */
 
 #include "fp_test_common.h"
@@ -22,9 +21,6 @@
 /* a thread's registers hold pattern + register number in the low word and its complement in the high word */
 #define PATTERN_FIRST 0x10000000u
 #define PATTERN_SECOND 0x20000000u
-#define PATTERN_MAIN 0x30000000u
-#define PATTERN_GENERATION 0x50000000u
-#define PATTERN_STEP 0x01000000u
 #define HOLD_ROUNDS 40
 #define ACCUMULATE_ROUNDS 20
 #define ACCUMULATE_STEPS 20000u
@@ -41,9 +37,6 @@
 #define BUSY_MAX_ITERATIONS 0x7FFFFFFFu
 #define BUSY_TIMEOUT_US (20u * ONE_SECOND_AS_US)
 
-#define EXIT_GENERATIONS 6u
-#define EXIT_WAIT_ROUNDS 5000
-
 typedef struct
 {
 	volatile uint32_t progress;
@@ -53,8 +46,6 @@ typedef struct
 static const tinker_time_t pause_time = { 0, SLEEP_MILLISECONDS * ONE_MS_AS_NANOSECONDS };
 static volatile uint32_t second_thread_failures = 0;
 static volatile uint32_t second_thread_done = 0;
-static volatile uint32_t generation_failures = 0;
-static volatile uint32_t generation_number = 0;
 static busy_state_t busy_states[BUSY_PHASES][BUSY_THREADS];
 static uint8_t priority = 0;
 
@@ -249,20 +240,6 @@ static uint32_t busy_preemption(
 	return failures;
 }
 
-/* it ends as the FPU's owner: the checks are in what the threads after it see */
-static void generation_thread(void)
-{
-	uint32_t failures = 0;
-	if (check_registers_are_zero() != 0)
-	{
-		say("fp-trap-test: FAILED, a thread saw the FPU state of a thread that ended while owning it\n");
-		failures++;
-	}
-	fill_all_registers(PATTERN_GENERATION + generation_number * PATTERN_STEP);
-	write_fpscr(FPSCR_ROUND_TOWARDS_PLUS);
-	generation_failures = generation_failures + failures;
-}
-
 static void second_thread(void)
 {
 	uint32_t failures = 0;
@@ -310,73 +287,6 @@ static uint32_t wait_for_second_thread(void)
 	return second_thread_failures;
 }
 
-/* the exit system call removes a thread's object, so asking about it failing means the thread has ended */
-static bool_t thread_has_ended(const tinker_thread_t thread)
-{
-	uint8_t thread_priority = 0;
-	return tinker_get_thread_priority(thread, &thread_priority) != NO_ERROR;
-}
-
-static uint32_t wait_for_thread_end(const tinker_thread_t thread)
-{
-	for (int round = 0 ; round < EXIT_WAIT_ROUNDS ; round++)
-	{
-		if (thread_has_ended(thread))
-		{
-			return 0;
-		}
-		pause_thread();
-	}
-	say("fp-trap-test: FAILED, a thread did not end\n");
-	return 1;
-}
-
-static uint32_t check_own_registers(const uint32_t pattern)
-{
-	if (count_wrong_registers(pattern) != 0 || (read_fpscr() & FPSCR_ROUNDING_MASK) != FPSCR_ROUND_TOWARDS_ZERO)
-	{
-		say("fp-trap-test: FAILED, registers changed after a thread ended while owning the FPU\n");
-		return 1;
-	}
-	return 0;
-}
-
-/*
- * Each thread fills every register and ends, still the FPU's owner, and is then freed. The next thread is made
- * straight away, so it is likely to get the freed thread's memory: an owner pointer left behind would match it, and
- * it would be given the dead thread's registers instead of zeros. This thread keeps its own values the whole time and
- * checks them after the first and the last thread only, so the threads between are the next FPU user after each ending
- * (a dead owner left behind is then saved into, and matched by a new thread, unlike when this thread uses the FPU between).
- */
-static uint32_t exit_while_owner(void)
-{
-	uint32_t failures = 0;
-	fill_all_registers(PATTERN_MAIN);
-	write_fpscr(FPSCR_ROUND_TOWARDS_ZERO);
-	for (uint32_t generation = 0 ; generation < EXIT_GENERATIONS ; generation++)
-	{
-		tinker_thread_t thread = 0;
-		generation_number = generation;
-		failures += start_thread("fp generation", &generation_thread, &thread);
-		failures += wait_for_thread_end(thread);
-		if (generation == 0 || generation == EXIT_GENERATIONS - 1u)
-		{
-			failures += check_own_registers(PATTERN_MAIN);
-		}
-	}
-	failures += generation_failures;
-	if (failures == 0)
-	{
-		message_t message;
-		message_start(&message);
-		message_add(&message, "fp-trap-test: thread exit while owner passed " REGISTERS_NAME " (");
-		message_add_number(&message, EXIT_GENERATIONS);
-		message_add(&message, " threads)\n");
-		message_say(&message);
-	}
-	return failures;
-}
-
 static void report_preemption(void)
 {
 	message_t message;
@@ -410,6 +320,5 @@ void main(void)
 	{
 		report_preemption();
 	}
-	failures += exit_while_owner();
 	say(failures == 0 ? "fp-trap-test: passed " REGISTERS_NAME "\n" : "fp-trap-test: FAILED\n");
 }

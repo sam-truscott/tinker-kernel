@@ -44,6 +44,9 @@ jobs:
       FP_PROCESS_NEON_APP: elfFpTest/build/exe/elfFpProcessNeonTest/debug/elfFpProcessNeonTest
       FP_PROCESS_NEON_LATE_APP: elfFpTest/build/exe/elfFpProcessNeonLateTest/debug/elfFpProcessNeonLateTest
       UNDEFINED_APP: elfFpTest/build/exe/elfUndefinedTest/debug/elfUndefinedTest
+      # threads ending as the FPU owner: booted alone, because any other FPU user hides a dead owner left behind
+      FP_EXIT_APP: elfFpTest/build/exe/elfFpExitTest/debug/elfFpExitTest
+      FP_EXIT_NEON_APP: elfFpTest/build/exe/elfFpExitNeonTest/debug/elfFpExitNeonTest
       UTIL_BUILDER: utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar
     steps:
       - uses: actions/checkout@v4
@@ -77,7 +80,8 @@ jobs:
             elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable \
             elfFpTestDebugExecutable elfFpNeonTestDebugExecutable elfUndefinedTestDebugExecutable \
             elfFpProcessTestDebugExecutable elfFpProcessLateTestDebugExecutable \
-            elfFpProcessNeonTestDebugExecutable elfFpProcessNeonLateTestDebugExecutable
+            elfFpProcessNeonTestDebugExecutable elfFpProcessNeonLateTestDebugExecutable \
+            elfFpExitTestDebugExecutable elfFpExitNeonTestDebugExecutable
 
       # The Pi 1 newlib app is software floating point (no VFP/NEON instruction anywhere), the Pi 2 one uses the FPU
       - name: Newlib app floating point
@@ -139,7 +143,7 @@ jobs:
               fail='FAILED'
               fpu_line='FPU: vfp, 32 double registers'
               machine_checks=('nx-test: running code from the heap' 'Prefetch sp=.*status=\[[df]\]' 'Fatal Fault: process: elfExecHeapTest'
-                'fp-trap-test: passed d0-d31' 'fp-trap-test: timer preemption passed d0-d31' 'fp-trap-test: thread exit while owner passed d0-d31'
+                'fp-trap-test: passed d0-d31' 'fp-trap-test: timer preemption passed d0-d31'
                 'fp-trap-test: process early passed d0-d31' 'fp-trap-test: process late passed d0-d31')
             fi
             java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
@@ -147,12 +151,35 @@ jobs:
               "$fpu_line" ': hello world$' 'hello world from newlib' 'malloc test passed' "$newlib_fp_line" \
               'nx-test: shared page ok' \
               'nx-test: writing to code' 'Data Abort .*status=\[80[df]\]' 'Fatal Fault: process: elfWriteCodeTest' \
-              'fp-trap-test: passed d0-d15' 'fp-trap-test: timer preemption passed d0-d15' 'fp-trap-test: thread exit while owner passed d0-d15' \
+              'fp-trap-test: passed d0-d15' 'fp-trap-test: timer preemption passed d0-d15' \
               'undef-test: executing' 'Undefined sp=' 'Fatal Fault: process: elfUndefinedTest' \
               ${machine_checks[@]+"${machine_checks[@]}"}
+            echo "::endgroup::"
+          }
+          # A thread that ends while it owns the FPU is only seen to leave a stale owner behind if nothing else uses the FPU
+          # before the next thread does (another user takes the ownership over and hides it), so its app is booted alone.
+          boot_exit_test() {
+            local kernel=$1
+            local machine=$2
+            echo "::group::$kernel on $machine, threads ending as the FPU owner (alone)"
+            local app=$FP_EXIT_APP
+            local registers=d0-d15
+            local fpu_line='FPU: vfp, 16 double registers'
+            if [ "$machine" = raspi2b ]; then
+              app=$FP_EXIT_NEON_APP
+              registers=d0-d31
+              fpu_line='FPU: vfp, 32 double registers'
+            fi
+            java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "$app"
+            BOOT_FAIL_REGEX='FAILED' scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
+              "$fpu_line" "fp-trap-test: thread exit while owner passed $registers"
             echo "::endgroup::"
           }
           boot armRaspPi2/debug/armRaspPi2 raspi2b
           boot armRaspPi2/release/armRaspPi2 raspi2b
           boot armRaspPi/debug/armRaspPi raspi1ap
           boot armRaspPi/release/armRaspPi raspi1ap
+          boot_exit_test armRaspPi2/debug/armRaspPi2 raspi2b
+          boot_exit_test armRaspPi2/release/armRaspPi2 raspi2b
+          boot_exit_test armRaspPi/debug/armRaspPi raspi1ap
+          boot_exit_test armRaspPi/release/armRaspPi raspi1ap

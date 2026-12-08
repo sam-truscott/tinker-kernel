@@ -32,7 +32,7 @@
 #define SIZE (1024 * 128)
 #define TEST_THREAD_STACK 0x400
 
-/* each thread has its own zeroed FP block and exiting a thread takes it back, including its ownership */
+/* each thread has its own zeroed FP block and exiting a thread takes it back (the owner being released is test_thread_exit_while_owner) */
 static void test_thread_fp_block(process_t * const proc);
 
 /* a thread (or process) ending while it owns the FPU releases it */
@@ -253,7 +253,7 @@ static mem_t test_thread_alloc_size(process_t * const proc)
 
 
 
-/* each thread has its own zeroed FP block and exiting a thread takes it back, including its ownership */
+/* each thread has its own zeroed FP block and exiting a thread takes it back (the owner being released is test_thread_exit_while_owner) */
 static void test_thread_fp_block(process_t * const proc)
 {
 	mem_pool_info_t * const pool = process_get_mem_pool(proc);
@@ -274,7 +274,6 @@ static void test_thread_fp_block(process_t * const proc)
 	first_block->fpscr = 0x03000000u;
 	fp_owner_set(first_block);
 	thread_exit(first);
-	kernel_assert("the exiting owner should be released", fp_owner_get() == NULL);
 	first = test_fp_thread(proc, "fp-third");
 	kernel_assert("a reused FP block should be clear", test_fp_block_clear(thread_get_fp_block(first)));
 
@@ -282,7 +281,6 @@ static void test_thread_fp_block(process_t * const proc)
 	thread_exit(first);
 	kernel_assert("another thread exiting leaves the owner", fp_owner_is(second_block));
 	thread_exit(second);
-	kernel_assert("the owner exiting clears it", fp_owner_get() == NULL);
 	kernel_assert("FP blocks leaked memory", mem_get_allocd_size(pool) == pool_used);
 }
 

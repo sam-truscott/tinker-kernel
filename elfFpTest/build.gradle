@@ -2,12 +2,13 @@ apply plugin: 'c'
 
 /*
  * Apps for the lazy FPU switching (see scripts/qemu-boot-test.sh):
- *  - elfFpTest uses VFP (d0-d15) from two threads (sleep and timer tick switches, threads that end owning
- *    the FPU) and runs on the Pi 1 and Pi 2
+ *  - elfFpTest uses VFP (d0-d15) from two threads (sleep and timer tick switches) and runs on the Pi 1 and Pi 2
  *  - elfFpNeonTest is the same source built for the Pi 2 (NEON, d0-d31) and only runs there
  *  - elfFpProcessTest and elfFpProcessLateTest are two processes (one source, the late one waits before
  *    its first FPU use) that check nothing leaks between processes; VFP, runs on the Pi 1 and Pi 2
  *  - elfFpProcessNeonTest and elfFpProcessNeonLateTest are the same pair for the Pi 2 (NEON, d0-d31)
+ *  - elfFpExitTest (VFP, Pi 1 and Pi 2) and elfFpExitNeonTest (NEON, Pi 2): threads that end owning the FPU. They
+ *    must be the only FPU user in their boot, so the boot tests run them alone
  *  - elfUndefinedTest executes an undefined instruction and must be aborted
  * The platforms pass -mfloat-abi=soft, so the FPU options are given in the component's own flags.
  */
@@ -132,6 +133,49 @@ model {
                 c {
                     source {
                         srcDir "src/elfFpProcessTest/c"
+                    }
+                    exportedHeaders {
+                        srcDir "src/elfFpTest/headers"
+                    }
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archArm', library: 'archArm', linkage: 'static'
+                }
+            }
+        }
+        elfFpExitTest(NativeExecutableSpec) {
+            targetPlatform "tinkerArm6"
+            binaries.all {
+                cCompiler.args "-mfpu=vfp", "-mfloat-abi=softfp"
+                assembler.args "-mfpu=vfp"
+                linker.args "-lgcc",
+                     "-T",
+                     projectDir.path + "/src/elfFpTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    exportedHeaders {
+                        srcDir "src/elfFpTest/headers"
+                    }
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archArm', library: 'archArm', linkage: 'static'
+                }
+            }
+        }
+        elfFpExitNeonTest(NativeExecutableSpec) {
+            targetPlatform "tinkerArm7"
+            binaries.all {
+                cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DFP_TEST_D32"
+                assembler.args "-mfpu=neon-vfpv4"
+                linker.args "-lgcc",
+                     "-T",
+                     projectDir.path + "/src/elfFpTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    source {
+                        srcDir "src/elfFpExitTest/c"
                     }
                     exportedHeaders {
                         srcDir "src/elfFpTest/headers"

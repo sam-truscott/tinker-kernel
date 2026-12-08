@@ -18,6 +18,8 @@ FP_PROCESS_LATE_APP=elfFpTest/build/exe/elfFpProcessLateTest/debug/elfFpProcessL
 FP_PROCESS_NEON_APP=elfFpTest/build/exe/elfFpProcessNeonTest/debug/elfFpProcessNeonTest
 FP_PROCESS_NEON_LATE_APP=elfFpTest/build/exe/elfFpProcessNeonLateTest/debug/elfFpProcessNeonLateTest
 UNDEFINED_APP=elfFpTest/build/exe/elfUndefinedTest/debug/elfUndefinedTest
+FP_EXIT_APP=elfFpTest/build/exe/elfFpExitTest/debug/elfFpExitTest
+FP_EXIT_NEON_APP=elfFpTest/build/exe/elfFpExitNeonTest/debug/elfFpExitNeonTest
 UTIL_BUILDER=${UTIL_BUILDER:-utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar}
 [ -f "$UTIL_BUILDER" ] || UTIL_BUILDER=/home/sam/git/tinker-kernel/utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar
 
@@ -44,7 +46,8 @@ echo "== Build apps"
     elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable \
     elfFpTestDebugExecutable elfFpNeonTestDebugExecutable elfUndefinedTestDebugExecutable \
     elfFpProcessTestDebugExecutable elfFpProcessLateTestDebugExecutable \
-    elfFpProcessNeonTestDebugExecutable elfFpProcessNeonLateTestDebugExecutable
+    elfFpProcessNeonTestDebugExecutable elfFpProcessNeonLateTestDebugExecutable \
+    elfFpExitTestDebugExecutable elfFpExitNeonTestDebugExecutable
 
 echo "== Newlib app floating point: Pi 1 software, Pi 2 hardware"
 scripts/check-app-float.sh soft "$NEWLIB_SOFT_APP"
@@ -55,7 +58,7 @@ boot() {
     local machine=$2
     echo "== Boot $kernel on $machine"
     local newlib_fp_line='fp test passed \(software\)'
-    # each FP test app: the threads one (sleep and timer tick switches, threads ending as owner) and the early/late process pair
+    # each FP test app: the threads one (sleep and timer tick switches) and the early/late process pair
     local apps=("$LOADER_APP" "$NEWLIB_SOFT_APP" "$WRITE_CODE_APP" "$EXEC_HEAP_APP" "$SHARED_PAGE_APP" "$FP_APP" "$UNDEFINED_APP"
         "$FP_PROCESS_APP" "$FP_PROCESS_LATE_APP")
     local fail='nx-test: FAILED, wrote to code|fp-trap-test: FAILED|undef-test: FAILED|fp test FAILED'
@@ -71,7 +74,7 @@ boot() {
         fail='FAILED'
         fpu_line='FPU: vfp, 32 double registers'
         machine_checks=('nx-test: running code from the heap' 'Prefetch sp=.*status=\[[df]\]' 'Fatal Fault: process: elfExecHeapTest'
-            'fp-trap-test: passed d0-d31' 'fp-trap-test: timer preemption passed d0-d31' 'fp-trap-test: thread exit while owner passed d0-d31'
+            'fp-trap-test: passed d0-d31' 'fp-trap-test: timer preemption passed d0-d31' 
             'fp-trap-test: process early passed d0-d31' 'fp-trap-test: process late passed d0-d31')
     fi
     java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
@@ -79,13 +82,37 @@ boot() {
         "$fpu_line" ': hello world$' 'hello world from newlib' 'malloc test passed' "$newlib_fp_line" \
         'nx-test: shared page ok' \
         'nx-test: writing to code' 'Data Abort .*status=\[80[df]\]' 'Fatal Fault: process: elfWriteCodeTest' \
-        'fp-trap-test: passed d0-d15' 'fp-trap-test: timer preemption passed d0-d15' 'fp-trap-test: thread exit while owner passed d0-d15' \
+        'fp-trap-test: passed d0-d15' 'fp-trap-test: timer preemption passed d0-d15' \
         'undef-test: executing' 'Undefined sp=' 'Fatal Fault: process: elfUndefinedTest' \
         ${machine_checks[@]+"${machine_checks[@]}"}
 }
 
+# A thread that ends while it owns the FPU is only seen to leave a stale owner behind if nothing else uses the FPU before
+# the next thread does (another user takes the ownership over and hides it), so the app that checks it is booted alone.
+boot_exit_test() {
+    local kernel=$1
+    local machine=$2
+    echo "== Boot $kernel on $machine, threads ending as the FPU owner (alone)"
+    local app=$FP_EXIT_APP
+    local registers=d0-d15
+    local fpu_line='FPU: vfp, 16 double registers'
+    if [ "$machine" = raspi2b ]; then
+        app=$FP_EXIT_NEON_APP
+        registers=d0-d31
+        fpu_line='FPU: vfp, 32 double registers'
+    fi
+    java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "$app"
+    BOOT_FAIL_REGEX='FAILED' scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
+        "$fpu_line" "fp-trap-test: thread exit while owner passed $registers"
+}
+
+# ---- boots (the functions above are what scripts that repeat a boot reuse)
 boot armRaspPi2/debug/armRaspPi2 raspi2b
 boot armRaspPi2/release/armRaspPi2 raspi2b
 boot armRaspPi/debug/armRaspPi raspi1ap
 boot armRaspPi/release/armRaspPi raspi1ap
+boot_exit_test armRaspPi2/debug/armRaspPi2 raspi2b
+boot_exit_test armRaspPi2/release/armRaspPi2 raspi2b
+boot_exit_test armRaspPi/debug/armRaspPi raspi1ap
+boot_exit_test armRaspPi/release/armRaspPi raspi1ap
 echo "ALL PASSED"

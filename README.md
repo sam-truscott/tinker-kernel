@@ -160,7 +160,7 @@ The boot check can be run locally (e.g. in the dev container) on a packaged imag
 
     scripts/qemu-boot-test.sh kernel.img raspi2b 60 ': hello world$' 'hello world from newlib' 'malloc test passed'
 
-`scripts/local-verify.sh` runs the whole workflow (kernels, soft-float checks, host unit tests, apps, packaging and all four QEMU boots) and prints `ALL PASSED` at the end. Run it from a login shell so the cross-compilers are on `PATH`.
+`scripts/local-verify.sh` runs the whole workflow (kernels, soft-float checks, host unit tests, apps, packaging and the QEMU boots: each kernel with the whole app set, then each kernel again with only the app that checks threads ending as the FPU owner, see Floating point) and prints `ALL PASSED` at the end. Run it from a login shell so the cross-compilers are on `PATH`.
 
 # Loading / Packaging
 
@@ -259,10 +259,11 @@ User threads can use the FPU on the Pi 1 (ARM1176, VFPv2, `d0`-`d15`) and Pi 2 (
 
 The apps and checks (all packaged and booted by `scripts/local-verify.sh` and the CI workflow; `fp-trap-test: FAILED` fails a boot):
 
-* `elfFpTest` (Pi 1 and Pi 2, `d0`-`d15`) and `elfFpNeonTest` (Pi 2, `d0`-`d31`, same source): two threads at the same priority fill every register and `FPSCR` with their own patterns. They check first use reads zero, that the patterns survive switches caused by sleeping, that compiler generated arithmetic held in registers is exact, and the same again while *busy* (no sleep or yield) so every switch is the scheduler's timer tick (equal priority threads are round-robined each tick while more than one is ready, `SCHEDULER_HERTZ`, 100 ms; the app counts the switches it saw and fails if there are none). Then several threads in a row fill the registers and end while still owning the FPU, while another thread keeps its own values and each next thread must read zeros.
+* `elfFpTest` (Pi 1 and Pi 2, `d0`-`d15`) and `elfFpNeonTest` (Pi 2, `d0`-`d31`, same source): two threads at the same priority fill every register and `FPSCR` with their own patterns. They check first use reads zero, that the patterns survive switches caused by sleeping, that compiler generated arithmetic held in registers is exact, and the same again while *busy* (no sleep or yield) so every switch is the scheduler's timer tick (equal priority threads are round-robined each tick while more than one is ready, `SCHEDULER_HERTZ`, 100 ms; the app counts the switches it saw and fails if there are none).
+* `elfFpExitTest` (Pi 1, `d0`-`d15`) and `elfFpExitNeonTest` (Pi 2, `d0`-`d31`, same source): eight threads in a row fill every register and end while still owning the FPU, each made as soon as the last one is gone, while the main thread keeps its own values. Each new thread must read zeros (it would not if the dead owner were left in `fp_owner` and the thread were made in its freed memory, the allocator hands back the same sizes in the same order), and the main thread must get its values back. A stale owner is only visible while nothing else uses the FPU in between, so this app is **booted alone** (one extra boot per kernel in `local-verify.sh` and the workflow) and does not depend on timing: with `fp_owner_release` skipped in `thread_exit` it fails on every boot of both machines and both build types (checked 10 times each). The same release is checked by `test_thread_exit_while_owner` in the host tests (the first assertion to fail with the release skipped).
 * `elfFpProcessTest` + `elfFpProcessLateTest` (VFP) and `elfFpProcessNeonTest` + `elfFpProcessNeonLateTest` (NEON, Pi 2) are two processes from one source (the Pi 1 image gets the VFP pair, the Pi 2 the NEON pair). The early one fills every register with a pattern from its process id, keeps checking it while the timer tick switches it out, and ends owning the FPU; the late one first sleeps so it normally starts after that, and must read zero in every register and `FPSCR` on its first use. The lines say when each one used the FPU first and ended, so the order can be read from the log.
 * `elfUndefinedTest` executes an undefined instruction and must be aborted.
-* `kernelTests` (run at init on the target, and on the host with the recording `tgt_fpu_*` stubs of `hostTestDriver`) cover the `fp_owner` bookkeeping and the thread/process exit paths.
+* `kernelTests` (the unit tests run on the host only, `UNIT_TESTS` is not defined for the Pi builds, with the recording `tgt_fpu_*` stubs of `hostTestDriver`) cover the `fp_owner` bookkeeping, the acquire/switch call order and the thread/process exit paths.
 
 Not done yet:
 
