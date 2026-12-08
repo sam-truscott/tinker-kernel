@@ -24,12 +24,44 @@
 #include "utils/util_memset.h"
 #include "objects/obj_thread.h"
 #include "memory/test_exhaust.h"
+#include "process/fp_block.h"
 
 #define SIZE (1024 * 128)
 #define TEST_THREAD_STACK 0x400
 
+/* each thread has its own zeroed FP block and exiting a thread takes it back, including its ownership */
+static void test_thread_fp_block(process_t * const proc);
+
 /* what a thread and its context take from the pool on this target */
 static mem_t test_thread_alloc_size(process_t * const proc);
+
+static thread_t * test_fp_thread(
+		process_t * const proc,
+		const char * const name)
+{
+	thread_t * const thread = thread_create(
+			process_get_mem_pool(proc),
+			process_get_user_pages(proc),
+			(const fwd_process_t*)proc,
+			2,
+			NULL,
+			0,
+			TEST_THREAD_STACK,
+			name);
+	kernel_assert("thread creation should work", thread != NULL);
+	return thread;
+}
+
+static bool_t test_fp_block_clear(const fp_block_t * const block)
+{
+	bool_t clear = block->fpscr == FP_BLOCK_FPSCR_DEFAULT
+			&& block->fpexc == 0 && block->fpinst == 0 && block->fpinst2 == 0;
+	for (uint32_t word = 0 ; word < FP_BLOCK_REGISTER_WORDS ; word++)
+	{
+		clear = clear && block->registers[word] == 0;
+	}
+	return clear;
+}
 
 /* the thread creation must fail and leave the process as it was */
 static void test_thread_create_fails(process_t * const proc, const uint32_t stack)
@@ -142,6 +174,7 @@ void test_proc_list(void)
 	kernel_assert("should be one", list_size(list->process_list) == 1);
 
 	test_thread_alloc_failures(proc);
+	test_thread_fp_block(proc);
 
 	list_it_t * const it = proc_list_procs(list);
 	process_t * item = NULL;
@@ -208,3 +241,36 @@ static mem_t test_thread_alloc_size(process_t * const proc)
 }
 
 
+
+/* each thread has its own zeroed FP block and exiting a thread takes it back, including its ownership */
+static void test_thread_fp_block(process_t * const proc)
+{
+	mem_pool_info_t * const pool = process_get_mem_pool(proc);
+	const mem_t pool_used = mem_get_allocd_size(pool);
+	fp_owner_set(NULL);
+
+	thread_t * first = test_fp_thread(proc, "fp-first");
+	thread_t * const second = test_fp_thread(proc, "fp-second");
+	fp_block_t * const first_block = thread_get_fp_block(first);
+	fp_block_t * const second_block = thread_get_fp_block(second);
+	kernel_assert("threads should have FP blocks", first_block != NULL && second_block != NULL);
+	kernel_assert("threads should not share an FP block", first_block != second_block);
+	kernel_assert("no thread, no FP block", thread_get_fp_block(NULL) == NULL);
+	kernel_assert("new FP blocks should be clear", test_fp_block_clear(first_block) && test_fp_block_clear(second_block));
+
+	/* the memory of a thread that has used the FPU must not reach the next thread */
+	first_block->registers[0] = 0xA5A5A5A5u;
+	first_block->fpscr = 0x03000000u;
+	fp_owner_set(first_block);
+	thread_exit(first);
+	kernel_assert("the exiting owner should be released", fp_owner_get() == NULL);
+	first = test_fp_thread(proc, "fp-third");
+	kernel_assert("a reused FP block should be clear", test_fp_block_clear(thread_get_fp_block(first)));
+
+	fp_owner_set(second_block);
+	thread_exit(first);
+	kernel_assert("another thread exiting leaves the owner", fp_owner_is(second_block));
+	thread_exit(second);
+	kernel_assert("the owner exiting clears it", fp_owner_get() == NULL);
+	kernel_assert("FP blocks leaked memory", mem_get_allocd_size(pool) == pool_used);
+}

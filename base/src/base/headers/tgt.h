@@ -46,6 +46,9 @@ void tgt_destroy_context(
 		mem_pool_info_t * const pool,
 		tgt_context_t * const context);
 
+/* the FP state that goes with a thread's context, NULL if there is no context */
+fp_block_t * tgt_get_fp_block(tgt_context_t * const context);
+
 /* if process's page table is the active one, switch to fallback's so it can be freed */
 void tgt_leave_page_table(
 		const process_t * const process,

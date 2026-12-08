@@ -36,4 +36,6 @@ typedef volatile uint8_t spinlock_t;
 
 typedef struct tgt_context_t tgt_context_t;
 
+typedef struct fp_block_t fp_block_t;
+
 #endif /* TGT_TYPES_H_ */

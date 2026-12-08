@@ -12,6 +12,7 @@
 #include "config.h"
 #include "arm_cpsr.h"
 #include "arm_vec.h"
+#include "arm_context.h"
 #include "arm_mmu.h"
 
 #include "tinker_api_types.h"
@@ -125,12 +126,14 @@ return_t tgt_initialise_context(
         return PARAMETERS_NULL;
     }
     process_t * const proc = thread_get_parent(thread);
-    tgt_context_t * const arm_context = mem_alloc(process_get_mem_pool(proc), sizeof(tgt_context_t));
-    *context = arm_context;
-    if (!arm_context)
+    arm_thread_context_t * const thread_context = mem_alloc(process_get_mem_pool(proc), sizeof(arm_thread_context_t));
+    *context = thread_context ? &thread_context->frame : NULL;
+    if (!thread_context)
     {
         return OUT_OF_MEMORY;
     }
+    fp_block_initialise(&thread_context->fp);
+    tgt_context_t * const arm_context = &thread_context->frame;
     for (uint16_t gpr = 0; gpr < ARM_CONTEXT_GPR ; gpr++)
     {
         arm_context->gpr[gpr] = 0;
@@ -195,8 +198,21 @@ void tgt_destroy_context(
 {
     if (context)
     {
+        /* the frame is the first member, so this frees the whole arm_thread_context_t */
         mem_free(pool, context);
     }
+}
+
+fp_block_t * tgt_get_fp_block(tgt_context_t * const context)
+{
+    if (!context)
+    {
+        return NULL;
+    }
+    /* every tgt_context_t that tgt_initialise_context hands out is the frame of an arm_thread_context_t */
+    void * const frame = context;
+    arm_thread_context_t * const thread_context = frame;
+    return &thread_context->fp;
 }
 
 mem_t tgt_get_syscall_param(

@@ -1,0 +1,60 @@
+/*
+ *
+ * TINKER Source Code
+ *
+ *
+ *  [2009] - [2026] Samuel Steven Truscott
+ *  All Rights Reserved.
+ */
+
+#ifndef FP_BLOCK_H_
+#define FP_BLOCK_H_
+
+#include "tgt_types.h"
+#include "memory/mem_pool.h"
+
+/* the most double registers any supported FPU has (NEON: d0-d31), the block always has room for all of them */
+#define FP_BLOCK_DOUBLE_REGISTERS 32u
+#define FP_BLOCK_REGISTER_WORDS (FP_BLOCK_DOUBLE_REGISTERS * 2u)
+
+/* round to nearest, no exception trapping */
+#define FP_BLOCK_FPSCR_DEFAULT 0u
+
+/*
+ * A thread's saved FPU state. The registers are 32 bit words (d0 is words 0 and 1, and so on)
+ * so that the block only needs word alignment, as the save and restore instructions do.
+ */
+struct fp_block_t
+{
+	uint32_t registers[FP_BLOCK_REGISTER_WORDS];
+	uint32_t fpscr;
+	uint32_t fpexc;
+	uint32_t fpinst;
+	uint32_t fpinst2;
+};
+
+/* zeroes the registers and sets the control registers to their defaults */
+void fp_block_initialise(fp_block_t * const block);
+
+/* NULL if the pool is out of memory */
+fp_block_t * fp_block_create(mem_pool_info_t * const pool);
+
+/* releases ownership if the block has it, then frees it */
+void fp_block_destroy(
+		mem_pool_info_t * const pool,
+		fp_block_t * const block);
+
+/*
+ * Single core, so there is one owner: the block whose values are currently live in the FPU registers,
+ * or NULL if they belong to nobody (or, after boot, haven't been used yet).
+ */
+fp_block_t * fp_owner_get(void);
+
+void fp_owner_set(fp_block_t * const block);
+
+bool_t fp_owner_is(const fp_block_t * const block);
+
+/* clears the owner if it is this block - for a block that is about to be freed. Never saves anything. */
+void fp_owner_release(const fp_block_t * const block);
+
+#endif /* FP_BLOCK_H_ */
