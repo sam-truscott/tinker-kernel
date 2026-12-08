@@ -76,6 +76,11 @@ static bool_t loader_segment_allowed(const mem_t vaddr, const mem_t size)
 			&& size <= (KERNEL_ADDRESS_SPACE - vaddr);
 }
 
+static mem_t loader_page_round_up(const mem_t size)
+{
+	return (size + (MMU_PAGE_SIZE - 1)) & ~(mem_t)(MMU_PAGE_SIZE - 1);
+}
+
 static void *alloccb(
     el_ctx *ctx,
     Elf_Addr phys,
@@ -159,13 +164,16 @@ return_t load_elf(
 	/* keep each segment's offset within its page the same in the buffer as in its virtual address */
 	min_vaddr &= ~(MMU_PAGE_SIZE - 1);
 
-	const mem_t load_size = ctx.memsz - min_vaddr;
+	/* the pages are mapped whole, so the buffer must end on a page boundary or the process reaches what follows it */
+	const mem_t load_size = loader_page_round_up(ctx.memsz - min_vaddr);
 	const mem_t load_align = (ctx.align < MMU_PAGE_SIZE) ? MMU_PAGE_SIZE : ctx.align;
 	void * buffer = mem_alloc_aligned(loader->pool, load_size, load_align);
 	if (!buffer)
 	{
 		return OUT_OF_MEMORY;
 	}
+	/* libelf only writes the segments, the gaps and the end of the last page would be left as the pool had them */
+	util_memset(buffer, 0, load_size);
 	/* libelf loads each segment at base + p_vaddr */
 	ctx.base_load_vaddr = ctx.base_load_paddr = (uintptr_t) buffer - min_vaddr;
 	debug_print(ELF_LOADER, "Loader: Allocating %d bytes with %x alignment: %x\n", ctx.memsz, ctx.align, buffer);
