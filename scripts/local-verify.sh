@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Local equivalent of .github/workflows/build.yml: builds the kernels and apps, runs the host unit tests,
+# packages kernel.img and boots every kernel in QEMU. Keep it in step with build.yml (same apps, same patterns).
+# Run from a login shell so the cross-compilers are on PATH:  wsl -d Debian -- bash -lc 'cd ~/git/tinker-kernel-fp && scripts/local-verify.sh'
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+LOADER_APP=elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/debug/elfLoaderTest
+NEWLIB_APP=elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest
+WRITE_CODE_APP=elfNxTest/build/exe/elfWriteCodeTest/debug/elfWriteCodeTest
+EXEC_HEAP_APP=elfNxTest/build/exe/elfExecHeapTest/debug/elfExecHeapTest
+SHARED_PAGE_APP=elfNxTest/build/exe/elfSharedPageTest/debug/elfSharedPageTest
+UTIL_BUILDER=${UTIL_BUILDER:-utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar}
+[ -f "$UTIL_BUILDER" ] || UTIL_BUILDER=/home/sam/git/tinker-kernel/utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar
+
+echo "== Build kernels (Pi 1 and Pi 2, debug and release)"
+./gradlew --console=plain \
+    armRaspPiDebugExecutable armRaspPiReleaseExecutable \
+    armRaspPi2DebugExecutable armRaspPi2ReleaseExecutable
+
+echo "== Host unit tests"
+./gradlew --console=plain hostTestDriverDebugExecutable
+timeout 300 hostTestDriver/build/exe/hostTestDriver/debug/hostTestDriver 2>&1 | tee host-tests.log
+if grep -qE "ASSERT FAILED|KERNEL PANIC" host-tests.log; then
+    echo "FAIL: host unit tests"
+    exit 1
+fi
+grep -qx done host-tests.log
+
+echo "== Build apps"
+./gradlew --console=plain installTinkerArm
+./gradlew --console=plain elfLoaderTestTinkerArm6DebugExecutable elfNewlibTestDebugExecutable \
+    elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable
+
+boot() {
+    local kernel=$1
+    local machine=$2
+    echo "== Boot $kernel on $machine"
+    java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" \
+        "$LOADER_APP" "$NEWLIB_APP" "$WRITE_CODE_APP" "$EXEC_HEAP_APP" "$SHARED_PAGE_APP"
+    local fail='nx-test: FAILED, wrote to code'
+    local exec_checks=()
+    if [ "$machine" = raspi2b ]; then
+        fail='nx-test: FAILED'
+        exec_checks=('nx-test: running code from the heap' 'Prefetch sp=.*status=\[[df]\]' 'Fatal Fault: process: elfExecHeapTest')
+    fi
+    BOOT_FAIL_REGEX=$fail scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
+        ': hello world$' 'hello world from newlib' 'malloc test passed' \
+        'nx-test: shared page ok' \
+        'nx-test: writing to code' 'Data Abort .*status=\[80[df]\]' 'Fatal Fault: process: elfWriteCodeTest' \
+        ${exec_checks[@]+"${exec_checks[@]}"}
+}
+
+boot armRaspPi2/debug/armRaspPi2 raspi2b
+boot armRaspPi2/release/armRaspPi2 raspi2b
+boot armRaspPi/debug/armRaspPi raspi1ap
+boot armRaspPi/release/armRaspPi raspi1ap
+echo "ALL PASSED"
