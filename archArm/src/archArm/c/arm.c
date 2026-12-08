@@ -12,6 +12,8 @@
 #include "config.h"
 #include "arm_cpsr.h"
 #include "arm_vec.h"
+#include "arm_context.h"
+#include "arm_fpu.h"
 #include "arm_mmu.h"
 
 #include "tinker_api_types.h"
@@ -125,12 +127,14 @@ return_t tgt_initialise_context(
         return PARAMETERS_NULL;
     }
     process_t * const proc = thread_get_parent(thread);
-    tgt_context_t * const arm_context = mem_alloc(process_get_mem_pool(proc), sizeof(tgt_context_t));
-    *context = arm_context;
-    if (!arm_context)
+    arm_thread_context_t * const thread_context = mem_alloc(process_get_mem_pool(proc), sizeof(arm_thread_context_t));
+    *context = thread_context ? &thread_context->frame : NULL;
+    if (!thread_context)
     {
         return OUT_OF_MEMORY;
     }
+    fp_block_initialise(&thread_context->fp);
+    tgt_context_t * const arm_context = &thread_context->frame;
     for (uint16_t gpr = 0; gpr < ARM_CONTEXT_GPR ; gpr++)
     {
         arm_context->gpr[gpr] = 0;
@@ -163,6 +167,7 @@ void tgt_prepare_context(
     {
         process_t * const proc = thread_get_parent(thread);
         thread_load_context(thread, context);
+        fp_owner_switch_to(thread_get_fp_block(thread));
         if (current_process != proc)
         {
         	tgt_pg_tbl_t * const pg_table = process_get_page_table(proc);
@@ -195,8 +200,54 @@ void tgt_destroy_context(
 {
     if (context)
     {
+        /* the frame is the first member, so this frees the whole arm_thread_context_t */
         mem_free(pool, context);
     }
+}
+
+fp_block_t * tgt_get_fp_block(tgt_context_t * const context)
+{
+    if (!context)
+    {
+        return NULL;
+    }
+    /* every tgt_context_t that tgt_initialise_context hands out is the frame of an arm_thread_context_t */
+    void * const frame = context;
+    arm_thread_context_t * const thread_context = frame;
+    return &thread_context->fp;
+}
+
+bool_t tgt_fpu_is_access_trap(const tgt_context_t * const context)
+{
+    return context != NULL
+            && !arm_is_privileged_psr(context->cpsr)
+            && arm_fpu_is_present()
+            && !arm_fpu_is_enabled();
+}
+
+void tgt_fpu_enable(void)
+{
+    arm_fpu_enable();
+}
+
+void tgt_fpu_disable(void)
+{
+    arm_fpu_disable();
+}
+
+void tgt_fpu_save(fp_block_t * const block)
+{
+    arm_fpu_save(block);
+}
+
+void tgt_fpu_zero(void)
+{
+    arm_fpu_zero();
+}
+
+void tgt_fpu_load(const fp_block_t * const block)
+{
+    arm_fpu_load(block);
 }
 
 mem_t tgt_get_syscall_param(

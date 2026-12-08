@@ -67,6 +67,7 @@ There's a VS Code .devcontainer setup attached, so get out the image, point at i
 * Pipes
 * Timers
 * Clock
+* Floating point (VFP/NEON) for user threads on the Pi 1 and Pi 2, switched lazily
 
 # Building
 
@@ -153,11 +154,13 @@ Each interactive shell prints where the tools are (`/opt/tinker/README`, from `d
 
 ## Continuous integration
 
-`.github/workflows/build.yml` ("Build and boot in QEMU") runs on every PR and push to master, inside the published toolchain image. It builds the Pi 1 and Pi 2 kernels (debug and release), runs the host unit tests, builds both test apps and utilBuilder, then packages each kernel with both apps and boots it in QEMU, passing once the console shows `hello world`, `hello world from newlib` and `malloc test passed` without a panic. A ruleset on master requires this check before a PR can be merged.
+`.github/workflows/build.yml` ("Build and boot in QEMU") runs on every PR and push to master, inside the published toolchain image. It builds the Pi 1 and Pi 2 kernels (debug and release), checks they are soft-float (`scripts/check-kernel-soft-float.sh`), runs the host unit tests, builds the test apps (hello world, newlib, memory permissions, floating point; see "Floating point") and utilBuilder, then packages each kernel with the apps and boots it in QEMU, passing once the console shows the lines each app prints (for example `hello world`, `hello world from newlib`, `malloc test passed`, `fp-trap-test: ... passed`) without a panic or a `FAILED` line. A ruleset on master requires this check before a PR can be merged.
 
 The boot check can be run locally (e.g. in the dev container) on a packaged image:
 
     scripts/qemu-boot-test.sh kernel.img raspi2b 60 ': hello world$' 'hello world from newlib' 'malloc test passed'
+
+`scripts/local-verify.sh` runs the whole workflow (kernels, soft-float checks, host unit tests, apps, packaging and the QEMU boots: each kernel with the whole app set, then each kernel again with only the app that checks threads ending as the FPU owner, see Floating point) and prints `ALL PASSED` at the end. Run it from a login shell so the cross-compilers are on `PATH`.
 
 # Loading / Packaging
 
@@ -243,6 +246,35 @@ On ARMv7 (Pi 2) a megabyte with user-only code is also marked PXN so the kernel 
 
 `elfNxTest` has the apps the QEMU boot test uses to check this: one writes to its code, one runs code from its heap (both must be aborted without a kernel panic) and one has code and data in the same page (it must run).
 
+# Floating point (VFP / NEON)
+
+User threads can use the FPU on the Pi 1 (ARM1176, VFPv2, `d0`-`d15`) and Pi 2 (Cortex-A7, VFPv4 + NEON, `d0`-`d31`). The kernel itself never uses it.
+
+* Lazy switching: `FPEXC.EN` is clear after boot and on every switch to a thread that doesn't own the FPU. Its first VFP/NEON instruction takes the undefined-instruction trap, which saves the previous owner's registers, **zeroes every register and `FPSCR`**, loads the thread's own saved state and records it as `fp_owner` (`kernel/.../process/fp_block.c`), then retries the instruction. A thread that is already the owner is just re-enabled. So a thread's first use always sees zeros, never another thread's or process's values (zeroing happens on every ownership change).
+* The state of a thread is an `fp_block_t` (`d0`-`d31`, `FPSCR`, `FPEXC`, `FPINST`, `FPINST2`) allocated with its context from the process's pool: `arm_thread_context_t` is the exception frame (`tgt_context_t` layout, first member) followed by the FP block, so the exception stack frame and the context switch copy are unchanged. A thread that ends while it is `fp_owner` clears it in `thread_exit` (nothing is ever saved into freed memory).
+* The register count (16 or 32) is detected at boot and logged (`FPU: vfp, 32 double registers`; `FPU: none` if there is no FPU).
+* An undefined instruction taken in a privileged mode panics. In user code there is no instruction decoding: the trap enables the FPU and retries, so a real undefined instruction costs one extra trap and then aborts the process as before.
+* The kernel is built soft-float (`-mfloat-abi=soft`), which lazy switching relies on: `scripts/check-kernel-soft-float.sh` disassembles the kernels and fails if a VFP/NEON instruction (or `cp10`/`cp11` access) appears outside `arm_fpu_*`. It sees ARM and Thumb-2 code, and fails if objdump is missing, the disassembly is empty or no FPU instruction is found inside `arm_fpu_*` (a blind check).
+* User apps are built `-mfloat-abi=softfp` (VFP/NEON instructions in the app, arguments in integer registers) so they link against the toolchain's single soft-float newlib/libgcc. `elfNewlibTest` is the Pi 1 build with software floating point (no VFP/NEON instruction anywhere) and `elfNewlibHwFpTest` the same sources built for the Pi 2 with `-mfpu=neon-vfpv4`; `scripts/check-app-float.sh soft|hard <elf> [function]...` checks which one an ELF is. Each prints `fp test passed (software|hardware)`. Thread stacks start 8-byte aligned (AAPCS), which `printf` of a double needs.
+
+The apps and checks (all packaged and booted by `scripts/local-verify.sh` and the CI workflow; `fp-trap-test: FAILED` fails a boot):
+
+* `elfFpTest` (Pi 1 and Pi 2, `d0`-`d15`) and `elfFpNeonTest` (Pi 2, `d0`-`d31`, same source): two threads at the same priority fill every register and `FPSCR` with their own patterns. They check first use reads zero, that the patterns survive switches caused by sleeping, that compiler generated arithmetic held in registers is exact, and the same again while *busy* (no sleep or yield) so every switch is the scheduler's timer tick (equal priority threads are round-robined each tick while more than one is ready, `SCHEDULER_HERTZ`, 100 ms; the app counts the switches it saw and fails if there are none).
+* `elfFpExitTest` (Pi 1, `d0`-`d15`) and `elfFpExitNeonTest` (Pi 2, `d0`-`d31`, same source): eight threads in a row fill every register and end while still owning the FPU, each made as soon as the last one is gone, while the main thread keeps its own values. Each new thread must read zeros (it would not if the dead owner were left in `fp_owner` and the thread were made in its freed memory, the allocator hands back the same sizes in the same order), and the main thread must get its values back. A stale owner is only visible while nothing else uses the FPU in between, so this app is **booted alone** (one extra boot per kernel in `local-verify.sh` and the workflow) and does not depend on timing: with `fp_owner_release` skipped in `thread_exit` it fails on every boot of both machines and both build types (checked 10 times each). The same release is checked by `test_thread_exit_while_owner` in the host tests (the first assertion to fail with the release skipped).
+* `elfFpProcessTest` + `elfFpProcessLateTest` (VFP) and `elfFpProcessNeonTest` + `elfFpProcessNeonLateTest` (NEON, Pi 2) are two processes from one source (the Pi 1 image gets the VFP pair, the Pi 2 the NEON pair). The early one fills every register with a pattern from its process id, keeps checking it while the timer tick switches it out, and ends owning the FPU; the late one first sleeps so it normally starts after that, and must read zero in every register and `FPSCR` on its first use. The lines say when each one used the FPU first and ended, so the order can be read from the log.
+* `elfUndefinedTest` executes an undefined instruction and must be aborted.
+* What the boot checks do not prove: `elfFpProcessLateTest` starts after a fixed 6 s delay and does not itself assert that the early process has ended (the log's first-use/end times show it). The early process's "switches" can be caused by threads that don't use the FPU, so `elfFpTest` (whose threads both use the FPU and only switch on the tick) is the primary preemption check. The exit-while-owner boot check depends on the allocator handing the freed block back to the next thread; the host test (`test_thread_exit_while_owner`, which asserts the new thread got the dead thread's block) is the deterministic gate. `int_fpu_trap_interrupt` is covered by a host test (`test_fpu_trap_interrupt`).
+* `kernelTests` (the unit tests run on the host only, `UNIT_TESTS` is not defined for the Pi builds, with the recording `tgt_fpu_*` stubs of `hostTestDriver`) cover the `fp_owner` bookkeeping, the acquire/switch call order and the thread/process exit paths.
+
+Not done yet:
+
+* AArch64: needs `-mgeneral-regs-only` for the kernel (GCC uses SIMD registers for `memcpy` and struct copies) and the FP/SIMD trap handling; none of this exists
+* A real hard-float ABI (`-mfloat-abi=hard`) needs a multilib newlib/libgcc, i.e. a toolchain rebuild and republished image (`newlib/build.gradle` has `--disable-multilib`)
+* Only QEMU (`raspi1ap`, `raspi2b`) has run any of this; a real Pi is untested, including whether the secure world leaves CP10/CP11 accessible to the kernel (`NSACR`) on a Pi 2
+* The `FPEXC.EX`/`FP2V` path (saving `FPINST`/`FPINST2`) is untested because QEMU never sets those bits. What is done: `FPEXC` is read (with `FPINST`/`FPINST2`) before any register store and set to `EN` only before every register store or load, so a pending VFP11 exception left by one thread can't bounce a kernel `stc`/`ldc` into a panic; the thread that owns the pending exception is ended at its next VFP instruction instead (no software exception handling). The instruction order is checked in the disassembly only
+* Pi 2 multicore: there is a single `fp_owner`, so other cores would need their own owner and the registers would have to be saved when a thread moves cores
+* No instruction decoding in the trap (see above)
+
 # Issues / TODO
 
 These are the things I need to address in a rough order:
@@ -268,15 +300,16 @@ These are the things I need to address in a rough order:
   * Open: pipe messages (`obj_pipe_send_message`, including the `PIPE_INTC` path from interrupt context, and the iterator around `obj_pipe.c:550`) and semaphore owner queues still allocate list nodes
   * The collections (list, queue, stack, hashed_map) are heap-only; they have no pre-allocation option
   * Threads are dequeued from the scheduler before they are freed (asserted in `thread_exit`). If a thread could ever outlive its scheduler links, the fallback is a kernel-owned `sched_node_t` array indexed by thread slot; it isn't built
-* Arch: No floating point / SIMD context support
-  * `tgt_context_t` has no VFP registers or `FPSCR`/`FPEXC` - threads using FP corrupt each other
-  * FPU not enabled at boot (`CPACR`/`FPEXC`); the ARMv7 target `tinkerArm7` is soft-float (`-mfloat-abi=soft`, no `-mfpu`) so the kernel should emit no VFP, but nothing checks it
-  * AArch64: GCC uses SIMD/FP registers for `memcpy`/struct copies - needs `-mgeneral-regs-only` or FP save/restore
-  * Fix: enable FPU at boot, lazy FP switching via the undefined-instruction trap; keep the kernel soft-float (done for ARMv7) and build AArch64 with general-regs-only
+* Arch: Floating point / SIMD is implemented for the Pi 1 and Pi 2 (lazy per-thread switching with `fp_owner`, zeroed on every ownership change, FP block beside `tgt_context_t`; the kernel stays soft-float and `scripts/check-kernel-soft-float.sh` checks it - see "Floating point"). What is left:
+  * AArch64: build the kernel with `-mgeneral-regs-only` and add the FP/SIMD trap handling (GCC uses SIMD/FP registers for `memcpy`/struct copies)
+  * A real hard-float ABI needs a multilib newlib/libgcc (toolchain rebuild and republished image); user apps use `softfp` until then
+  * Real hardware is untested (QEMU only): including `NSACR`/secure-world access to CP10/CP11 on a Pi 2, and the `FPEXC.EX`/`FP2V` (`FPINST`/`FPINST2`) path, which QEMU never exercises (the instruction order that keeps a pending exception from panicking the kernel is only checked in the disassembly)
+  * Pi 2 multicore: one `fp_owner` isn't enough
+  * The trap doesn't decode the instruction, so a real undefined instruction in user code costs one extra trap before it aborts
 
 ## Smaller follow-ups
 
-* Arch: Undefined-instruction, reset and reserved exceptions taken in a privileged mode don't panic - only aborts (`bsp_abort`) check the mode, so a kernel fault of those kinds is treated like a user one
+* Arch: Reset and reserved exceptions taken in a privileged mode don't panic - only aborts (`bsp_abort`) and undefined instructions check the mode, so a kernel fault of those kinds is treated like a user one
 * Arch: Every exception mode (FIQ, IRQ, undefined, abort, SVC) uses the same stack (`__ivtse` in `boot.S`/`boot2.S`), so an exception taken while another mode is still on that stack overwrites it
 * Arch: AArch64 vectors are still at address 0 - page 0 is unmapped on 32-bit ARM, the AArch64 port needs the same (`VBAR_EL1` pointing at a kernel-only page)
 * Kernel: `mem_init_memory_pool` ignores the result of `create_mspace_with_base` and always returns true, so a pool too small for its header is used anyway

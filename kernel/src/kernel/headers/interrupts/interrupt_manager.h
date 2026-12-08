@@ -29,6 +29,15 @@ void int_context_switch_interrupt(
 		interrupt_controller_t * const intc,
 		tgt_context_t * const context);
 
+/*
+ * An undefined instruction in a user thread. If it is the thread's first FPU use since it was switched in
+ * (the FPU is disabled), the FPU is given to it and true is returned so the instruction is retried.
+ * Otherwise false: the instruction really is undefined.
+ */
+bool_t int_fpu_trap_interrupt(
+		interrupt_controller_t * const intc,
+		tgt_context_t * const context);
+
 void int_fatal_program_error_interrupt(
 		interrupt_controller_t * const intc,
 		tgt_context_t * const context);

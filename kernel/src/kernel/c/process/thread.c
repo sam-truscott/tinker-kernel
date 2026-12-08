@@ -8,6 +8,7 @@
  */
 #include "process/thread.h"
 #include "process/thread_private.h"
+#include "process/fp_block.h"
 #include "config.h"
 #include "tgt.h"
 #include "utils/util_strcpy.h"
@@ -20,7 +21,8 @@ static void thread_end(void) __attribute__((section(".api")));
 
 static void thread_setup_stack(thread_t * const thread)
 {
-	const mem_t rsp = ((uint32_t)thread->stack) + (thread->stack_size - 12);
+	/* the AAPCS needs an 8 byte aligned stack: newlib's printf reads a double argument from an 8 byte aligned address */
+	const mem_t rsp = (((uint32_t)thread->stack) + (thread->stack_size - 12)) & ~(mem_t)7u;
 	thread->r_stack_base = rsp;
 	thread->v_stack_base = process_real_to_virt(thread->parent, rsp);
 	debug_print(PROCESS, "Process: Stack: %8x, Sz: %8x = [%8x]\n", thread->stack, thread->stack_size, thread->v_stack_base);
@@ -224,6 +226,11 @@ const tgt_context_t * thread_get_context(
 	return thread == NULL ? NULL : thread->context;
 }
 
+fp_block_t * thread_get_fp_block(const thread_t * const thread)
+{
+	return thread == NULL ? NULL : tgt_get_fp_block(thread->context);
+}
+
 thread_entry_point * thread_get_entry_point(
 		const thread_t * const thread)
 {
@@ -287,6 +294,8 @@ void thread_exit(thread_t * const thread)
 		// stack
 		mem_pages_free(process_get_user_pages(thread->parent), (mem_t)thread->stack);
 		thread->stack = NULL;
+		// the FPU registers must never be saved into the freed context
+		fp_owner_release(tgt_get_fp_block(thread->context));
 		// contact
 		tgt_destroy_context(pool, thread->context);
 		thread->context = NULL;

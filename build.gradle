@@ -138,7 +138,8 @@ allprojects {
 	                    args << "-marm"
                             args << "-D__arm__"
                             args << "-mcpu=arm1176jzf-s"
-                            args << "-mfloat-abi=soft"
+                            /* soft-float unless the component asks otherwise (elfFpTest uses softfp) */
+                            if (!args.any { it.startsWith("-mfloat-abi=") }) { args << "-mfloat-abi=soft" }
 	                    args << "-fpic"
 	                    args << "-fno-builtin"
 		            args << "-ffreestanding"
@@ -169,7 +170,8 @@ allprojects {
 	                    args << "-I" + projectDir + "/../archArm/src/archArm/headers"
 	                    args << "-I" + projectDir + "/../archArm/src/archArm/headers/arm7"
                             args << "-D__arm__"
-	                    args << "-mfloat-abi=soft"
+                            /* soft-float unless the component asks otherwise (elfFpTest uses softfp) */
+                            if (!args.any { it.startsWith("-mfloat-abi=") }) { args << "-mfloat-abi=soft" }
 		            args << "-march=armv7-a"
 	                    args << "-fpic"
 	                    args << "-fno-builtin"

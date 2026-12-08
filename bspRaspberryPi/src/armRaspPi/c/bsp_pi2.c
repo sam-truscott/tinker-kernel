@@ -13,6 +13,7 @@
 #include "arm.h"
 #include "arm_vec.h"
 #include "arm_cpsr.h"
+#include "arm_fpu.h"
 #include "arm_mmu.h"
 
 #include "kernel_initialise.h"
@@ -60,6 +61,22 @@ static void bsp_abort(tgt_context_t * const context)
 		error_print("Abort in privileged mode (cpsr %x)\n", context->cpsr);
 		kernel_panic();
 	}
+	int_fatal_program_error_interrupt(interrupt_controller, context);
+}
+
+/* user code's first use of the FPU takes this exception and is retried; the kernel itself never uses the FPU */
+static void bsp_undefined(tgt_context_t * const context)
+{
+	if (arm_is_privileged_psr(context->cpsr))
+	{
+		error_print("Undefined instruction in privileged mode pc=[%x] (cpsr %x)\n", context->pc, context->cpsr);
+		kernel_panic();
+	}
+	if (int_fpu_trap_interrupt(interrupt_controller, context))
+	{
+		return;
+	}
+	error_print("Undefined sp=[%x] pc=[%x], lr=[%x]\n", context->sp, context->pc, context->lr);
 	int_fatal_program_error_interrupt(interrupt_controller, context);
 }
 
@@ -169,6 +186,9 @@ void bsp_initialise(void)
 			early_uart_put("MMU on\n");
 		}
 	}
+
+	/* after the MMU is on: printing a number does unaligned accesses, which fault while it is off */
+	arm_fpu_initialise();
 }
 
 void bsp_setup(
@@ -263,8 +283,7 @@ static void arm_vec_handler(arm_vec_t type, uint32_t contextp)
 		int_fatal_program_error_interrupt(interrupt_controller, context);
 		break;
 	case VECTOR_UNDEFINED:
-		error_print("Undefined sp=[%x] pc=[%x], lr=[%x]\n", context->sp, context->pc, context->lr);
-		int_fatal_program_error_interrupt(interrupt_controller, context);
+		bsp_undefined(context);
 		break;
 	case VECTOR_PRETECH_ABORT:
 		error_print("Prefetch sp=[%x] pc=[%x], lr=[%x], status=[%x]\n",

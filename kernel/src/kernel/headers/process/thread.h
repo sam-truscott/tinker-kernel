@@ -87,6 +87,9 @@ uint32_t thread_get_virt_stack_base(
 const tgt_context_t * thread_get_context(
 		const thread_t * const thread);
 
+/* the thread's saved FP state, NULL for no thread */
+fp_block_t * thread_get_fp_block(const thread_t * const thread);
+
 thread_entry_point * thread_get_entry_point(
 		const thread_t * const thread);
 
