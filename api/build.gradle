@@ -5,6 +5,7 @@ model {
 	    api(NativeLibrarySpec) {
 	        targetPlatform "tinkerArm6"
 	        targetPlatform "tinkerArm7"
+	        targetPlatform "tinkerArm7Hard"
                 targetPlatform "tinkerArmAArch64"
                 targetPlatform "tinkerLocal"
                 binaries.withType(SharedLibraryBinarySpec) {

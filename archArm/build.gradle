@@ -5,6 +5,7 @@ model {
             archArm(NativeLibrarySpec) {
 	        targetPlatform "tinkerArm6"
 	        targetPlatform "tinkerArm7"
+	        targetPlatform "tinkerArm7Hard"
                 binaries.withType(SharedLibraryBinarySpec) {
                     buildable = false
                 }

@@ -187,6 +187,43 @@ allprojects {
 			    args << "-nostdlib"
 	                }
 	            }
+	            /* gcc for arm v7 - hard-float ABI (VFPv4/NEON, arguments in VFP registers). Only for user space that links
+	               the toolchain's hard-float multilib of newlib (see libtinker, elfNewlibHwFpTest); the kernel stays soft-float */
+	            target("tinkerArm7Hard") {
+	                File srcDir = new File("src")
+	                cppCompiler.executable = "arm-eabi-gcc"
+	                cCompiler.executable = "arm-eabi-gcc"
+	                assembler.executable = "arm-eabi-gcc"
+	                linker.executable = "arm-eabi-gcc"
+	                staticLibArchiver.executable = "arm-eabi-ar"
+	                assembler.withArguments { args ->
+	                    args << "-marm"
+                        args << "-march=armv7-a"
+                        args << "-mfpu=neon-vfpv4"
+                        args << "-mfloat-abi=hard"
+	                }
+	                cCompiler.withArguments { args ->
+	                    args << "-I" + projectDir + "/../archArm/src/archArm/headers"
+	                    args << "-I" + projectDir + "/../archArm/src/archArm/headers/arm7"
+                            args << "-D__arm__"
+		            args << "-march=armv7-a"
+		            args << "-mfpu=neon-vfpv4"
+		            args << "-mfloat-abi=hard"
+	                    args << "-fpic"
+	                    args << "-fno-builtin"
+		            args << "-ffreestanding"
+		            args << "-fanalyzer" /* https://gcc.gnu.org/onlinedocs/gcc-10.1.0/gcc/Static-Analyzer-Options.html */
+	                }
+	                linker.withArguments { args ->
+	                    args << "-mfpu=neon-vfpv4"
+	                    args << "-mfloat-abi=hard"
+			    args << "-march=armv7-a"
+	                    args << "-fpic"
+	                    args << "-nostartfiles"
+			    args << "-nodefaultlibs"
+			    args << "-nostdlib"
+	                }
+	            }
 	            /* gcc for arm v8-a */
 	            target("tinkerArmAArch64") {
 	                File srcDir = new File("src")
@@ -225,6 +262,9 @@ allprojects {
 	            architecture "arm"
 	        }
 	        tinkerArm7 {
+	            architecture "arm"
+	        }
+	        tinkerArm7Hard {
 	            architecture "arm"
 	        }
                 tinkerArmAArch64 {

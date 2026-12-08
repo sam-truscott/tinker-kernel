@@ -1,11 +1,15 @@
 apply plugin: 'c'
 
 /* The C runtime glue between newlib and the Tinker API: newlib's system call stubs and crt0.
-   installTinkerArm (gcc/build.gradle) installs it into the toolchain beside libc.a. */
+   installTinkerArm (below) installs it into the toolchain beside libc.a. It is built for the Pi 1
+   (tinkerArm6, soft-float ABI, the toolchain's default libc.a) and with the hard-float ABI
+   (tinkerArm7Hard, for the hard-float multilib libc.a that the Pi 2 newlib example links): ld refuses
+   to mix the two ABIs, so each needs its own copy beside its libc.a. */
 model {
     components {
         libtinker(NativeLibrarySpec) {
             targetPlatform "tinkerArm6"
+            targetPlatform "tinkerArm7Hard"
             binaries.withType(SharedLibraryBinarySpec) {
                 buildable = false
             }
@@ -25,7 +29,10 @@ model {
 task installTinkerArm (type:Exec, dependsOn: [
     ':api:apiTinkerArm6DebugStaticLibrary',
     ':archArm:archArmTinkerArm6DebugStaticLibrary',
-    ':libtinker:libtinkerDebugStaticLibrary']) {
+    ':libtinker:libtinkerTinkerArm6DebugStaticLibrary',
+    ':api:apiTinkerArm7HardDebugStaticLibrary',
+    ':archArm:archArmTinkerArm7HardDebugStaticLibrary',
+    ':libtinker:libtinkerTinkerArm7HardDebugStaticLibrary']) {
     workingDir projectDir
     commandLine 'bash',
         'install-tinker-arm.sh',

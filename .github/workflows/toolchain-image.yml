@@ -16,6 +16,8 @@ on:
       - gcc/build.gradle
       - newlib/build.gradle
       - libtinker/**
+      - kernel/build.gradle
+      - libelf/build.gradle
       - gdb/build.gradle
       - gradle/wrapper/**
       - settings.gradle

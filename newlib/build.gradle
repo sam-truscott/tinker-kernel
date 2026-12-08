@@ -28,7 +28,7 @@ task configureNewlibArm (type:Exec) {
   commandLine 'bash',
     '-c',
     'rm -rf *;\
-    CFLAGS_FOR_TARGET=\'-Wno-implicit-int -Wno-implicit-function-declaration -w -Os\' ../src/newlib-2.5.0/configure --prefix=' + rootProject.ext.toolchainRoot + '/arm-eabi --target=arm-eabi --disable-multilib --disable-newlib-atexit-dynamic-alloc --disable-werror --disable-newlib-supplied-syscalls --disable-libgloss'
+    CFLAGS_FOR_TARGET=\'-Wno-implicit-int -Wno-implicit-function-declaration -w -Os\' ../src/newlib-2.5.0/configure --prefix=' + rootProject.ext.toolchainRoot + '/arm-eabi --target=arm-eabi --enable-multilib --disable-newlib-atexit-dynamic-alloc --disable-werror --disable-newlib-supplied-syscalls --disable-libgloss'
 }
 
 configureNewlibArm.dependsOn setupNewlibArm
