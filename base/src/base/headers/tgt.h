@@ -49,6 +49,24 @@ void tgt_destroy_context(
 /* the FP state that goes with a thread's context, NULL if there is no context */
 fp_block_t * tgt_get_fp_block(tgt_context_t * const context);
 
+/*
+ * The FPU hooks used by the lazy switching in fp_block.h. All do nothing without an FPU, and
+ * save/zero/load need it enabled.
+ */
+
+/* true if this undefined instruction exception may just be a user thread's first use of a disabled FPU */
+bool_t tgt_fpu_is_access_trap(const tgt_context_t * const context);
+
+void tgt_fpu_enable(void);
+
+void tgt_fpu_disable(void);
+
+void tgt_fpu_save(fp_block_t * const block);
+
+void tgt_fpu_zero(void);
+
+void tgt_fpu_load(const fp_block_t * const block);
+
 /* if process's page table is the active one, switch to fallback's so it can be freed */
 void tgt_leave_page_table(
 		const process_t * const process,

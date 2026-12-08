@@ -9,6 +9,7 @@
 
 #include "process/fp_block.h"
 
+#include "tgt.h"
 #include "utils/util_memset.h"
 
 static fp_block_t * fp_owner = NULL;
@@ -33,6 +34,39 @@ void fp_owner_release(const fp_block_t * const block)
 	if (fp_owner_is(block))
 	{
 		fp_owner = NULL;
+	}
+}
+
+void fp_owner_acquire(fp_block_t * const block)
+{
+	if (!block)
+	{
+		return;
+	}
+	tgt_fpu_enable();
+	if (fp_owner_is(block))
+	{
+		return;
+	}
+	fp_block_t * const previous = fp_owner_get();
+	if (previous)
+	{
+		tgt_fpu_save(previous);
+	}
+	tgt_fpu_zero();
+	tgt_fpu_load(block);
+	fp_owner_set(block);
+}
+
+void fp_owner_switch_to(const fp_block_t * const block)
+{
+	if (fp_owner_is(block))
+	{
+		tgt_fpu_enable();
+	}
+	else
+	{
+		tgt_fpu_disable();
 	}
 }
 

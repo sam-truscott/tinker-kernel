@@ -23,4 +23,21 @@ bool_t arm_fpu_is_present(void);
 /* 0 without an FPU, otherwise 16 (VFPv2, VFPv3-D16) or 32 (NEON) */
 uint32_t arm_fpu_get_double_register_count(void);
 
+/* all of these do nothing without an FPU */
+bool_t arm_fpu_is_enabled(void);
+
+/* sets or clears FPEXC.EN only, the registers keep their values */
+void arm_fpu_enable(void);
+
+void arm_fpu_disable(void);
+
+/* writes every register the CPU has plus FPSCR, FPEXC and, if FPEXC.EX is set, FPINST/FPINST2. The FPU must be enabled. */
+void arm_fpu_save(fp_block_t * const block);
+
+/* the reverse of save; the FPU must be enabled and is left enabled */
+void arm_fpu_load(const fp_block_t * const block);
+
+/* every register and FPSCR to zero; the FPU must be enabled and is left enabled */
+void arm_fpu_zero(void);
+
 #endif /* ARM_FPU_H_ */

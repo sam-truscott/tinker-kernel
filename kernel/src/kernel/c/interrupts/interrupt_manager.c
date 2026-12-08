@@ -13,6 +13,7 @@
 #include "console/print_out.h"
 #include "console/stack_trace.h"
 #include "objects/obj_process.h"
+#include "process/fp_block.h"
 #include "scheduler/scheduler.h"
 #include "syscall/syscall_handler.h"
 #include "utils/util_memcpy.h"
@@ -91,6 +92,23 @@ void int_context_switch_interrupt(
 				intc->scheduler, context,
 				thread_get_state(sch_get_current_thread(intc->scheduler)));
 	}
+}
+
+bool_t int_fpu_trap_interrupt(
+		interrupt_controller_t * const intc,
+		tgt_context_t * const context)
+{
+	if (!intc || !context || !tgt_fpu_is_access_trap(context))
+	{
+		return false;
+	}
+	fp_block_t * const block = thread_get_fp_block(sch_get_current_thread(intc->scheduler));
+	if (!block)
+	{
+		return false;
+	}
+	fp_owner_acquire(block);
+	return true;
 }
 
 static inline mem_t virtual_to_real(

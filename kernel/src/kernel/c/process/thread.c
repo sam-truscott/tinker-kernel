@@ -225,7 +225,7 @@ const tgt_context_t * thread_get_context(
 	return thread == NULL ? NULL : thread->context;
 }
 
-fp_block_t * thread_get_fp_block(thread_t * const thread)
+fp_block_t * thread_get_fp_block(const thread_t * const thread)
 {
 	return thread == NULL ? NULL : tgt_get_fp_block(thread->context);
 }

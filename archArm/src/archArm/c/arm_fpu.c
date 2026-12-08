@@ -9,6 +9,7 @@
 #include "arm_fpu.h"
 
 #include "console/print_out.h"
+#include "process/fp_block.h"
 
 /*
  * The kernel is built soft-float (no -mfpu), so the VFP system registers are reached with their
@@ -26,6 +27,9 @@
 #define MVFR0_A_SIMD_32_REGISTERS 2u
 #define FPU_DOUBLE_REGISTERS_16 16u
 #define FPU_DOUBLE_REGISTERS_32 32u
+#define FPEXC_EX (1u << 31)
+#define FPEXC_EN (1u << 30)
+#define FPEXC_FP2V (1u << 28)
 
 static uint32_t fpu_double_registers = 0;
 
@@ -71,6 +75,68 @@ static void arm_fpu_write_fpexc(const uint32_t value)
 	asm volatile("mcr p10, 7, %[val], c8, c0, 0" : : [val]"r" (value) : "memory");
 }
 
+static uint32_t arm_fpu_read_fpexc(void)
+{
+	uint32_t value;
+	asm volatile("mrc p10, 7, %[val], c8, c0, 0" : [val]"=r" (value));
+	return value;
+}
+
+static uint32_t arm_fpu_read_fpscr(void)
+{
+	uint32_t value;
+	asm volatile("mrc p10, 7, %[val], c1, c0, 0" : [val]"=r" (value));
+	return value;
+}
+
+static void arm_fpu_write_fpscr(const uint32_t value)
+{
+	asm volatile("mcr p10, 7, %[val], c1, c0, 0" : : [val]"r" (value) : "memory");
+}
+
+static uint32_t arm_fpu_read_fpinst(void)
+{
+	uint32_t value;
+	asm volatile("mrc p10, 7, %[val], c9, c0, 0" : [val]"=r" (value));
+	return value;
+}
+
+static uint32_t arm_fpu_read_fpinst2(void)
+{
+	uint32_t value;
+	asm volatile("mrc p10, 7, %[val], c10, c0, 0" : [val]"=r" (value));
+	return value;
+}
+
+static void arm_fpu_write_fpinst(const uint32_t value)
+{
+	asm volatile("mcr p10, 7, %[val], c9, c0, 0" : : [val]"r" (value) : "memory");
+}
+
+static void arm_fpu_write_fpinst2(const uint32_t value)
+{
+	asm volatile("mcr p10, 7, %[val], c10, c0, 0" : : [val]"r" (value) : "memory");
+}
+
+/* vstm/vldm of d0-d15, and of d16-d31 on a NEON FPU, as generic coprocessor transfers like the registers above */
+static void arm_fpu_store_registers(uint32_t * words)
+{
+	asm volatile("stc p11, c0, [%[ptr]], #128" : [ptr]"+r" (words) : : "memory");
+	if (fpu_double_registers == FPU_DOUBLE_REGISTERS_32)
+	{
+		asm volatile("stcl p11, c0, [%[ptr]], #128" : [ptr]"+r" (words) : : "memory");
+	}
+}
+
+static void arm_fpu_load_registers(const uint32_t * words)
+{
+	asm volatile("ldc p11, c0, [%[ptr]], #128" : [ptr]"+r" (words) : : "memory");
+	if (fpu_double_registers == FPU_DOUBLE_REGISTERS_32)
+	{
+		asm volatile("ldcl p11, c0, [%[ptr]], #128" : [ptr]"+r" (words) : : "memory");
+	}
+}
+
 static void arm_fpu_print(void)
 {
 	if (fpu_double_registers == 0)
@@ -109,6 +175,75 @@ bool_t arm_fpu_is_present(void)
 uint32_t arm_fpu_get_double_register_count(void)
 {
 	return fpu_double_registers;
+}
+
+bool_t arm_fpu_is_enabled(void)
+{
+	return fpu_double_registers != 0 && (arm_fpu_read_fpexc() & FPEXC_EN) != 0;
+}
+
+/* only the enable bit: FPEXC.EX can hold the state of the thread whose registers are still live */
+void arm_fpu_enable(void)
+{
+	if (fpu_double_registers != 0)
+	{
+		arm_fpu_write_fpexc(arm_fpu_read_fpexc() | FPEXC_EN);
+		arm_instruction_barrier();
+	}
+}
+
+void arm_fpu_disable(void)
+{
+	if (fpu_double_registers != 0)
+	{
+		arm_fpu_write_fpexc(arm_fpu_read_fpexc() & ~FPEXC_EN);
+		arm_instruction_barrier();
+	}
+}
+
+/* the FPU must be enabled */
+void arm_fpu_save(fp_block_t * const block)
+{
+	if (!block || fpu_double_registers == 0)
+	{
+		return;
+	}
+	arm_fpu_store_registers(block->registers);
+	block->fpscr = arm_fpu_read_fpscr();
+	block->fpexc = arm_fpu_read_fpexc();
+	const bool_t has_instruction = (block->fpexc & FPEXC_EX) != 0;
+	block->fpinst = has_instruction ? arm_fpu_read_fpinst() : 0;
+	block->fpinst2 = (has_instruction && (block->fpexc & FPEXC_FP2V)) ? arm_fpu_read_fpinst2() : 0;
+}
+
+/* the FPU must be enabled, and stays enabled */
+void arm_fpu_load(const fp_block_t * const block)
+{
+	if (!block || fpu_double_registers == 0)
+	{
+		return;
+	}
+	arm_fpu_load_registers(block->registers);
+	arm_fpu_write_fpscr(block->fpscr);
+	arm_fpu_write_fpexc(FPEXC_EN);
+	if (block->fpexc & FPEXC_EX)
+	{
+		arm_fpu_write_fpinst(block->fpinst);
+		if (block->fpexc & FPEXC_FP2V)
+		{
+			arm_fpu_write_fpinst2(block->fpinst2);
+		}
+	}
+	arm_fpu_write_fpexc(block->fpexc | FPEXC_EN);
+	arm_instruction_barrier();
+}
+
+/* a block that is all zero, which is also the state that loading it leaves the FPU in */
+static const fp_block_t arm_fpu_zero_block;
+
+void arm_fpu_zero(void)
+{
+	arm_fpu_load(&arm_fpu_zero_block);
 }
 
 static uint32_t arm_fpu_detect_double_registers(void)

@@ -13,6 +13,7 @@
 #include "arm_cpsr.h"
 #include "arm_vec.h"
 #include "arm_context.h"
+#include "arm_fpu.h"
 #include "arm_mmu.h"
 
 #include "tinker_api_types.h"
@@ -166,6 +167,7 @@ void tgt_prepare_context(
     {
         process_t * const proc = thread_get_parent(thread);
         thread_load_context(thread, context);
+        fp_owner_switch_to(thread_get_fp_block(thread));
         if (current_process != proc)
         {
         	tgt_pg_tbl_t * const pg_table = process_get_page_table(proc);
@@ -213,6 +215,39 @@ fp_block_t * tgt_get_fp_block(tgt_context_t * const context)
     void * const frame = context;
     arm_thread_context_t * const thread_context = frame;
     return &thread_context->fp;
+}
+
+bool_t tgt_fpu_is_access_trap(const tgt_context_t * const context)
+{
+    return context != NULL
+            && !arm_is_privileged_psr(context->cpsr)
+            && arm_fpu_is_present()
+            && !arm_fpu_is_enabled();
+}
+
+void tgt_fpu_enable(void)
+{
+    arm_fpu_enable();
+}
+
+void tgt_fpu_disable(void)
+{
+    arm_fpu_disable();
+}
+
+void tgt_fpu_save(fp_block_t * const block)
+{
+    arm_fpu_save(block);
+}
+
+void tgt_fpu_zero(void)
+{
+    arm_fpu_zero();
+}
+
+void tgt_fpu_load(const fp_block_t * const block)
+{
+    arm_fpu_load(block);
 }
 
 mem_t tgt_get_syscall_param(

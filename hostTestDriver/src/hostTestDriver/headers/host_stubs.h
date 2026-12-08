@@ -13,10 +13,22 @@
 #include <stdint.h>
 
 #include "tinker_api_errors.h"
+#include "tgt_types.h"
 
 /* what the host's tgt_map_memory returns, so tests can make a mapping fail */
 extern return_t host_map_memory_result;
 /* how many calls to tgt_map_memory succeed before host_map_memory_result applies */
 extern uint32_t host_map_memory_successes;
+
+#define HOST_FPU_CALLS_MAX 31
+/* the FPU hooks the host stubs were called with since host_fpu_reset, in order: E enable, D disable, S save, Z zero, L load */
+extern char host_fpu_calls[];
+extern uint32_t host_fpu_call_count;
+/* what tgt_fpu_is_access_trap returns */
+extern bool_t host_fpu_access_trap;
+/* the blocks the last save and load were given */
+extern const fp_block_t * host_fpu_saved;
+extern const fp_block_t * host_fpu_loaded;
+void host_fpu_reset(void);
 
 #endif /* TESTS_DRIVER_HOST_STUBS_H_ */

@@ -33,6 +33,10 @@ jobs:
       WRITE_CODE_APP: elfNxTest/build/exe/elfWriteCodeTest/debug/elfWriteCodeTest
       EXEC_HEAP_APP: elfNxTest/build/exe/elfExecHeapTest/debug/elfExecHeapTest
       SHARED_PAGE_APP: elfNxTest/build/exe/elfSharedPageTest/debug/elfSharedPageTest
+      # lazy FPU switching: two threads using VFP (the NEON build, d0-d31, only runs on the Pi 2), and an undefined instruction that must be aborted
+      FP_APP: elfFpTest/build/exe/elfFpTest/debug/elfFpTest
+      FP_NEON_APP: elfFpTest/build/exe/elfFpNeonTest/debug/elfFpNeonTest
+      UNDEFINED_APP: elfFpTest/build/exe/elfUndefinedTest/debug/elfUndefinedTest
       UTIL_BUILDER: utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar
     steps:
       - uses: actions/checkout@v4
@@ -63,7 +67,8 @@ jobs:
           # Install this commit's Tinker runtime (libtinker.a, crt0.o) into the image's toolchain before building the newlib app
           ./gradlew --no-daemon installTinkerArm
           ./gradlew --no-daemon elfLoaderTestTinkerArm6DebugExecutable elfNewlibTestDebugExecutable \
-            elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable
+            elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable \
+            elfFpTestDebugExecutable elfFpNeonTestDebugExecutable elfUndefinedTestDebugExecutable
 
       # utilBuilder is the only build that downloads from Maven Central, which rate-limits (429)
       # shared runner IPs. PRs restore the cache master saved; a PR's own save only helps its re-runs.
@@ -99,24 +104,30 @@ jobs:
             local kernel=$1
             local machine=$2
             echo "::group::$kernel on $machine"
-            java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" \
-              "$LOADER_APP" "$NEWLIB_APP" "$WRITE_CODE_APP" "$EXEC_HEAP_APP" "$SHARED_PAGE_APP"
             # An app writing to its code or running code from its heap must get an abort that ends it, not a panic;
             # one with code and data sharing a page must run (the page gets both permissions).
             # QEMU's ARM1176 (Pi 1) ignores the XN bit, so only the Pi 2 can be checked for running from the heap.
-            local fail='nx-test: FAILED, wrote to code'
+            # An undefined instruction must also abort only its process, after the FPU trap has given it a retry.
+            local apps=("$LOADER_APP" "$NEWLIB_APP" "$WRITE_CODE_APP" "$EXEC_HEAP_APP" "$SHARED_PAGE_APP" "$FP_APP" "$UNDEFINED_APP")
+            local fail='nx-test: FAILED, wrote to code|fp-trap-test: FAILED|undef-test: FAILED'
             local fpu_line='FPU: vfp, 16 double registers'
-            local exec_checks=()
+            local machine_checks=()
             if [ "$machine" = raspi2b ]; then
-              fail='nx-test: FAILED'
+              # the NEON build only runs where there are d16-d31
+              apps+=("$FP_NEON_APP")
+              fail='FAILED'
               fpu_line='FPU: vfp, 32 double registers'
-              exec_checks=('nx-test: running code from the heap' 'Prefetch sp=.*status=\[[df]\]' 'Fatal Fault: process: elfExecHeapTest')
+              machine_checks=('nx-test: running code from the heap' 'Prefetch sp=.*status=\[[df]\]' 'Fatal Fault: process: elfExecHeapTest'
+                'fp-trap-test: passed d0-d31')
             fi
+            java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
             BOOT_FAIL_REGEX=$fail scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
               "$fpu_line" ': hello world$' 'hello world from newlib' 'malloc test passed' \
               'nx-test: shared page ok' \
               'nx-test: writing to code' 'Data Abort .*status=\[80[df]\]' 'Fatal Fault: process: elfWriteCodeTest' \
-              ${exec_checks[@]+"${exec_checks[@]}"}
+              'fp-trap-test: passed d0-d15' \
+              'undef-test: executing' 'Undefined sp=' 'Fatal Fault: process: elfUndefinedTest' \
+              ${machine_checks[@]+"${machine_checks[@]}"}
             echo "::endgroup::"
           }
           boot armRaspPi2/debug/armRaspPi2 raspi2b

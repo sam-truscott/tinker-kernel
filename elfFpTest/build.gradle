@@ -1,0 +1,65 @@
+apply plugin: 'c'
+
+/*
+ * Apps for the lazy FPU switching (see scripts/qemu-boot-test.sh):
+ *  - elfFpTest uses VFP (d0-d15) from two threads and runs on the Pi 1 and Pi 2
+ *  - elfFpNeonTest is the same source built for the Pi 2 (NEON, d0-d31) and only runs there
+ *  - elfUndefinedTest executes an undefined instruction and must be aborted
+ * The platforms pass -mfloat-abi=soft, so the FPU options are given in the component's own flags.
+ */
+model {
+    components {
+        elfFpTest(NativeExecutableSpec) {
+            targetPlatform "tinkerArm6"
+            binaries.all {
+                cCompiler.args "-mfpu=vfp", "-mfloat-abi=softfp"
+                assembler.args "-mfpu=vfp"
+                linker.args "-lgcc",
+                     "-T",
+                     projectDir.path + "/src/elfFpTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archArm', library: 'archArm', linkage: 'static'
+                }
+            }
+        }
+        elfFpNeonTest(NativeExecutableSpec) {
+            targetPlatform "tinkerArm7"
+            binaries.all {
+                cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DFP_TEST_D32"
+                assembler.args "-mfpu=neon-vfpv4"
+                linker.args "-lgcc",
+                     "-T",
+                     projectDir.path + "/src/elfFpTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    source {
+                        srcDir "src/elfFpTest/c"
+                    }
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archArm', library: 'archArm', linkage: 'static'
+                }
+            }
+        }
+        elfUndefinedTest(NativeExecutableSpec) {
+            targetPlatform "tinkerArm6"
+            binaries.all {
+                linker.args "-lgcc",
+                     "-T",
+                     projectDir.path + "/src/elfFpTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archArm', library: 'archArm', linkage: 'static'
+                }
+            }
+        }
+    }
+}

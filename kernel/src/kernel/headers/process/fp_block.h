@@ -57,4 +57,14 @@ bool_t fp_owner_is(const fp_block_t * const block);
 /* clears the owner if it is this block - for a block that is about to be freed. Never saves anything. */
 void fp_owner_release(const fp_block_t * const block);
 
+/*
+ * A thread is about to use the FPU. If the block isn't the owner this saves the owner's registers (if any), zeroes
+ * every register and FPSCR so nothing of the previous owner is visible, loads the block and makes it the owner.
+ * The FPU is left enabled.
+ */
+void fp_owner_acquire(fp_block_t * const block);
+
+/* a thread is about to run: its FPU use traps (FPU disabled) unless its block is the owner and so holds the registers */
+void fp_owner_switch_to(const fp_block_t * const block);
+
 #endif /* FP_BLOCK_H_ */

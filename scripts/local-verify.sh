@@ -10,6 +10,9 @@ NEWLIB_APP=elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest
 WRITE_CODE_APP=elfNxTest/build/exe/elfWriteCodeTest/debug/elfWriteCodeTest
 EXEC_HEAP_APP=elfNxTest/build/exe/elfExecHeapTest/debug/elfExecHeapTest
 SHARED_PAGE_APP=elfNxTest/build/exe/elfSharedPageTest/debug/elfSharedPageTest
+FP_APP=elfFpTest/build/exe/elfFpTest/debug/elfFpTest
+FP_NEON_APP=elfFpTest/build/exe/elfFpNeonTest/debug/elfFpNeonTest
+UNDEFINED_APP=elfFpTest/build/exe/elfUndefinedTest/debug/elfUndefinedTest
 UTIL_BUILDER=${UTIL_BUILDER:-utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar}
 [ -f "$UTIL_BUILDER" ] || UTIL_BUILDER=/home/sam/git/tinker-kernel/utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar
 
@@ -33,27 +36,33 @@ grep -qx done host-tests.log
 echo "== Build apps"
 ./gradlew --console=plain installTinkerArm
 ./gradlew --console=plain elfLoaderTestTinkerArm6DebugExecutable elfNewlibTestDebugExecutable \
-    elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable
+    elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable \
+    elfFpTestDebugExecutable elfFpNeonTestDebugExecutable elfUndefinedTestDebugExecutable
 
 boot() {
     local kernel=$1
     local machine=$2
     echo "== Boot $kernel on $machine"
-    java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" \
-        "$LOADER_APP" "$NEWLIB_APP" "$WRITE_CODE_APP" "$EXEC_HEAP_APP" "$SHARED_PAGE_APP"
-    local fail='nx-test: FAILED, wrote to code'
+    local apps=("$LOADER_APP" "$NEWLIB_APP" "$WRITE_CODE_APP" "$EXEC_HEAP_APP" "$SHARED_PAGE_APP" "$FP_APP" "$UNDEFINED_APP")
+    local fail='nx-test: FAILED, wrote to code|fp-trap-test: FAILED|undef-test: FAILED'
     local fpu_line='FPU: vfp, 16 double registers'
-    local exec_checks=()
+    local machine_checks=()
     if [ "$machine" = raspi2b ]; then
-        fail='nx-test: FAILED'
+        # the NEON build only runs where there are d16-d31
+        apps+=("$FP_NEON_APP")
+        fail='FAILED'
         fpu_line='FPU: vfp, 32 double registers'
-        exec_checks=('nx-test: running code from the heap' 'Prefetch sp=.*status=\[[df]\]' 'Fatal Fault: process: elfExecHeapTest')
+        machine_checks=('nx-test: running code from the heap' 'Prefetch sp=.*status=\[[df]\]' 'Fatal Fault: process: elfExecHeapTest'
+            'fp-trap-test: passed d0-d31')
     fi
+    java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
     BOOT_FAIL_REGEX=$fail scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
         "$fpu_line" ': hello world$' 'hello world from newlib' 'malloc test passed' \
         'nx-test: shared page ok' \
         'nx-test: writing to code' 'Data Abort .*status=\[80[df]\]' 'Fatal Fault: process: elfWriteCodeTest' \
-        ${exec_checks[@]+"${exec_checks[@]}"}
+        'fp-trap-test: passed d0-d15' \
+        'undef-test: executing' 'Undefined sp=' 'Fatal Fault: process: elfUndefinedTest' \
+        ${machine_checks[@]+"${machine_checks[@]}"}
 }
 
 boot armRaspPi2/debug/armRaspPi2 raspi2b

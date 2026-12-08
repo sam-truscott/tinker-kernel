@@ -136,6 +136,36 @@ fp_block_t * tgt_get_fp_block(tgt_context_t * const context)
 {
 	return context ? &((host_thread_context_t*)context)->fp : NULL;
 }
+/* records the FPU hook calls so the lazy switching policy can be checked on the host */
+char host_fpu_calls[HOST_FPU_CALLS_MAX + 1];
+uint32_t host_fpu_call_count = 0;
+bool_t host_fpu_access_trap = false;
+const fp_block_t * host_fpu_saved = NULL;
+const fp_block_t * host_fpu_loaded = NULL;
+void host_fpu_reset(void)
+{
+	host_fpu_call_count = 0;
+	host_fpu_calls[0] = 0;
+	host_fpu_saved = NULL;
+	host_fpu_loaded = NULL;
+}
+static void host_fpu_call(const char call)
+{
+	if (host_fpu_call_count < HOST_FPU_CALLS_MAX)
+	{
+		host_fpu_calls[host_fpu_call_count++] = call;
+		host_fpu_calls[host_fpu_call_count] = 0;
+	}
+}
+bool_t tgt_fpu_is_access_trap(const tgt_context_t * const context)
+{
+	return context != NULL && host_fpu_access_trap;
+}
+void tgt_fpu_enable(void) { host_fpu_call('E'); }
+void tgt_fpu_disable(void) { host_fpu_call('D'); }
+void tgt_fpu_save(fp_block_t * const block) { host_fpu_call('S'); host_fpu_saved = block; }
+void tgt_fpu_zero(void) { host_fpu_call('Z'); }
+void tgt_fpu_load(const fp_block_t * const block) { host_fpu_call('L'); host_fpu_loaded = block; }
 void tgt_set_context_param() {}
 void tgt_disable_external_interrupts() {}
 void tgt_enter_usermode() {}
