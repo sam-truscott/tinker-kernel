@@ -14,6 +14,7 @@
 #include "objects/obj_semaphore.h"
 #include "objects/obj_thread.h"
 #include "objects/registry.h"
+#include "objects/thread_wait_queue.h"
 #include "process/process_list.h"
 #include "process/process_list_private.h"
 #include "process/process_private.h"
@@ -134,6 +135,33 @@ static void test_holder_process_exits(
 		process_t * const owner_process,
 		tinker_meminfo_t * const meminfo);
 
+static void test_wait_queue(process_t * const process);
+
+static void test_waiters_in_order(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const user_process);
+
+static void test_waiter_exits_in_queue(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const user_process);
+
+static void test_owner_deleted_wakes_all(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const user_process);
+
+static void test_double_wait_refused(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const user_process);
+
+static void test_blocking_does_not_allocate(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const user_process);
+
 void test_semaphore(void)
 {
 	char * pool_mem = (char*)mem_alloc(mem_get_default_pool(), SIZE);
@@ -174,6 +202,12 @@ void test_semaphore(void)
 	test_inherit_without_waking(reg, sch, owner_process, user_process);
 	test_owner_deleted(reg, owner_process, user_process);
 	test_holder_process_exits(reg, list, owner_process, &meminfo);
+	test_wait_queue(user_process);
+	test_waiters_in_order(reg, owner_process, user_process);
+	test_waiter_exits_in_queue(reg, owner_process, user_process);
+	test_owner_deleted_wakes_all(reg, owner_process, user_process);
+	test_double_wait_refused(reg, owner_process, user_process);
+	test_blocking_does_not_allocate(reg, owner_process, user_process);
 
 	exit_process(list, user_process);
 	exit_process(list, owner_process);
@@ -388,5 +422,237 @@ static void test_holder_process_exits(
 	kernel_assert("owner should hold it",
 			obj_get_sema_alloc(sema_object(&owner)) == 1 && obj_get_sema_count(sema_object(&owner)) == 0);
 	kernel_assert("owner should release it", obj_release_semaphore(owner_main, sema_object(&owner)) == NO_ERROR);
+	delete_sema(&owner);
+}
+
+static void test_wait_queue(process_t * const process)
+{
+	thread_wait_queue_t queue;
+	thread_wait_queue_t other;
+	thread_wait_queue_initialise(&queue);
+	thread_wait_queue_initialise(&other);
+	object_thread_t * const first = new_thread(process, "queue-first", LOW);
+	object_thread_t * const second = new_thread(process, "queue-second", LOW);
+	object_thread_t * const third = new_thread(process, "queue-third", LOW);
+
+	kernel_assert("an empty queue has no front", thread_wait_queue_front(&queue) == NULL);
+	kernel_assert("an empty queue pops nothing", thread_wait_queue_pop_front(&queue) == NULL);
+	kernel_assert("push first", thread_wait_queue_push(&queue, first));
+	kernel_assert("push second", thread_wait_queue_push(&queue, second));
+	kernel_assert("push third", thread_wait_queue_push(&queue, third));
+	kernel_assert("three are queued", thread_wait_queue_size(&queue) == 3);
+	kernel_assert("first in is the front", thread_wait_queue_front(&queue) == first);
+	kernel_assert("a queued thread can not be pushed again", !thread_wait_queue_push(&queue, first));
+	kernel_assert("a queued thread can not join another queue", !thread_wait_queue_push(&other, second));
+	kernel_assert("size is unchanged by refused pushes", thread_wait_queue_size(&queue) == 3 && thread_wait_queue_size(&other) == 0);
+	kernel_assert("queue contains second", thread_wait_queue_contains(&queue, second));
+	kernel_assert("other does not contain second", !thread_wait_queue_contains(&other, second));
+	kernel_assert("second can not be removed from another queue", !thread_wait_queue_remove(&other, second));
+	kernel_assert("second is still queued", thread_wait_queue_is_queued(second) && thread_wait_queue_size(&queue) == 3);
+
+	kernel_assert("remove from the middle", thread_wait_queue_remove(&queue, second));
+	kernel_assert("a removed thread is not queued", !thread_wait_queue_is_queued(second) && !thread_wait_queue_contains(&queue, second));
+	kernel_assert("a removed thread can not be removed again", !thread_wait_queue_remove(&queue, second));
+	kernel_assert("two are left", thread_wait_queue_size(&queue) == 2);
+	kernel_assert("first is popped first", thread_wait_queue_pop_front(&queue) == first);
+	kernel_assert("third is now the front", thread_wait_queue_front(&queue) == third);
+	kernel_assert("a popped thread is not queued", !thread_wait_queue_is_queued(first));
+	kernel_assert("third is popped last", thread_wait_queue_pop_front(&queue) == third);
+	kernel_assert("the queue is empty", thread_wait_queue_size(&queue) == 0 && thread_wait_queue_front(&queue) == NULL);
+
+	kernel_assert("a thread can be pushed again after leaving", thread_wait_queue_push(&other, first));
+	kernel_assert("a thread can be detached from its queue", thread_wait_queue_detach(first));
+	kernel_assert("a thread that is not queued can not be detached", !thread_wait_queue_detach(first));
+	kernel_assert("detaching empties the queue", thread_wait_queue_size(&other) == 0 && thread_wait_queue_front(&other) == NULL);
+	kernel_assert("push after detach", thread_wait_queue_push(&other, third));
+	kernel_assert("push last", thread_wait_queue_push(&other, first));
+	kernel_assert("remove the tail", thread_wait_queue_remove(&other, first));
+	kernel_assert("the head is the tail now", thread_wait_queue_front(&other) == third && thread_wait_queue_size(&other) == 1);
+	kernel_assert("remove the head", thread_wait_queue_remove(&other, third));
+	kernel_assert("guards reject NULL", !thread_wait_queue_push(NULL, first) && !thread_wait_queue_push(&other, NULL)
+			&& !thread_wait_queue_detach(NULL) && !thread_wait_queue_is_queued(NULL));
+
+	exit_thread(third);
+	exit_thread(second);
+	exit_thread(first);
+}
+
+static void test_waiters_in_order(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const user_process)
+{
+	sema_handle_t owner;
+	sema_handle_t link;
+	create_sema(reg, owner_process, "sema-fifo", &owner);
+	open_sema(reg, user_process, "sema-fifo", &link);
+	object_thread_t * const holder = new_thread(owner_process, "fifo-holder", LOW);
+	object_thread_t * const first = new_thread(user_process, "fifo-first", LOW);
+	object_thread_t * const second = new_thread(user_process, "fifo-second", LOW);
+	object_thread_t * const third = new_thread(user_process, "fifo-third", LOW);
+
+	kernel_assert("fifo holder should get it", obj_get_semaphore(holder, sema_object(&owner)) == NO_ERROR);
+	kernel_assert("fifo first should block", obj_get_semaphore(first, sema_object(&link)) == NO_ERROR);
+	kernel_assert("fifo second should block", obj_get_semaphore(second, sema_object(&owner)) == NO_ERROR);
+	kernel_assert("fifo third should block", obj_get_semaphore(third, sema_object(&link)) == NO_ERROR);
+	kernel_assert("fifo waiters should all wait",
+			state_of(first) == THREAD_WAITING && state_of(second) == THREAD_WAITING && state_of(third) == THREAD_WAITING);
+
+	kernel_assert("fifo holder should release it", obj_release_semaphore(holder, sema_object(&owner)) == NO_ERROR);
+	kernel_assert("first should be handed it first",
+			state_of(first) == THREAD_READY && state_of(second) == THREAD_WAITING && state_of(third) == THREAD_WAITING);
+	kernel_assert("fifo first should release it", obj_release_semaphore(first, sema_object(&link)) == NO_ERROR);
+	kernel_assert("second should be handed it second",
+			state_of(second) == THREAD_READY && state_of(third) == THREAD_WAITING);
+	kernel_assert("fifo second should release it", obj_release_semaphore(second, sema_object(&owner)) == NO_ERROR);
+	kernel_assert("third should be handed it last", state_of(third) == THREAD_READY);
+	kernel_assert("third should hold it",
+			obj_get_sema_alloc(sema_object(&owner)) == 1 && obj_get_sema_count(sema_object(&owner)) == 0);
+	kernel_assert("fifo third should release it", obj_release_semaphore(third, sema_object(&link)) == NO_ERROR);
+	kernel_assert("fifo semaphore should be free",
+			obj_get_sema_alloc(sema_object(&owner)) == 0 && obj_get_sema_count(sema_object(&owner)) == 1);
+
+	exit_thread(third);
+	exit_thread(second);
+	exit_thread(first);
+	exit_thread(holder);
+	delete_sema(&link);
+	delete_sema(&owner);
+}
+
+/* the exiting thread is taken off the queue before it is freed, so the next hand over can not reach it */
+static void test_waiter_exits_in_queue(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const user_process)
+{
+	sema_handle_t owner;
+	sema_handle_t link;
+	create_sema(reg, owner_process, "sema-queue-exit", &owner);
+	open_sema(reg, user_process, "sema-queue-exit", &link);
+	object_thread_t * const holder = new_thread(owner_process, "exit-holder", LOW);
+	object_thread_t * const first = new_thread(user_process, "exit-first", LOW);
+	object_thread_t * const middle = new_thread(user_process, "exit-middle", LOW);
+	object_thread_t * const last = new_thread(user_process, "exit-last", LOW);
+
+	kernel_assert("exit holder should get it", obj_get_semaphore(holder, sema_object(&owner)) == NO_ERROR);
+	kernel_assert("exit first should block", obj_get_semaphore(first, sema_object(&link)) == NO_ERROR);
+	kernel_assert("exit middle should block", obj_get_semaphore(middle, sema_object(&link)) == NO_ERROR);
+	kernel_assert("exit last should block", obj_get_semaphore(last, sema_object(&link)) == NO_ERROR);
+	obj_semaphore_thread_exit(middle);
+	kernel_assert("a thread that exits should be off the queue", !thread_wait_queue_is_queued(middle));
+	exit_thread(middle);
+
+	kernel_assert("exit holder should release it", obj_release_semaphore(holder, sema_object(&owner)) == NO_ERROR);
+	kernel_assert("exit first should be handed it", state_of(first) == THREAD_READY && state_of(last) == THREAD_WAITING);
+	kernel_assert("exit first should release it", obj_release_semaphore(first, sema_object(&link)) == NO_ERROR);
+	kernel_assert("the next release should skip the thread that exited", state_of(last) == THREAD_READY);
+	kernel_assert("exit last should hold it",
+			obj_get_sema_alloc(sema_object(&owner)) == 1 && obj_get_sema_count(sema_object(&owner)) == 0);
+	kernel_assert("exit last should release it", obj_release_semaphore(last, sema_object(&link)) == NO_ERROR);
+	kernel_assert("exit semaphore should be free",
+			obj_get_sema_alloc(sema_object(&owner)) == 0 && obj_get_sema_count(sema_object(&owner)) == 1);
+
+	exit_thread(last);
+	exit_thread(first);
+	exit_thread(holder);
+	delete_sema(&link);
+	delete_sema(&owner);
+}
+
+static void test_owner_deleted_wakes_all(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const user_process)
+{
+	sema_handle_t owner;
+	sema_handle_t link;
+	create_sema(reg, owner_process, "sema-wake-all", &owner);
+	open_sema(reg, user_process, "sema-wake-all", &link);
+	object_thread_t * const holder = new_thread(owner_process, "wake-holder", LOW);
+	object_thread_t * const first = new_thread(user_process, "wake-first", LOW);
+	object_thread_t * const second = new_thread(user_process, "wake-second", LOW);
+	object_thread_t * const third = new_thread(user_process, "wake-third", LOW);
+
+	kernel_assert("wake holder should get it", obj_get_semaphore(holder, sema_object(&owner)) == NO_ERROR);
+	kernel_assert("wake first should block", obj_get_semaphore(first, sema_object(&link)) == NO_ERROR);
+	kernel_assert("wake second should block", obj_get_semaphore(second, sema_object(&owner)) == NO_ERROR);
+	kernel_assert("wake third should block", obj_get_semaphore(third, sema_object(&link)) == NO_ERROR);
+	delete_sema(&owner);
+
+	kernel_assert("deleting should wake every waiter",
+			state_of(first) == THREAD_READY && state_of(second) == THREAD_READY && state_of(third) == THREAD_READY);
+	kernel_assert("woken waiters should be off the queue",
+			!thread_wait_queue_is_queued(first) && !thread_wait_queue_is_queued(second) && !thread_wait_queue_is_queued(third));
+	kernel_assert("woken waiters should hold nothing",
+			obj_thread_held_count(first) == 0 && obj_thread_held_count(second) == 0 && obj_thread_held_count(third) == 0);
+	kernel_assert("wake holder should hold nothing", obj_thread_held_count(holder) == 0);
+
+	exit_thread(third);
+	exit_thread(second);
+	exit_thread(first);
+	exit_thread(holder);
+}
+
+static void test_double_wait_refused(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const user_process)
+{
+	sema_handle_t owner;
+	sema_handle_t other;
+	create_sema(reg, owner_process, "sema-double", &owner);
+	create_sema(reg, owner_process, "sema-double-other", &other);
+	object_thread_t * const holder = new_thread(owner_process, "double-holder", LOW);
+	object_thread_t * const waiter = new_thread(user_process, "double-waiter", LOW);
+
+	kernel_assert("double holder should get the first", obj_get_semaphore(holder, sema_object(&owner)) == NO_ERROR);
+	kernel_assert("double holder should get the other", obj_get_semaphore(holder, sema_object(&other)) == NO_ERROR);
+	kernel_assert("double waiter should block", obj_get_semaphore(waiter, sema_object(&owner)) == NO_ERROR);
+	kernel_assert("a waiting thread can not queue on the same semaphore again",
+			obj_get_semaphore(waiter, sema_object(&owner)) == OBJECT_IN_INVALID_STATE);
+	kernel_assert("a waiting thread can not queue on another semaphore",
+			obj_get_semaphore(waiter, sema_object(&other)) == OBJECT_IN_INVALID_STATE);
+	kernel_assert("the waiter should still wait", state_of(waiter) == THREAD_WAITING);
+
+	kernel_assert("double holder should release it", obj_release_semaphore(holder, sema_object(&owner)) == NO_ERROR);
+	kernel_assert("the waiter should be handed it once",
+			state_of(waiter) == THREAD_READY && obj_get_sema_alloc(sema_object(&owner)) == 1);
+	kernel_assert("the other should not have been handed over", obj_get_sema_alloc(sema_object(&other)) == 1);
+
+	exit_thread(waiter);
+	exit_thread(holder);
+	delete_sema(&other);
+	delete_sema(&owner);
+}
+
+/* the semaphore, its queues and the threads come from their own process's pool, not the test's */
+static void test_blocking_does_not_allocate(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const user_process)
+{
+	const mem_pool_info_t * const owner_pool = process_get_mem_pool(owner_process);
+	const mem_pool_info_t * const user_pool = process_get_mem_pool(user_process);
+	sema_handle_t owner;
+	sema_handle_t link;
+	create_sema(reg, owner_process, "sema-no-alloc", &owner);
+	open_sema(reg, user_process, "sema-no-alloc", &link);
+	object_thread_t * const holder = new_thread(owner_process, "alloc-holder", LOW);
+	object_thread_t * const first = new_thread(user_process, "alloc-first", LOW);
+	object_thread_t * const second = new_thread(user_process, "alloc-second", LOW);
+	kernel_assert("alloc holder should get it", obj_get_semaphore(holder, sema_object(&owner)) == NO_ERROR);
+
+	const mem_t owner_allocated = mem_get_allocd_size(owner_pool);
+	const mem_t user_allocated = mem_get_allocd_size(user_pool);
+	kernel_assert("alloc first should block", obj_get_semaphore(first, sema_object(&link)) == NO_ERROR);
+	kernel_assert("alloc second should block", obj_get_semaphore(second, sema_object(&owner)) == NO_ERROR);
+	kernel_assert("blocking should not allocate from the owner's pool", mem_get_allocd_size(owner_pool) == owner_allocated);
+	kernel_assert("blocking should not allocate from the waiter's pool", mem_get_allocd_size(user_pool) == user_allocated);
+
+	exit_thread(second);
+	exit_thread(first);
+	exit_thread(holder);
+	delete_sema(&link);
 	delete_sema(&owner);
 }

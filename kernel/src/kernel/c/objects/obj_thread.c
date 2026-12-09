@@ -12,6 +12,7 @@
 #include "objects/obj_semaphore.h"
 #include "objects/obj_pipe.h"
 #include "objects/registry.h"
+#include "objects/thread_wait_queue.h"
 #include "objects/object.h"
 #include "objects/object_private.h"
 #include "console/print_out.h"
@@ -43,6 +44,8 @@ typedef struct object_thread_t
 	alarm_manager_t * alarm_manager;
 	/* semaphores this thread holds, once per count, so its exit can give them back */
 	list_t * held;
+	/* the semaphore wait queue this thread is blocked on */
+	thread_wait_link_t wait_link;
 	/* the registry name this thread is queued on, so its exit can take it back off */
 	registry_t * registry_wait;
 	registry_key_t registry_wait_key;
@@ -91,6 +94,7 @@ return_t obj_create_thread(
 			no->alarm_pending = false;
 			no->alarm_manager = alarm_manager;
 			no->held = NULL;
+			thread_wait_link_initialise(&no->wait_link);
 			no->registry_wait = NULL;
 			util_memset(no->registry_wait_key, 0, sizeof(no->registry_wait_key));
 
@@ -288,6 +292,7 @@ return_t obj_set_thread_ready(object_thread_t * const o)
 		const thread_state_t state = thread_get_state(o->thread);
 		if (state == THREAD_WAITING)
 		{
+			thread_wait_queue_detach(o);
 			thread_set_state(o->thread, THREAD_READY);
 			thread_set_waiting_on(o->thread, NULL);
 			sch_notify_resume_thread(o->scheduler, o->thread);
@@ -454,6 +459,11 @@ bool_t obj_thread_remove_held(
 uint32_t obj_thread_held_count(const object_thread_t * const o)
 {
 	return o ? list_size(o->held) : 0;
+}
+
+thread_wait_link_t * obj_thread_get_wait_link(object_thread_t * const o)
+{
+	return o ? &o->wait_link : NULL;
 }
 
 object_t * obj_thread_take_held(object_thread_t * const o)
