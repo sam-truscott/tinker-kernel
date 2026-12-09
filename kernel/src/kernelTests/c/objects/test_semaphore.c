@@ -157,6 +157,11 @@ static void test_double_wait_refused(
 		process_t * const owner_process,
 		process_t * const user_process);
 
+static void test_wake_unlinks_waiter(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const user_process);
+
 static void test_blocking_does_not_allocate(
 		registry_t * const reg,
 		process_t * const owner_process,
@@ -207,6 +212,7 @@ void test_semaphore(void)
 	test_waiter_exits_in_queue(reg, owner_process, user_process);
 	test_owner_deleted_wakes_all(reg, owner_process, user_process);
 	test_double_wait_refused(reg, owner_process, user_process);
+	test_wake_unlinks_waiter(reg, owner_process, user_process);
 	test_blocking_does_not_allocate(reg, owner_process, user_process);
 
 	exit_process(list, user_process);
@@ -624,6 +630,42 @@ static void test_double_wait_refused(
 	exit_thread(holder);
 	delete_sema(&other);
 	delete_sema(&owner);
+}
+
+/* a waiter woken some other way must not stay queued: it could block again, and must not be handed the old count */
+static void test_wake_unlinks_waiter(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const user_process)
+{
+	sema_handle_t first;
+	sema_handle_t second;
+	create_sema(reg, owner_process, "sema-unlink-first", &first);
+	create_sema(reg, owner_process, "sema-unlink-second", &second);
+	object_thread_t * const holder = new_thread(owner_process, "unlink-holder", LOW);
+	object_thread_t * const waiter = new_thread(user_process, "unlink-waiter", LOW);
+	kernel_assert("unlink holder should get the first", obj_get_semaphore(holder, sema_object(&first)) == NO_ERROR);
+	kernel_assert("unlink holder should get the second", obj_get_semaphore(holder, sema_object(&second)) == NO_ERROR);
+	kernel_assert("unlink waiter should block on the first", obj_get_semaphore(waiter, sema_object(&first)) == NO_ERROR);
+	kernel_assert("unlink waiter should be queued", thread_wait_queue_is_queued(waiter));
+
+	obj_set_thread_ready(waiter);
+	kernel_assert("a woken waiter should be ready", state_of(waiter) == THREAD_READY);
+	kernel_assert("a woken waiter should be off the queue", !thread_wait_queue_is_queued(waiter));
+
+	kernel_assert("a woken waiter should be able to block again", obj_get_semaphore(waiter, sema_object(&second)) == NO_ERROR);
+	kernel_assert("unlink waiter should wait", state_of(waiter) == THREAD_WAITING);
+	kernel_assert("unlink holder should release the first", obj_release_semaphore(holder, sema_object(&first)) == NO_ERROR);
+	kernel_assert("the stale waiter should not be handed the first",
+			obj_get_sema_alloc(sema_object(&first)) == 0 && obj_get_sema_count(sema_object(&first)) == 1);
+	kernel_assert("the stale waiter should still wait on the second", state_of(waiter) == THREAD_WAITING);
+	kernel_assert("unlink holder should release the second", obj_release_semaphore(holder, sema_object(&second)) == NO_ERROR);
+	kernel_assert("the waiter should be handed the second", state_of(waiter) == THREAD_READY && obj_get_sema_alloc(sema_object(&second)) == 1);
+
+	exit_thread(waiter);
+	exit_thread(holder);
+	delete_sema(&second);
+	delete_sema(&first);
 }
 
 /* the semaphore, its queues and the threads come from their own process's pool, not the test's */
