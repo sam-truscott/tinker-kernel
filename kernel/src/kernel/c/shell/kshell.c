@@ -25,8 +25,13 @@
 #include "utils/collections/hashed_map.h"
 #include "shell/kshell_line.h"
 
-/* largest message the input pipe accepts; the UART sends one character per message */
-#define KSHELL_RX_MESSAGE_SIZE 16
+/* the UART sends one character per message */
+#define KSHELL_RX_MESSAGE_BYTES 1
+
+/* characters kept while higher priority apps starve the shell of CPU */
+#define KSHELL_RX_MESSAGES 64
+
+#define KSHELL_RX_BUFFER_SIZE 16
 
 typedef struct kshell_t
 {
@@ -37,6 +42,10 @@ typedef struct kshell_t
 static kshell_t * kshell;
 
 static char kshell_dev_name[MAX_SHARED_OBJECT_NAME_LENGTH];
+
+static tinker_pipe_t kshell_input_pipe = 0;
+
+static bool_t kshell_input_opened = false;
 
 static bool_t kshell_strcmp(const char * a, const char * b);
 
@@ -134,6 +143,28 @@ void kshell_set_input_device(const char * const dev)
 	util_memcpy(kshell_dev_name, dev, util_strlen(dev, MAX_SHARED_OBJECT_NAME_LENGTH));
 }
 
+return_t kshell_open_input(
+		registry_t * const registry,
+		process_t * const kernel_process)
+{
+	if (!kshell)
+	{
+		return PARAMETERS_NULL;
+	}
+	/* no thread, so it can't block waiting for the device's pipe: that must exist already */
+	const return_t result = obj_open_pipe(
+			registry,
+			kernel_process,
+			NULL,
+			&kshell_input_pipe,
+			kshell_dev_name,
+			PIPE_RECEIVE,
+			KSHELL_RX_MESSAGE_BYTES,
+			KSHELL_RX_MESSAGES);
+	kshell_input_opened = (result == NO_ERROR);
+	return result;
+}
+
 void kshell_start(void)
 {
 	if (!kshell)
@@ -147,18 +178,21 @@ void kshell_start(void)
 	print_out("Tinker Shell: Starting...\n");
 	print_out("Commands: procs, tasks, objects, mem\n");
 
-	tinker_pipe_t pipe;
-	const return_t input_result = tinker_open_pipe(
-			&pipe,
-			kshell_dev_name,
-			PIPE_RECEIVE,
-			1,
-			KSHELL_RX_MESSAGE_SIZE);
-
-	if (input_result != NO_ERROR)
+	tinker_pipe_t pipe = kshell_input_pipe;
+	if (!kshell_input_opened)
 	{
-		printp_out("KSHELL failed to open input pipe, error was %d\n", input_result);
-		return;
+		const return_t input_result = tinker_open_pipe(
+				&pipe,
+				kshell_dev_name,
+				PIPE_RECEIVE,
+				KSHELL_RX_MESSAGE_BYTES,
+				KSHELL_RX_MESSAGES);
+
+		if (input_result != NO_ERROR)
+		{
+			printp_out("KSHELL failed to open input pipe, error was %d\n", input_result);
+			return;
+		}
 	}
 
 	print_out("Tinker Shell: Ready\n");
@@ -169,7 +203,7 @@ void kshell_start(void)
 	// kshell_object_table();
 	while (running)
 	{
-		char received[KSHELL_RX_MESSAGE_SIZE];
+		char received[KSHELL_RX_BUFFER_SIZE];
 		util_memset(received, 0, sizeof(received));
 		uint32_t bytes_received = 0;
 		if (is_debug_enabled(SHELL))

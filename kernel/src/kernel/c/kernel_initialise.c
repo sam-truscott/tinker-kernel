@@ -248,6 +248,8 @@ void kernel_initialise(void)
 	}
 
 #if defined (KERNEL_SHELL)
+	/* the shell is the lowest priority so only the pipe, not the thread, can catch keys typed while apps run */
+	kernel_assert("kshell input not opened", kshell_open_input(registry, kernel_process) == NO_ERROR);
 	debug_prints(INITIALISATION, "System: Creating kshell\n");
 	proc_create_thread(
 			kernel_process,
