@@ -24,6 +24,7 @@ typedef enum psr_mode
 } psr_mode_t;
 
 #define PSR_MODE_MASK 0x1Fu
+#define PSR_FIQ_MASKED 0x40u
 
 static inline bool_t arm_is_privileged_psr(const uint32_t psr)
 {

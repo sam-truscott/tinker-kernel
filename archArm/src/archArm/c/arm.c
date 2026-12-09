@@ -92,7 +92,7 @@ static void __attribute__((naked)) arm_bootstrap(
 	asm volatile("str r2, [fp, #-16]");
 
 	asm volatile("mrs %r7, cpsr");			/* get cpsr */
-	asm volatile("mov r8, #0xFFFFFF20");	/* blat out the mode and enable interrupts */
+	asm volatile("mov r8, #0xFFFFFF60");	/* blat out the mode and enable IRQ, keeping F (FIQ masked) */
 	asm volatile("and r7, r7, r8");			/* and cpsr and mode wipe */
 	asm volatile("orr r7, r7, #0x10");		/* set the mode */
 	asm volatile("msr cpsr, r7");			/* move the mode into cpsr */
@@ -146,7 +146,8 @@ return_t tgt_initialise_context(
     arm_context->gpr[ARM_FP_REGISTER] = arm_context->sp;
     arm_context->pc = (uint32_t)arm_bootstrap;
     arm_context->lr = 0;
-    arm_context->cpsr = PSR_MODE_USER;
+    /* FIQ stays masked in user mode until the kernel can be pre-empted */
+    arm_context->cpsr = PSR_MODE_USER | PSR_FIQ_MASKED;
 
     if (is_debug_enabled(TARGET))
     {

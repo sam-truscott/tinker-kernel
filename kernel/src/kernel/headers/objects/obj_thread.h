@@ -19,6 +19,7 @@
 
 typedef struct object_thread_t object_thread_t;
 typedef struct registry_t registry_t;
+typedef struct thread_wait_link_t thread_wait_link_t;
 
 typedef char registry_key_t[MAX_SHARED_OBJECT_NAME_LENGTH];
 
@@ -75,6 +76,7 @@ priority_t obj_get_thread_original_priority_ex(object_thread_t * const o);
 
 thread_t * obj_get_thread(const object_thread_t * const o);
 
+/* records a held object, once per count; false if the thread already holds MAX_HELD_SEMAPHORES */
 bool_t obj_thread_add_held(
 		object_thread_t * const o,
 		object_t * const held);
@@ -96,6 +98,11 @@ bool_t obj_thread_remove_held(
 		object_t * const held);
 
 uint32_t obj_thread_held_count(const object_thread_t * const o);
+
+/**
+ * The thread's place in the wait queue it is blocked on, for thread_wait_queue only
+ */
+thread_wait_link_t * obj_thread_get_wait_link(object_thread_t * const o);
 
 /* removes and returns the first object the thread holds, or NULL */
 object_t * obj_thread_take_held(object_thread_t * const o);

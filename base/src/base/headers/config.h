@@ -137,6 +137,23 @@
 #define MAX_SHARED_OBJECT_NAME_LENGTH 64
 
 /**
+ * The maximum number of pipes a pipe may send to, and the same for the
+ * number it may receive from
+ */
+#define MAX_PIPE_PEERS 16
+
+/**
+ * The maximum initial count of a semaphore, and so the most counts of it
+ * that can be held at once
+ */
+#define MAX_SEMAPHORE_COUNT 32
+
+/**
+ * The maximum number of semaphore counts a thread may hold at once
+ */
+#define MAX_HELD_SEMAPHORES 16
+
+/**
  * The maximum number of shared (named) objects a user process may own
  */
 #define MAX_NAMED_OBJECTS_PER_PROCESS 64

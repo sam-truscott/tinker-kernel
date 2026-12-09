@@ -12,6 +12,7 @@
 #include "objects/obj_semaphore.h"
 #include "objects/obj_pipe.h"
 #include "objects/registry.h"
+#include "objects/thread_wait_queue.h"
 #include "objects/object.h"
 #include "objects/object_private.h"
 #include "console/print_out.h"
@@ -20,7 +21,6 @@
 #include "process/process_list.h"
 #include "time/time_manager.h"
 #include "time/alarm_manager.h"
-#include "utils/collections/unbounded_list.h"
 #include "utils/util_memcpy.h"
 #include "utils/util_memset.h"
 
@@ -42,11 +42,18 @@ typedef struct object_thread_t
 	scheduler_t * scheduler;
 	alarm_manager_t * alarm_manager;
 	/* semaphores this thread holds, once per count, so its exit can give them back */
-	list_t * held;
+	object_t * held[MAX_HELD_SEMAPHORES];
+	uint32_t held_count;
+	/* the semaphore wait queue this thread is blocked on */
+	thread_wait_link_t wait_link;
 	/* the registry name this thread is queued on, so its exit can take it back off */
 	registry_t * registry_wait;
 	registry_key_t registry_wait_key;
 } object_thread_internal_t;
+
+static void obj_thread_held_remove_at(
+		object_thread_t * const o,
+		const uint32_t position);
 
 /* a waiting thread isn't on a run queue: it's queued at its new priority when it resumes */
 static void obj_thread_priority_changed(const object_thread_t * const o)
@@ -90,7 +97,9 @@ return_t obj_create_thread(
 			no->alarm_id = 0;
 			no->alarm_pending = false;
 			no->alarm_manager = alarm_manager;
-			no->held = NULL;
+			util_memset(no->held, 0, sizeof(no->held));
+			no->held_count = 0;
+			thread_wait_link_initialise(&no->wait_link);
 			no->registry_wait = NULL;
 			util_memset(no->registry_wait_key, 0, sizeof(no->registry_wait_key));
 
@@ -118,7 +127,6 @@ void obj_delete_thread(object_thread_t * const thread)
 {
 	if (thread)
 	{
-		list_delete(thread->held);
 		mem_free(thread->pool, thread);
 	}
 }
@@ -288,6 +296,7 @@ return_t obj_set_thread_ready(object_thread_t * const o)
 		const thread_state_t state = thread_get_state(o->thread);
 		if (state == THREAD_WAITING)
 		{
+			thread_wait_queue_detach(o);
 			thread_set_state(o->thread, THREAD_READY);
 			thread_set_waiting_on(o->thread, NULL);
 			sch_notify_resume_thread(o->scheduler, o->thread);
@@ -433,35 +442,51 @@ bool_t obj_thread_add_held(
 		object_thread_t * const o,
 		object_t * const held)
 {
-	if (!o)
+	if (!o || o->held_count >= MAX_HELD_SEMAPHORES)
 	{
 		return false;
 	}
-	if (!o->held)
-	{
-		o->held = list_create(o->pool);
-	}
-	return list_add(o->held, held);
+	o->held[o->held_count] = held;
+	o->held_count++;
+	return true;
 }
 
 bool_t obj_thread_remove_held(
 		object_thread_t * const o,
 		object_t * const held)
 {
-	return o ? list_remove_item(o->held, held) : false;
+	if (!o)
+	{
+		return false;
+	}
+	for (uint32_t index = 0 ; index < o->held_count ; index++)
+	{
+		if (o->held[index] == held)
+		{
+			obj_thread_held_remove_at(o, index);
+			return true;
+		}
+	}
+	return false;
 }
 
 uint32_t obj_thread_held_count(const object_thread_t * const o)
 {
-	return o ? list_size(o->held) : 0;
+	return o ? o->held_count : 0;
+}
+
+thread_wait_link_t * obj_thread_get_wait_link(object_thread_t * const o)
+{
+	return o ? &o->wait_link : NULL;
 }
 
 object_t * obj_thread_take_held(object_thread_t * const o)
 {
 	object_t * held = NULL;
-	if (o && list_get(o->held, 0, &held))
+	if (o && o->held_count > 0)
 	{
-		list_remove(o->held, 0);
+		held = o->held[0];
+		obj_thread_held_remove_at(o, 0);
 	}
 	return held;
 }
@@ -540,4 +565,17 @@ void obj_thread_clear_registry_wait(object_thread_t * const o)
 		o->registry_wait = NULL;
 		util_memset(o->registry_wait_key, 0, sizeof(o->registry_wait_key));
 	}
+}
+
+/* keeps the order of the rest, so the first one held is still the first */
+static void obj_thread_held_remove_at(
+		object_thread_t * const o,
+		const uint32_t position)
+{
+	for (uint32_t index = position + 1 ; index < o->held_count ; index++)
+	{
+		o->held[index - 1] = o->held[index];
+	}
+	o->held_count--;
+	o->held[o->held_count] = NULL;
 }

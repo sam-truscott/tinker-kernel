@@ -313,7 +313,9 @@ These are the things I need to address in a rough order:
   * Open: the registry waiting map is bounded only by live threads - many threads each waiting on a distinct unregistered name can fill it and make other pipe opens fail with out-of-memory; a per-process thread or waiter limit would cap it
 * Kernel: Heap allocation on IPC hot paths - unbounded latency and OOM inside the kernel (unchecked)
   * Done: the scheduler no longer allocates (per-priority ready queues are linked through `thread_t`, with a bitmap of non-empty priorities) and alarms are a fixed array in `alarm_manager_t`
-  * Open: pipe messages (`obj_pipe_send_message`, including the `PIPE_INTC` path from interrupt context, and the iterator around `obj_pipe.c:550`) and semaphore owner queues still allocate list nodes
+  * Done: pipes - a pipe's readers and senders are fixed arrays of `MAX_PIPE_PEERS` (16), so `obj_pipe_send_message` (including the `PIPE_INTC` path from interrupt context) no longer allocates or builds an iterator; a link that doesn't fit is refused with `PIPE_TOO_MANY_PEERS`, leaving both pipes as they were
+  * Done: semaphores - waiters are an intrusive FIFO linked through the thread (`thread_wait_link_t`), holders are an array of `MAX_SEMAPHORE_COUNT` (32) allocated once with the semaphore (the initial count may not exceed it), and a thread's held list is an array of `MAX_HELD_SEMAPHORES` (16). Taking, blocking, giving back, hand-over and exit allocate nothing; a thread already at its limit is refused with `SEMAPHORE_TOO_MANY_HELD` before it takes or queues, so a count handed to a waiter always has room
+  * Open: the registry waiting map and the remaining list/queue users (see the collections below) still allocate
   * The collections (list, queue, stack, hashed_map) are heap-only; they have no pre-allocation option
   * Threads are dequeued from the scheduler before they are freed (asserted in `thread_exit`). If a thread could ever outlive its scheduler links, the fallback is a kernel-owned `sched_node_t` array indexed by thread slot; it isn't built
 * Arch: Floating point / SIMD is implemented for the Pi 1 and Pi 2 (lazy per-thread switching with `fp_owner`, zeroed on every ownership change, FP block beside `tgt_context_t`; the kernel stays soft-float and `scripts/check-kernel-soft-float.sh` checks it - see "Floating point"). What is left:
@@ -326,7 +328,7 @@ These are the things I need to address in a rough order:
 ## Smaller follow-ups
 
 * Arch: Reset and reserved exceptions taken in a privileged mode don't panic - only aborts (`bsp_abort`) and undefined instructions check the mode, so a kernel fault of those kinds is treated like a user one
-* Arch: Every exception mode (FIQ, IRQ, undefined, abort, SVC) uses the same stack (`__ivtse` in `boot.S`/`boot2.S`), so an exception taken while another mode is still on that stack overwrites it
+* Arch: Every exception mode (FIQ, IRQ, undefined, abort, SVC) uses the same stack (`__ivtse` in `boot.S`/`boot2.S`), so an exception taken while another mode is still on that stack overwrites it. FIQ is masked at boot and the BSPs assert it stays masked, because the kernel isn't re-entrant from FIQ (the pipe and semaphore code assumes only IRQ and syscalls reach it); using FIQ would need that assumption revisited. The FIQ stub in `arm_vec.c` also saves the FIQ-banked r8-r12 rather than the interrupted mode's registers and goes through the IRQ path, so it needs reworking before any FIQ source is enabled
 * Arch: AArch64 vectors are still at address 0 - page 0 is unmapped on 32-bit ARM, the AArch64 port needs the same (`VBAR_EL1` pointing at a kernel-only page)
 * Kernel: `mem_init_memory_pool` ignores the result of `create_mspace_with_base` and always returns true, so a pool too small for its header is used anyway
 * Kernel: Syscalls cast priorities to 8 bits (`priority_t`) before the ceiling check, so an out-of-range value silently becomes a different priority instead of `PARAMETERS_OUT_OF_RANGE`
@@ -410,11 +412,15 @@ Proceses are used as the container that stores everything related to the process
 ## Pipes (messaging inc. interrupts)
 Pipes are used to send messages between processes and can register as interrupt handlers. They can be created as senders, receivers or both. Their width (message size) and depth (message count) are predefined. When multipled together, and aligned, it equals the amount of memory requred.
 
+A pipe keeps its peers (the readers it sends to, the senders that send to it) in fixed arrays of `MAX_PIPE_PEERS` (16) in the order they were linked, so sending never allocates. Opening a pipe that would take any pipe over that limit fails with `PIPE_TOO_MANY_PEERS` and changes nothing.
+
 Once a message has been read by the application, it must be acknowledged. This is because the read gets a pointer to the buffer and the acknowledment frees that memory so another can write into it.
 
 There's a built in Pipe in the kernel called 'in' which can be used to read characters from the character input device (like a UART or keyboard). Its access is chosen by the BSP (`UART_INPUT_ACCESS`), see the registry below.
 ## Semaphores
-Nothing special here. Support priority inheritance.
+Support priority inheritance. Waiters queue first come, first served through links in the thread, and a semaphore records who holds it in an array of `MAX_SEMAPHORE_COUNT` (32) in the order they took it: the initial count can't exceed that, and priority inheritance boosts the first holder. A thread holds at most `MAX_HELD_SEMAPHORES` (16) counts; taking or waiting for one more fails with `SEMAPHORE_TOO_MANY_HELD`, as the room is checked when the thread blocks so being handed a count can't fail.
+
+A thread waits on one thing at a time (a semaphore, a registry name or a sleep), and the wake-up paths rely on it: for example the sleep alarm doesn't dequeue the thread from a semaphore. Any new blocking call must refuse a thread that is already waiting.
 ## Shared Memory
 Nothing special here.
 ## Timers

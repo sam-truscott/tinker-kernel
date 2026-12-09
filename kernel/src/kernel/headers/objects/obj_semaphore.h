@@ -53,6 +53,9 @@ uint32_t obj_get_sema_count(const object_sema_t * const sema);
 
 uint32_t obj_get_sema_alloc(const object_sema_t * const sema);
 
+/* used by the kernel tests */
+uint32_t obj_get_sema_holder_count(const object_sema_t * const sema);
+
 priority_t obj_get_sema_highest_priority(const object_sema_t * const sema);
 
 #endif /* OBJ_SEMAPHORE_H_ */

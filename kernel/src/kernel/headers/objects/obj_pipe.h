@@ -73,6 +73,32 @@ uint32_t obj_pipe_get_total_messages(const object_pipe_t * const pipe);
 
 uint32_t obj_pipe_get_free_messages(const object_pipe_t * const pipe);
 
+/**
+ * The number of pipes this one sends to (used by the kernel tests)
+ */
+uint32_t obj_pipe_get_reader_count(const object_pipe_t * const pipe);
+
+/**
+ * The pipe this one sends to at the index, in link order, or NULL if there
+ * isn't one (used by the kernel tests)
+ */
+object_pipe_t * obj_pipe_get_reader(
+		const object_pipe_t * const pipe,
+		const uint32_t index);
+
+/**
+ * The number of pipes this one receives from (used by the kernel tests)
+ */
+uint32_t obj_pipe_get_sender_count(const object_pipe_t * const pipe);
+
+/**
+ * The pipe this one receives from at the index, in link order, or NULL if
+ * there isn't one (used by the kernel tests)
+ */
+object_pipe_t * obj_pipe_get_sender(
+		const object_pipe_t * const pipe,
+		const uint32_t index);
+
 uint32_t obj_pipe_get_msg_size(const object_pipe_t * const pipe);
 
 uint32_t obj_pipe_get_read_msg_pos(const object_pipe_t * const pipe);
