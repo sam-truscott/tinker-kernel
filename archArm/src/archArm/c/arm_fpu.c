@@ -159,10 +159,10 @@ static void arm_fpu_print(void)
 {
 	if (fpu_double_registers == 0)
 	{
-		print_out("FPU: none\n");
+		debug_prints(TARGET, "FPU: none\n");
 		return;
 	}
-	printp_out("FPU: vfp, %d double registers\n", fpu_double_registers);
+	debug_print(TARGET, "FPU: vfp, %d double registers\n", fpu_double_registers);
 }
 
 static uint32_t arm_fpu_detect_double_registers(void);

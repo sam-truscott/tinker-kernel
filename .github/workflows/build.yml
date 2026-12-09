@@ -134,7 +134,6 @@ jobs:
             local apps=("$LOADER_APP" "$NEWLIB_SOFT_APP" "$WRITE_CODE_APP" "$EXEC_HEAP_APP" "$SHARED_PAGE_APP" "$FP_APP" "$UNDEFINED_APP"
               "$FP_PROCESS_APP" "$FP_PROCESS_LATE_APP")
             local fail='nx-test: FAILED, wrote to code|fp-trap-test: FAILED|undef-test: FAILED|fp test FAILED'
-            local fpu_line='FPU: vfp, 16 double registers'
             local machine_checks=('fp-trap-test: process early passed d0-d15' 'fp-trap-test: process late passed d0-d15')
             if [ "$machine" = raspi2b ]; then
               # the Pi 2 newlib app uses the FPU; the NEON builds only run where there are d16-d31
@@ -144,14 +143,13 @@ jobs:
               apps[8]=$FP_PROCESS_NEON_LATE_APP
               apps+=("$FP_NEON_APP")
               fail='FAILED'
-              fpu_line='FPU: vfp, 32 double registers'
               machine_checks=('nx-test: running code from the heap' 'Prefetch sp=.*status=\[[df]\]' 'Fatal Fault: process: elfExecHeapTest'
                 'fp-trap-test: passed d0-d31' 'fp-trap-test: timer preemption passed d0-d31'
                 'fp-trap-test: process early passed d0-d31' 'fp-trap-test: process late passed d0-d31')
             fi
             java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
             BOOT_FAIL_REGEX=$fail scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
-              "$fpu_line" ': hello world$' 'hello world from newlib' 'malloc test passed' "$newlib_fp_line" \
+              ': hello world$' 'hello world from newlib' 'malloc test passed' "$newlib_fp_line" \
               'nx-test: shared page ok' \
               'nx-test: writing to code' 'Data Abort .*status=\[80[df]\]' 'Fatal Fault: process: elfWriteCodeTest' \
               'fp-trap-test: passed d0-d15' 'fp-trap-test: timer preemption passed d0-d15' \
@@ -167,15 +165,13 @@ jobs:
             echo "::group::$kernel on $machine, threads ending as the FPU owner (alone)"
             local app=$FP_EXIT_APP
             local registers=d0-d15
-            local fpu_line='FPU: vfp, 16 double registers'
             if [ "$machine" = raspi2b ]; then
               app=$FP_EXIT_NEON_APP
               registers=d0-d31
-              fpu_line='FPU: vfp, 32 double registers'
             fi
             java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "$app"
             BOOT_FAIL_REGEX='FAILED' scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
-              "$fpu_line" "fp-trap-test: thread exit while owner passed $registers"
+              "fp-trap-test: thread exit while owner passed $registers"
             echo "::endgroup::"
           }
           boot armRaspPi2/debug/armRaspPi2 raspi2b
