@@ -45,7 +45,7 @@ typedef struct object_thread_t
 	list_t * held;
 	/* the registry name this thread is queued on, so its exit can take it back off */
 	registry_t * registry_wait;
-	char registry_wait_key[MAX_SHARED_OBJECT_NAME_LENGTH];
+	registry_key_t registry_wait_key;
 } object_thread_internal_t;
 
 /* a waiting thread isn't on a run queue: it's queued at its new priority when it resumes */
@@ -514,12 +514,12 @@ return_t obj_thread_sleep(object_thread_t * const o, const tinker_time_t * const
 void obj_thread_set_registry_wait(
 		object_thread_t * const o,
 		registry_t * const reg,
-		const char * const key)
+		const registry_key_t * const key)
 {
 	if (o && reg && key)
 	{
 		o->registry_wait = reg;
-		util_memcpy(o->registry_wait_key, key, sizeof(o->registry_wait_key));
+		util_memcpy(o->registry_wait_key, *key, sizeof(o->registry_wait_key));
 	}
 }
 
@@ -528,9 +528,9 @@ registry_t * obj_thread_get_registry_wait(const object_thread_t * const o)
 	return o ? o->registry_wait : NULL;
 }
 
-const char * obj_thread_get_registry_wait_key(const object_thread_t * const o)
+const registry_key_t * obj_thread_get_registry_wait_key(const object_thread_t * const o)
 {
-	return o ? o->registry_wait_key : NULL;
+	return o ? &o->registry_wait_key : NULL;
 }
 
 void obj_thread_clear_registry_wait(object_thread_t * const o)

@@ -15,6 +15,7 @@
 #include "utils/collections/unbounded_queue.h"
 #include "utils/hash/basic_hashes.h"
 #include "console/print_out.h"
+#include "kernel_assert.h"
 
 typedef struct registry_entry
 {
@@ -22,8 +23,6 @@ typedef struct registry_entry
 	object_number_t objno;
 	tinker_object_access_t access;
 } registry_entry_t;
-
-typedef char registry_key_t[MAX_SHARED_OBJECT_NAME_LENGTH];
 
 typedef struct registry_t
 {
@@ -52,7 +51,8 @@ static void registry_discard_empty_queue(
 {
 	if (queue_size(queue) == 0)
 	{
-		map_remove(reg->registry_waiting_map, key);
+		const bool_t removed = map_remove(reg->registry_waiting_map, key);
+		kernel_assert("Registry: an empty wait queue should have been in the map", removed);
 		queue_delete(queue);
 	}
 }
@@ -246,7 +246,7 @@ return_t registry_wait_for(
 		registry_discard_empty_queue(reg, key, queue);
 		return blocked;
 	}
-	obj_thread_set_registry_wait(thread, reg, key);
+	obj_thread_set_registry_wait(thread, reg, &key);
 	return NO_ERROR;
 }
 
@@ -257,8 +257,14 @@ void registry_thread_exit(object_thread_t * const thread)
 	{
 		return;
 	}
+	const registry_key_t * const recorded = obj_thread_get_registry_wait_key(thread);
+	if (!recorded)
+	{
+		obj_thread_clear_registry_wait(thread);
+		return;
+	}
 	registry_key_t key;
-	util_memcpy(key, obj_thread_get_registry_wait_key(thread), sizeof(key));
+	util_memcpy(key, *recorded, sizeof(key));
 	queue_t * queue = NULL;
 	if (map_get(reg->registry_waiting_map, key, (void*)(&queue)) && queue)
 	{
@@ -361,7 +367,8 @@ static void registry_wake_waiters(
 		return;
 	}
 	/* detach the queue first so nothing woken can queue itself on it */
-	map_remove(reg->registry_waiting_map, key);
+	const bool_t removed = map_remove(reg->registry_waiting_map, key);
+	kernel_assert("Registry: the wait queue should have been in the map", removed);
 	const uint32_t waiters = queue_size(queue);
 	for (uint32_t waiter = 0 ; waiter < waiters ; waiter++)
 	{

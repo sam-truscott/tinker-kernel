@@ -10,6 +10,7 @@
 #define OBJ_THREAD_H_
 
 #include "tinker_api_time.h"
+#include "config.h"
 #include "objects/object.h"
 #include "objects/object_table.h"
 #include "process/thread.h"
@@ -18,6 +19,8 @@
 
 typedef struct object_thread_t object_thread_t;
 typedef struct registry_t registry_t;
+
+typedef char registry_key_t[MAX_SHARED_OBJECT_NAME_LENGTH];
 
 return_t obj_create_thread(
 		mem_pool_info_t * const pool,
@@ -80,11 +83,11 @@ bool_t obj_thread_add_held(
 void obj_thread_set_registry_wait(
 		object_thread_t * const o,
 		registry_t * const reg,
-		const char * const key);
+		const registry_key_t * const key);
 
 registry_t * obj_thread_get_registry_wait(const object_thread_t * const o);
 
-const char * obj_thread_get_registry_wait_key(const object_thread_t * const o);
+const registry_key_t * obj_thread_get_registry_wait_key(const object_thread_t * const o);
 
 void obj_thread_clear_registry_wait(object_thread_t * const o);
 
