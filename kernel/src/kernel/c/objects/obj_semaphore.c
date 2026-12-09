@@ -71,17 +71,36 @@ static void sema_inherit_priority(
 
 static void sema_hand_over(object_sema_t * const sema);
 
-static void sema_holders_remove_at(
-		object_sema_t * const sema,
-		const uint32_t position);
-
 static bool_t sema_holders_remove(
 		object_sema_t * const sema,
 		const object_thread_t * const thread);
 
+/* a holder is in the list once per count it holds, in the order it took them */
+static void sema_holders_remove_at(
+		object_sema_t * const sema,
+		const uint32_t position)
+{
+	for (uint32_t index = position + 1 ; index < sema->data.owner.holder_count ; index++)
+	{
+		sema->data.owner.holders[index - 1] = sema->data.owner.holders[index];
+	}
+	sema->data.owner.holder_count--;
+	sema->data.owner.holders[sema->data.owner.holder_count] = NULL;
+}
+
+/* can't fail: there are never more holders than counts, and obj_get_semaphore made room in the thread's held list */
 static void sema_take(
 		object_sema_t * const sema,
-		object_thread_t * const thread);
+		object_thread_t * const thread)
+{
+	kernel_assert("semaphore holders are full\n", sema->data.owner.holder_count < MAX_SEMAPHORE_COUNT);
+	sema->data.owner.holders[sema->data.owner.holder_count] = thread;
+	sema->data.owner.holder_count++;
+	const bool_t held = obj_thread_add_held(thread, (object_t*)sema);
+	kernel_assert("thread held list is full\n", held);
+	sema->data.owner.sem_count--;
+	sema->data.owner.sem_alloc++;
+}
 
 /* a link's owner is always live: deleting the owner deletes its links */
 static object_sema_t * sema_owner_of(object_sema_t * const sema)
@@ -582,19 +601,6 @@ static void sema_hand_over(object_sema_t * const sema)
 	}
 }
 
-/* a holder is in the list once per count it holds, in the order it took them */
-static void sema_holders_remove_at(
-		object_sema_t * const sema,
-		const uint32_t position)
-{
-	for (uint32_t index = position + 1 ; index < sema->data.owner.holder_count ; index++)
-	{
-		sema->data.owner.holders[index - 1] = sema->data.owner.holders[index];
-	}
-	sema->data.owner.holder_count--;
-	sema->data.owner.holders[sema->data.owner.holder_count] = NULL;
-}
-
 /* removes the first count the thread holds, keeping the order of the rest */
 static bool_t sema_holders_remove(
 		object_sema_t * const sema,
@@ -609,18 +615,4 @@ static bool_t sema_holders_remove(
 		}
 	}
 	return false;
-}
-
-/* can't fail: there are never more holders than counts, and obj_get_semaphore made room in the thread's held list */
-static void sema_take(
-		object_sema_t * const sema,
-		object_thread_t * const thread)
-{
-	kernel_assert("semaphore holders are full\n", sema->data.owner.holder_count < MAX_SEMAPHORE_COUNT);
-	sema->data.owner.holders[sema->data.owner.holder_count] = thread;
-	sema->data.owner.holder_count++;
-	const bool_t held = obj_thread_add_held(thread, (object_t*)sema);
-	kernel_assert("thread held list is full\n", held);
-	sema->data.owner.sem_count--;
-	sema->data.owner.sem_alloc++;
 }

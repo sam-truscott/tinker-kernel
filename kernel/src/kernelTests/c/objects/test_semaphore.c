@@ -316,10 +316,10 @@ static object_thread_t * new_thread(
 /* what obj_process_thread_exit does, without exiting the process after its last thread */
 static void exit_thread(object_thread_t * const thread)
 {
-	thread_t * const t = obj_get_thread(thread);
-	process_t * const process = thread_get_parent(t);
+	thread_t * const exiting = obj_get_thread(thread);
+	process_t * const process = thread_get_parent(exiting);
 	const object_number_t oid = obj_thread_get_oid(thread);
-	process_thread_exit(process, t);
+	process_thread_exit(process, exiting);
 	obj_remove_object(process_get_object_table(process), oid);
 	obj_exit_thread(thread);
 }
