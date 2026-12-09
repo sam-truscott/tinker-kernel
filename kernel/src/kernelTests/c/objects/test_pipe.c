@@ -205,6 +205,55 @@ void test_pipe(void)
 	kernel_assert("message should be received",
 			obj_pipe_receive_message(rx, rx_thread, virt, virt + SIZE_OFFSET, 8, false) == NO_ERROR);
 
+	/* one send reaches every receiver, and a full receiver is skipped while the others still get it */
+	object_number_t first_oid = INVALID_OBJECT_ID;
+	object_number_t second_oid = INVALID_OBJECT_ID;
+	kernel_assert("first receiver should open",
+			obj_open_pipe(reg, receiver, rx_thread, &first_oid, "tx", PIPE_RECEIVE, 4, 1) == NO_ERROR);
+	kernel_assert("second receiver should open",
+			obj_open_pipe(reg, receiver, rx_thread, &second_oid, "tx", PIPE_RECEIVE, 4, 1) == NO_ERROR);
+	object_number_t third_oid = INVALID_OBJECT_ID;
+	kernel_assert("third receiver should open",
+			obj_open_pipe(reg, receiver, rx_thread, &third_oid, "tx", PIPE_RECEIVE, 4, 1) == NO_ERROR);
+	object_pipe_t * const first = pipe_object(receiver, first_oid);
+	object_pipe_t * const second = pipe_object(receiver, second_oid);
+	object_pipe_t * const third = pipe_object(receiver, third_oid);
+	object_pipe_t * const multi_send = pipe_object(sender, tx_oid);
+	kernel_assert("message should send to all three",
+			obj_pipe_send_message(multi_send, NULL, PIPE_TX_SEND_ALL, message, 4, false) == NO_ERROR);
+	kernel_assert("first should have the message", obj_pipe_get_free_messages(first) == 0);
+	kernel_assert("second should have the message", obj_pipe_get_free_messages(second) == 0);
+	kernel_assert("third should have the message", obj_pipe_get_free_messages(third) == 0);
+	kernel_assert("first should drain",
+			obj_pipe_receive_message(first, rx_thread, virt, virt + SIZE_OFFSET, 4, false) == NO_ERROR);
+	kernel_assert("third should drain",
+			obj_pipe_receive_message(third, rx_thread, virt, virt + SIZE_OFFSET, 4, false) == NO_ERROR);
+	util_memset(message, PAYLOAD + 1, sizeof(message));
+	kernel_assert("a full receiver should block a send to all",
+			obj_pipe_send_message(multi_send, NULL, PIPE_TX_SEND_ALL, message, 4, false) == PIPE_RECEIVERS_FULL);
+	kernel_assert("a refused send should not reach first", obj_pipe_get_free_messages(first) == 1);
+	kernel_assert("a refused send should not reach second", obj_pipe_get_free_messages(second) == 0);
+	kernel_assert("a refused send should not reach third", obj_pipe_get_free_messages(third) == 1);
+	kernel_assert("send to available should succeed",
+			obj_pipe_send_message(multi_send, NULL, PIPE_TX_SEND_AVAILABLE, message, 4, false) == NO_ERROR);
+	kernel_assert("first should have the new message", obj_pipe_get_free_messages(first) == 0);
+	kernel_assert("second should still be full", obj_pipe_get_free_messages(second) == 0);
+	kernel_assert("third should have the new message past the full receiver", obj_pipe_get_free_messages(third) == 0);
+	util_memset(bytes, FILL, SIZE_OFFSET);
+	kernel_assert("second should be received",
+			obj_pipe_receive_message(second, rx_thread, virt, virt + SIZE_OFFSET, 4, false) == NO_ERROR);
+	kernel_assert("second should keep its old message", bytes[0] == PAYLOAD);
+	kernel_assert("first new message should be received",
+			obj_pipe_receive_message(first, rx_thread, virt, virt + SIZE_OFFSET, 4, false) == NO_ERROR);
+	kernel_assert("first should hold the new message", bytes[0] == PAYLOAD + 1);
+	util_memset(bytes, FILL, SIZE_OFFSET);
+	kernel_assert("third new message should be received",
+			obj_pipe_receive_message(third, rx_thread, virt, virt + SIZE_OFFSET, 4, false) == NO_ERROR);
+	kernel_assert("third should hold the new message", bytes[0] == PAYLOAD + 1);
+	delete_pipe(receiver, first_oid);
+	delete_pipe(receiver, second_oid);
+	delete_pipe(receiver, third_oid);
+
 	kernel_assert("receive should block",
 			obj_pipe_receive_message(rx, rx_thread, virt, virt + SIZE_OFFSET, 8, true) == NO_ERROR);
 	delete_pipe(receiver, rx_oid);

@@ -568,22 +568,20 @@ return_t obj_pipe_send_message(
 
 	if (result == NO_ERROR)
 	{
-		list_it_t * it = list_it_create(pipe->tx_data.readers);
-		object_pipe_t * receiver = NULL;
-
-		const bool_t has_any_receivers = list_it_get(it, &receiver);
-		if (has_any_receivers)
+		const uint32_t count = list_size(pipe->tx_data.readers);
+		if (count > 0)
 		{
 			debug_prints(PIPE_TRACE, "PipeW: There are receivers waiting\n");
-			while (receiver)
+		}
+		for (uint32_t index = 0; index < count; index++)
+		{
+			object_pipe_t * receiver = NULL;
+			if (list_get(pipe->tx_data.readers, index, &receiver) && receiver)
 			{
 				/* skips receivers that are full */
 				pipe_receive_message(receiver, message, message_size);
-				list_it_next(it, &receiver);
 			}
 		}
-
-		list_it_delete(it);
 	}
 
 	return result;
