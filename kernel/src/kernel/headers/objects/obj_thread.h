@@ -17,6 +17,7 @@
 #include "time/alarm_manager.h"
 
 typedef struct object_thread_t object_thread_t;
+typedef struct registry_t registry_t;
 
 return_t obj_create_thread(
 		mem_pool_info_t * const pool,
@@ -74,6 +75,18 @@ thread_t * obj_get_thread(const object_thread_t * const o);
 bool_t obj_thread_add_held(
 		object_thread_t * const o,
 		object_t * const held);
+
+/* records the registry name a thread is queued on so its exit can dequeue it */
+void obj_thread_set_registry_wait(
+		object_thread_t * const o,
+		registry_t * const reg,
+		const char * const key);
+
+registry_t * obj_thread_get_registry_wait(const object_thread_t * const o);
+
+const char * obj_thread_get_registry_wait_key(const object_thread_t * const o);
+
+void obj_thread_clear_registry_wait(object_thread_t * const o);
 
 bool_t obj_thread_remove_held(
 		object_thread_t * const o,
