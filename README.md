@@ -330,6 +330,7 @@ These are the things I need to address in a rough order:
 * utilBuilder: App names are written as US-ASCII, so a non-ASCII name becomes `?`; duplicate names aren't detected; a Windows style path on Linux isn't reduced to its file name; `PayloadTest` takes `ENTRY_SIZE` from `Payload` so a wrong constant isn't caught (hard-code 36), and it doesn't check the name padding is all zero or a non-ASCII name
 * CI: The boot checks match the abort line and the `Fatal Fault: process: <app>` line separately, so another process's permission abort satisfies the first; matching the pair across lines would tie them together
 * Apps: `elfNxTest/linker.ld` has no rule for `.ARM.exidx`/`.eh_frame` (orphans if a release build emits them), `elfLoaderTest/linker.ld` only matches `*(.data.*)` so a plain `.data` would be an orphan, and the `elfNxTest` apps are only built for `tinkerArm6`
+* Apps: the `elfFp*Test` apps don't build in release (`-Werror=inline` in `fp_test_common.h`); CI only builds the apps in debug, so build them in release too once fixed
 
 ## Longer term
 
