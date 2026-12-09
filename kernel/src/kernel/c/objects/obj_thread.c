@@ -250,6 +250,10 @@ return_t obj_set_thread_waiting(
 			thread_set_waiting_on(o->thread, waiting_on);
 			sch_notify_pause_thread(o->scheduler, o->thread);
 		}
+		else
+		{
+			result = OBJECT_IN_INVALID_STATE;
+		}
 	}
 	else
 	{

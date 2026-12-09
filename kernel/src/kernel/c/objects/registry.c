@@ -238,8 +238,15 @@ return_t registry_wait_for(
 		registry_discard_empty_queue(reg, key, queue);
 		return OUT_OF_MEMORY;
 	}
+	/* a registry waiter is marked as waiting on itself so it never looks like it waits on nothing */
+	const return_t blocked = obj_set_thread_waiting(thread, (const object_t*)thread);
+	if (blocked != NO_ERROR)
+	{
+		queue_remove(queue, thread);
+		registry_discard_empty_queue(reg, key, queue);
+		return blocked;
+	}
 	obj_thread_set_registry_wait(thread, reg, key);
-	obj_set_thread_waiting(thread, NULL);
 	return NO_ERROR;
 }
 
