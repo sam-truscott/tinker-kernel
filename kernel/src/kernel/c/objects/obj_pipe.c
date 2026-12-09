@@ -86,6 +86,14 @@ static return_t pipe_copy_to_user(
 
 static void pipe_unlink(object_pipe_t * const pipe);
 
+static bool_t pipe_link(
+		object_pipe_t * const pipe,
+		object_pipe_t * const other);
+
+static bool_t pipe_can_send_to_all(
+		const object_pipe_t * const pipe,
+		const uint32_t message_size);
+
 static void pipe_peers_remove(
 		object_pipe_t ** const peers,
 		uint32_t * const count,
@@ -294,48 +302,6 @@ static void pipe_destroy(object_pipe_t * const pipe)
 	object_table_t * const table = process_get_object_table(pipe->process);
 	obj_delete_pipe(pipe);
 	obj_remove_object(table, oid);
-}
-
-/* all or nothing: a link that doesn't fit leaves both pipes as they were */
-static bool_t pipe_link(object_pipe_t * const pipe, object_pipe_t * const other)
-{
-	const bool_t sends = pipe_is_sender(pipe) && pipe_is_receiver(other);
-	const bool_t receives = pipe_is_receiver(pipe) && pipe_is_sender(other);
-	const bool_t sends_fit = !sends
-			|| (pipe->tx_data.reader_count < MAX_PIPE_PEERS && other->rx_data.sender_count < MAX_PIPE_PEERS);
-	const bool_t receives_fit = !receives
-			|| (pipe->rx_data.sender_count < MAX_PIPE_PEERS && other->tx_data.reader_count < MAX_PIPE_PEERS);
-	if (!sends_fit || !receives_fit)
-	{
-		return false;
-	}
-	if (sends)
-	{
-		pipe_peers_add(pipe->tx_data.readers, &pipe->tx_data.reader_count, other);
-		pipe_peers_add(other->rx_data.senders, &other->rx_data.sender_count, pipe);
-	}
-	if (receives)
-	{
-		pipe_peers_add(pipe->rx_data.senders, &pipe->rx_data.sender_count, other);
-		pipe_peers_add(other->tx_data.readers, &other->tx_data.reader_count, pipe);
-	}
-	return true;
-}
-
-/* a full receiver notifies its senders when it has space: each reader's senders always contain this pipe */
-static bool_t pipe_can_send_to_all(
-		const object_pipe_t * const pipe,
-		const uint32_t message_size)
-{
-	for (uint32_t index = 0 ; index < pipe->tx_data.reader_count ; index++)
-	{
-		if (!pipe_can_receive(pipe->tx_data.readers[index], message_size))
-		{
-			return false;
-		}
-	}
-	// if there's no one to send to then in pub/sub we're good
-	return true;
 }
 
 return_t obj_create_pipe(
@@ -948,4 +914,48 @@ static return_t pipe_create_object(
 	no->rx_data.write_msg_ptr = no->memory;
 	*pipe = no;
 	return NO_ERROR;
+}
+
+/* all or nothing: a link that doesn't fit leaves both pipes as they were */
+static bool_t pipe_link(
+		object_pipe_t * const pipe,
+		object_pipe_t * const other)
+{
+	const bool_t sends = pipe_is_sender(pipe) && pipe_is_receiver(other);
+	const bool_t receives = pipe_is_receiver(pipe) && pipe_is_sender(other);
+	const bool_t sends_fit = !sends
+			|| (pipe->tx_data.reader_count < MAX_PIPE_PEERS && other->rx_data.sender_count < MAX_PIPE_PEERS);
+	const bool_t receives_fit = !receives
+			|| (pipe->rx_data.sender_count < MAX_PIPE_PEERS && other->tx_data.reader_count < MAX_PIPE_PEERS);
+	if (!sends_fit || !receives_fit)
+	{
+		return false;
+	}
+	if (sends)
+	{
+		pipe_peers_add(pipe->tx_data.readers, &pipe->tx_data.reader_count, other);
+		pipe_peers_add(other->rx_data.senders, &other->rx_data.sender_count, pipe);
+	}
+	if (receives)
+	{
+		pipe_peers_add(pipe->rx_data.senders, &pipe->rx_data.sender_count, other);
+		pipe_peers_add(other->tx_data.readers, &other->tx_data.reader_count, pipe);
+	}
+	return true;
+}
+
+/* a full receiver notifies its senders when it has space: each reader's senders always contain this pipe */
+static bool_t pipe_can_send_to_all(
+		const object_pipe_t * const pipe,
+		const uint32_t message_size)
+{
+	for (uint32_t index = 0 ; index < pipe->tx_data.reader_count ; index++)
+	{
+		if (!pipe_can_receive(pipe->tx_data.readers[index], message_size))
+		{
+			return false;
+		}
+	}
+	// if there's no one to send to then in pub/sub we're good
+	return true;
 }
