@@ -522,6 +522,37 @@ static void test_send_receive_peers(
 	}
 	delete_pipe(sender, hub_oid);
 
+	/* the other way: the hub has room to send but no room for another sender */
+	object_number_t full_oid = INVALID_OBJECT_ID;
+	kernel_assert("send-receive full hub should be created",
+			obj_create_pipe(reg, sender, &full_oid, "sr-full", PIPE_SEND_RECEIVE, MESSAGE_SIZE, 1, OBJECT_ACCESS_PUBLIC) == NO_ERROR);
+	object_pipe_t * const full_hub = pipe_object(sender, full_oid);
+	for (uint32_t index = 0 ; index < MAX_PIPE_PEERS ; index++)
+	{
+		peers[index] = open_peer(reg, receiver, "sr-full", PIPE_SEND, &oids[index]);
+	}
+	kernel_assert("the full hub should receive from every peer", obj_pipe_get_sender_count(full_hub) == MAX_PIPE_PEERS);
+	kernel_assert("the full hub should have no readers", obj_pipe_get_reader_count(full_hub) == 0);
+	const mem_t full_pool_before = mem_get_allocd_size(pool);
+	const uint32_t full_pages_before = mem_pages_used(pages);
+	const uint32_t full_objects_before = object_count(receiver);
+	extra_oid = INVALID_OBJECT_ID;
+	kernel_assert("a send-receive open should be refused when the hub's senders are full",
+			obj_open_pipe(reg, receiver, main_thread_object(receiver), &extra_oid, "sr-full", PIPE_SEND_RECEIVE, MESSAGE_SIZE, 1)
+			== PIPE_TOO_MANY_PEERS);
+	kernel_assert("the full hub should still have all its senders", obj_pipe_get_sender_count(full_hub) == MAX_PIPE_PEERS);
+	kernel_assert("the full hub should still have no readers", obj_pipe_get_reader_count(full_hub) == 0);
+	kernel_assert("a refused full open should leave no pool memory", mem_get_allocd_size(pool) == full_pool_before);
+	kernel_assert("a refused full open should leave no ring", mem_pages_used(pages) == full_pages_before);
+	kernel_assert("a refused full open should leave no object", object_count(receiver) == full_objects_before);
+	for (uint32_t index = 0 ; index < MAX_PIPE_PEERS ; index++)
+	{
+		kernel_assert("a sending peer should still have only the hub", obj_pipe_get_reader_count(peers[index]) == 1);
+		kernel_assert("a sending peer should have no senders", obj_pipe_get_sender_count(peers[index]) == 0);
+		delete_pipe(receiver, oids[index]);
+	}
+	delete_pipe(sender, full_oid);
+
 	/* deleting either end of a pair clears both of its arrays on the other */
 	object_number_t first_oid = INVALID_OBJECT_ID;
 	object_number_t second_oid = INVALID_OBJECT_ID;
