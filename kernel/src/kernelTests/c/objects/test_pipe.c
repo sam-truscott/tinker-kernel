@@ -82,6 +82,40 @@ static object_pipe_t * open_peer(
 	return pipe_object(process, *oid);
 }
 
+static process_t * split_owner(
+		process_t * const receiver,
+		process_t * const sender,
+		const uint32_t index)
+{
+	return (index < (MAX_PIPE_PEERS / 2)) ? receiver : sender;
+}
+
+/* a ring takes a page of the receiving process's pipe memory, so the readers are split between two processes */
+static void open_split_readers(
+		registry_t * const reg,
+		process_t * const receiver,
+		process_t * const sender,
+		const char * const name,
+		object_number_t * const oids,
+		object_pipe_t ** const readers)
+{
+	for (uint32_t index = 0 ; index < MAX_PIPE_PEERS ; index++)
+	{
+		readers[index] = open_peer(reg, split_owner(receiver, sender, index), name, PIPE_RECEIVE, &oids[index]);
+	}
+}
+
+static void delete_split_readers(
+		process_t * const receiver,
+		process_t * const sender,
+		const object_number_t * const oids)
+{
+	for (uint32_t index = 0 ; index < MAX_PIPE_PEERS ; index++)
+	{
+		delete_pipe(split_owner(receiver, sender, index), oids[index]);
+	}
+}
+
 static uint32_t object_count(const process_t * const process)
 {
 	const object_table_t * const table = process_get_object_table(process);
@@ -327,7 +361,6 @@ void test_pipe(void)
 	mem_free(mem_get_default_pool(), pool_mem);
 }
 
-/* a ring takes a page of the receiving process's pipe memory, so the readers are split between two processes */
 static void test_peer_limit(
 		registry_t * const reg,
 		process_t * const receiver,
@@ -339,11 +372,7 @@ static void test_peer_limit(
 	object_pipe_t * const hub = pipe_object(sender, hub_oid);
 	object_number_t oids[MAX_PIPE_PEERS];
 	object_pipe_t * peers[MAX_PIPE_PEERS];
-	for (uint32_t index = 0 ; index < MAX_PIPE_PEERS ; index++)
-	{
-		process_t * const owner = (index < (MAX_PIPE_PEERS / 2)) ? receiver : sender;
-		peers[index] = open_peer(reg, owner, "limit-hub", PIPE_RECEIVE, &oids[index]);
-	}
+	open_split_readers(reg, receiver, sender, "limit-hub", oids, peers);
 	kernel_assert("every reader should be linked", obj_pipe_get_reader_count(hub) == MAX_PIPE_PEERS);
 
 	mem_pool_info_t * const pool = process_get_mem_pool(receiver);
@@ -380,10 +409,7 @@ static void test_peer_limit(
 			obj_open_pipe(reg, receiver, main_thread_object(receiver), &oids[0], "limit-hub", PIPE_RECEIVE, 4, 1) == NO_ERROR);
 	kernel_assert("the hub should be full again", obj_pipe_get_reader_count(hub) == MAX_PIPE_PEERS);
 
-	for (uint32_t index = 0 ; index < MAX_PIPE_PEERS ; index++)
-	{
-		delete_pipe((index < (MAX_PIPE_PEERS / 2)) ? receiver : sender, oids[index]);
-	}
+	delete_split_readers(receiver, sender, oids);
 	kernel_assert("the hub should have no readers left", obj_pipe_get_reader_count(hub) == 0);
 
 	/* the sender side is limited too: it's the receiver whose senders are full here */
@@ -409,7 +435,7 @@ static void test_peer_limit(
 	delete_pipe(sender, hub_oid);
 }
 
-/* peers stay in the order they linked when one in the middle goes, so delivery order is the same every time */
+/* peers stay in the order they linked when one in the middle goes, and the ones left each still get a message */
 static void test_peer_order(
 		registry_t * const reg,
 		process_t * const receiver,
@@ -472,9 +498,9 @@ static void test_peer_order(
 	kernel_assert("the third sender should move up", obj_pipe_get_sender(sink, 1) == senders[2]);
 	kernel_assert("the fourth sender should move up", obj_pipe_get_sender(sink, 2) == senders[3]);
 	delete_pipe(receiver, sink_oid);
-	kernel_assert("a deleted sink should leave its senders",
-			obj_pipe_get_reader_count(senders[0]) == 0 && obj_pipe_get_reader_count(senders[2]) == 0
-			&& obj_pipe_get_reader_count(senders[3]) == 0);
+	kernel_assert("a deleted sink should leave the first sender", obj_pipe_get_reader_count(senders[0]) == 0);
+	kernel_assert("a deleted sink should leave the third sender", obj_pipe_get_reader_count(senders[2]) == 0);
+	kernel_assert("a deleted sink should leave the fourth sender", obj_pipe_get_reader_count(senders[3]) == 0);
 	delete_pipe(sender, oids[0]);
 	delete_pipe(sender, oids[2]);
 	delete_pipe(sender, oids[3]);
@@ -493,11 +519,7 @@ static void test_send_receive_peers(
 	object_pipe_t * const hub = pipe_object(sender, hub_oid);
 	object_number_t oids[MAX_PIPE_PEERS];
 	object_pipe_t * peers[MAX_PIPE_PEERS];
-	for (uint32_t index = 0 ; index < MAX_PIPE_PEERS ; index++)
-	{
-		process_t * const owner = (index < (MAX_PIPE_PEERS / 2)) ? receiver : sender;
-		peers[index] = open_peer(reg, owner, "sr-hub", PIPE_RECEIVE, &oids[index]);
-	}
+	open_split_readers(reg, receiver, sender, "sr-hub", oids, peers);
 	kernel_assert("the hub should send to every peer", obj_pipe_get_reader_count(hub) == MAX_PIPE_PEERS);
 	kernel_assert("the hub should have no senders", obj_pipe_get_sender_count(hub) == 0);
 
@@ -518,8 +540,8 @@ static void test_send_receive_peers(
 	for (uint32_t index = 0 ; index < MAX_PIPE_PEERS ; index++)
 	{
 		kernel_assert("a peer should still have only the hub", obj_pipe_get_sender_count(peers[index]) == 1);
-		delete_pipe((index < (MAX_PIPE_PEERS / 2)) ? receiver : sender, oids[index]);
 	}
+	delete_split_readers(receiver, sender, oids);
 	delete_pipe(sender, hub_oid);
 
 	/* the other way: the hub has room to send but no room for another sender */
@@ -560,20 +582,22 @@ static void test_send_receive_peers(
 			obj_create_pipe(reg, sender, &first_oid, "sr-first", PIPE_SEND_RECEIVE, MESSAGE_SIZE, 1, OBJECT_ACCESS_PUBLIC) == NO_ERROR);
 	object_pipe_t * const first = pipe_object(sender, first_oid);
 	object_pipe_t * const second = open_peer(reg, receiver, "sr-first", PIPE_SEND_RECEIVE, &second_oid);
-	kernel_assert("the first should send and receive with the second",
-			obj_pipe_get_reader(first, 0) == second && obj_pipe_get_sender(first, 0) == second
-			&& obj_pipe_get_reader_count(first) == 1 && obj_pipe_get_sender_count(first) == 1);
-	kernel_assert("the second should send and receive with the first",
-			obj_pipe_get_reader(second, 0) == first && obj_pipe_get_sender(second, 0) == first
-			&& obj_pipe_get_reader_count(second) == 1 && obj_pipe_get_sender_count(second) == 1);
+	kernel_assert("the first should send to the second", obj_pipe_get_reader(first, 0) == second);
+	kernel_assert("the first should receive from the second", obj_pipe_get_sender(first, 0) == second);
+	kernel_assert("the first should have one reader", obj_pipe_get_reader_count(first) == 1);
+	kernel_assert("the first should have one sender", obj_pipe_get_sender_count(first) == 1);
+	kernel_assert("the second should send to the first", obj_pipe_get_reader(second, 0) == first);
+	kernel_assert("the second should receive from the first", obj_pipe_get_sender(second, 0) == first);
+	kernel_assert("the second should have one reader", obj_pipe_get_reader_count(second) == 1);
+	kernel_assert("the second should have one sender", obj_pipe_get_sender_count(second) == 1);
 	delete_pipe(receiver, second_oid);
-	kernel_assert("the first should have no peers left",
-			obj_pipe_get_reader_count(first) == 0 && obj_pipe_get_sender_count(first) == 0);
+	kernel_assert("the first should have no readers left", obj_pipe_get_reader_count(first) == 0);
+	kernel_assert("the first should have no senders left", obj_pipe_get_sender_count(first) == 0);
 	object_number_t third_oid = INVALID_OBJECT_ID;
 	object_pipe_t * const third = open_peer(reg, receiver, "sr-first", PIPE_SEND_RECEIVE, &third_oid);
 	delete_pipe(sender, first_oid);
-	kernel_assert("the third should have no peers left",
-			obj_pipe_get_reader_count(third) == 0 && obj_pipe_get_sender_count(third) == 0);
+	kernel_assert("the third should have no readers left", obj_pipe_get_reader_count(third) == 0);
+	kernel_assert("the third should have no senders left", obj_pipe_get_sender_count(third) == 0);
 	delete_pipe(receiver, third_oid);
 }
 

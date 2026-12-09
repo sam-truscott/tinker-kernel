@@ -32,6 +32,7 @@
 #define MANY_HOLDERS 4
 #define MANY_EACH (MAX_SEMAPHORE_COUNT / MANY_HOLDERS)
 #define MANY_LINKS 8
+#define FIXTURE_WAITERS 3
 
 static_assert(MAX_SEMAPHORE_COUNT % MANY_HOLDERS == 0, "the holders must share the counts evenly");
 static_assert(MAX_HELD_SEMAPHORES % 2 == 0, "the held limit is built from two halves");
@@ -43,6 +44,15 @@ typedef struct sema_handle_t
 	process_t * process;
 	object_number_t oid;
 } sema_handle_t;
+
+/* an owner and a link to it, a holder in the owner's process and up to FIXTURE_WAITERS threads in the link's process */
+typedef struct sema_fixture_t
+{
+	sema_handle_t owner;
+	sema_handle_t link;
+	object_thread_t * holder;
+	object_thread_t * waiters[FIXTURE_WAITERS];
+} sema_fixture_t;
 
 static object_thread_t * thread_object(const thread_t * const thread)
 {
@@ -120,6 +130,16 @@ static void open_sema(
 		process_t * const process,
 		const char * const name,
 		sema_handle_t * const handle);
+
+static void fixture_setup(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const user_process,
+		const char * const name,
+		const uint32_t waiters,
+		sema_fixture_t * const fixture);
+
+static void fixture_teardown(const sema_fixture_t * const fixture);
 
 static void test_holder_exits(
 		registry_t * const reg,
@@ -216,11 +236,6 @@ static void test_exit_releases_every_hold(
 		process_t * const owner_process,
 		process_t * const user_process);
 
-static void test_blocking_does_not_allocate(
-		registry_t * const reg,
-		process_t * const owner_process,
-		process_t * const user_process);
-
 static void test_held_array(
 		registry_t * const reg,
 		process_t * const owner_process);
@@ -310,7 +325,6 @@ void test_semaphore(void)
 	test_waiter_reaches_held_limit(reg, owner_process, user_process);
 	test_hold_paths_do_not_allocate(reg, owner_process, user_process);
 	test_exit_releases_every_hold(reg, owner_process, user_process);
-	test_blocking_does_not_allocate(reg, owner_process, user_process);
 	test_held_array(reg, owner_process);
 	test_owner_deleted_double_hold(reg, owner_process, user_process);
 	test_many_links(reg, owner_process, user_process);
@@ -375,6 +389,46 @@ static void open_sema(
 	kernel_assert("link should be in the table", sema_object(handle) != NULL);
 }
 
+static void fixture_setup(
+		registry_t * const reg,
+		process_t * const owner_process,
+		process_t * const user_process,
+		const char * const name,
+		const uint32_t waiters,
+		sema_fixture_t * const fixture)
+{
+	static const char * const waiter_names[FIXTURE_WAITERS] = { "fixture-first", "fixture-second", "fixture-third" };
+	kernel_assert("a fixture has room for its waiters", waiters <= FIXTURE_WAITERS);
+	create_sema(reg, owner_process, name, &fixture->owner);
+	open_sema(reg, user_process, name, &fixture->link);
+	fixture->holder = new_thread(owner_process, "fixture-holder", LOW);
+	for (uint32_t index = 0 ; index < FIXTURE_WAITERS ; index++)
+	{
+		fixture->waiters[index] = (index < waiters) ? new_thread(user_process, waiter_names[index], LOW) : NULL;
+	}
+}
+
+/* the last waiter goes first, and a waiter the test already exited (or an owner it already deleted) is left alone */
+static void fixture_teardown(const sema_fixture_t * const fixture)
+{
+	for (uint32_t index = FIXTURE_WAITERS ; index > 0 ; index--)
+	{
+		if (fixture->waiters[index - 1])
+		{
+			exit_thread(fixture->waiters[index - 1]);
+		}
+	}
+	exit_thread(fixture->holder);
+	if (sema_object(&fixture->link))
+	{
+		delete_sema(&fixture->link);
+	}
+	if (sema_object(&fixture->owner))
+	{
+		delete_sema(&fixture->owner);
+	}
+}
+
 /* the old queues kept exited threads, and only a thread that was never given the count could release it */
 static void test_holder_exits(
 		registry_t * const reg,
@@ -386,8 +440,8 @@ static void test_holder_exits(
 	create_sema(reg, owner_process, "sema-holder", &owner);
 	open_sema(reg, user_process, "sema-holder", &link);
 	object_thread_t * const owner_main = main_thread(owner_process);
-	object_thread_t * const holder = new_thread(user_process, "holder", LOW);
-	object_thread_t * const waiter = new_thread(user_process, "waiter", LOW);
+	object_thread_t * const holder = new_thread(user_process, "exits-holder", LOW);
+	object_thread_t * const waiter = new_thread(user_process, "exits-waiter", LOW);
 
 	kernel_assert("holder should get it", obj_get_semaphore(holder, sema_object(&link)) == NO_ERROR);
 	kernel_assert("waiter should block", obj_get_semaphore(waiter, sema_object(&link)) == NO_ERROR);
@@ -414,7 +468,7 @@ static void test_holder_exits(
 			obj_get_sema_alloc(sema_object(&owner)) == 0 && obj_get_sema_count(sema_object(&owner)) == 1);
 
 	/* a waiter that exits is never handed it */
-	object_thread_t * const quitter = new_thread(user_process, "quitter", LOW);
+	object_thread_t * const quitter = new_thread(user_process, "exits-quitter", LOW);
 	kernel_assert("owner should get it", obj_get_semaphore(owner_main, sema_object(&owner)) == NO_ERROR);
 	kernel_assert("quitter should block", obj_get_semaphore(quitter, sema_object(&link)) == NO_ERROR);
 	exit_thread(quitter);
@@ -440,13 +494,13 @@ static void test_inherit_without_waking(
 	sema_handle_t link;
 	create_sema(reg, owner_process, "sema-inherit", &owner);
 	open_sema(reg, user_process, "sema-inherit", &link);
-	object_thread_t * const low = new_thread(owner_process, "low", LOW);
+	object_thread_t * const low = new_thread(owner_process, "inherit-low", LOW);
 	kernel_assert("low should get it", obj_get_semaphore(low, sema_object(&owner)) == NO_ERROR);
 	/* as if it were sleeping or receiving from a pipe */
 	obj_set_thread_waiting(low, NULL);
-	object_thread_t * const mid = new_thread(user_process, "mid", MID);
+	object_thread_t * const mid = new_thread(user_process, "inherit-mid", MID);
 	kernel_assert("mid should block", obj_get_semaphore(mid, sema_object(&link)) == NO_ERROR);
-	object_thread_t * const high = new_thread(user_process, "high", HIGH);
+	object_thread_t * const high = new_thread(user_process, "inherit-high", HIGH);
 	kernel_assert("high should block", obj_get_semaphore(high, sema_object(&link)) == NO_ERROR);
 	kernel_assert("low should inherit high's priority", obj_get_thread_priority_ex(low) == HIGH);
 	kernel_assert("low should still wait", state_of(low) == THREAD_WAITING);
@@ -487,8 +541,8 @@ static void test_owner_deleted(
 	open_sema(reg, user_process, "sema-deleted", &closed);
 	delete_sema(&closed);
 	object_thread_t * const owner_main = main_thread(owner_process);
-	object_thread_t * const holder = new_thread(user_process, "holder", LOW);
-	object_thread_t * const waiter = new_thread(user_process, "waiter", LOW);
+	object_thread_t * const holder = new_thread(user_process, "deleted-holder", LOW);
+	object_thread_t * const waiter = new_thread(user_process, "deleted-waiter", LOW);
 
 	kernel_assert("holder should get it", obj_get_semaphore(holder, sema_object(&link)) == NO_ERROR);
 	kernel_assert("waiter should block", obj_get_semaphore(waiter, sema_object(&link)) == NO_ERROR);
@@ -521,7 +575,7 @@ static void test_holder_process_exits(
 	create_sema(reg, owner_process, "sema-exit", &owner);
 	open_sema(reg, exiting, "sema-exit", &link);
 	object_thread_t * const owner_main = main_thread(owner_process);
-	object_thread_t * const waiter = new_thread(exiting, "waiter", LOW);
+	object_thread_t * const waiter = new_thread(exiting, "process-exit-waiter", LOW);
 
 	kernel_assert("exiting should get it", obj_get_semaphore(main_thread(exiting), sema_object(&link)) == NO_ERROR);
 	kernel_assert("its waiter should block", obj_get_semaphore(waiter, sema_object(&link)) == NO_ERROR);
@@ -554,33 +608,41 @@ static void test_wait_queue(process_t * const process)
 	kernel_assert("first in is the front", thread_wait_queue_front(&queue) == first);
 	kernel_assert("a queued thread can not be pushed again", !thread_wait_queue_push(&queue, first));
 	kernel_assert("a queued thread can not join another queue", !thread_wait_queue_push(&other, second));
-	kernel_assert("size is unchanged by refused pushes", thread_wait_queue_size(&queue) == 3 && thread_wait_queue_size(&other) == 0);
+	kernel_assert("refused pushes should leave the queue as it was", thread_wait_queue_size(&queue) == 3);
+	kernel_assert("refused pushes should leave the other queue empty", thread_wait_queue_size(&other) == 0);
 	kernel_assert("queue contains second", thread_wait_queue_contains(&queue, second));
 	kernel_assert("other does not contain second", !thread_wait_queue_contains(&other, second));
 	kernel_assert("second can not be removed from another queue", !thread_wait_queue_remove(&other, second));
-	kernel_assert("second is still queued", thread_wait_queue_is_queued(second) && thread_wait_queue_size(&queue) == 3);
+	kernel_assert("second is still queued", thread_wait_queue_is_queued(second));
+	kernel_assert("a refused remove should leave the queue as it was", thread_wait_queue_size(&queue) == 3);
 
 	kernel_assert("remove from the middle", thread_wait_queue_remove(&queue, second));
-	kernel_assert("a removed thread is not queued", !thread_wait_queue_is_queued(second) && !thread_wait_queue_contains(&queue, second));
+	kernel_assert("a removed thread is not queued", !thread_wait_queue_is_queued(second));
+	kernel_assert("a removed thread is not in the queue", !thread_wait_queue_contains(&queue, second));
 	kernel_assert("a removed thread can not be removed again", !thread_wait_queue_remove(&queue, second));
 	kernel_assert("two are left", thread_wait_queue_size(&queue) == 2);
 	kernel_assert("first is popped first", thread_wait_queue_pop_front(&queue) == first);
 	kernel_assert("third is now the front", thread_wait_queue_front(&queue) == third);
 	kernel_assert("a popped thread is not queued", !thread_wait_queue_is_queued(first));
 	kernel_assert("third is popped last", thread_wait_queue_pop_front(&queue) == third);
-	kernel_assert("the queue is empty", thread_wait_queue_size(&queue) == 0 && thread_wait_queue_front(&queue) == NULL);
+	kernel_assert("the queue has no size", thread_wait_queue_size(&queue) == 0);
+	kernel_assert("the queue has no front", thread_wait_queue_front(&queue) == NULL);
 
 	kernel_assert("a thread can be pushed again after leaving", thread_wait_queue_push(&other, first));
 	kernel_assert("a thread can be detached from its queue", thread_wait_queue_detach(first));
 	kernel_assert("a thread that is not queued can not be detached", !thread_wait_queue_detach(first));
-	kernel_assert("detaching empties the queue", thread_wait_queue_size(&other) == 0 && thread_wait_queue_front(&other) == NULL);
+	kernel_assert("detaching empties the queue", thread_wait_queue_size(&other) == 0);
+	kernel_assert("detaching leaves no front", thread_wait_queue_front(&other) == NULL);
 	kernel_assert("push after detach", thread_wait_queue_push(&other, third));
 	kernel_assert("push last", thread_wait_queue_push(&other, first));
 	kernel_assert("remove the tail", thread_wait_queue_remove(&other, first));
-	kernel_assert("the head is the tail now", thread_wait_queue_front(&other) == third && thread_wait_queue_size(&other) == 1);
+	kernel_assert("the head is the tail now", thread_wait_queue_front(&other) == third);
+	kernel_assert("one is left after removing the tail", thread_wait_queue_size(&other) == 1);
 	kernel_assert("remove the head", thread_wait_queue_remove(&other, third));
-	kernel_assert("guards reject NULL", !thread_wait_queue_push(NULL, first) && !thread_wait_queue_push(&other, NULL)
-			&& !thread_wait_queue_detach(NULL) && !thread_wait_queue_is_queued(NULL));
+	kernel_assert("push rejects a NULL queue", !thread_wait_queue_push(NULL, first));
+	kernel_assert("push rejects a NULL thread", !thread_wait_queue_push(&other, NULL));
+	kernel_assert("detach rejects a NULL thread", !thread_wait_queue_detach(NULL));
+	kernel_assert("a NULL thread is not queued", !thread_wait_queue_is_queued(NULL));
 
 	exit_thread(third);
 	exit_thread(second);
@@ -592,42 +654,36 @@ static void test_waiters_in_order(
 		process_t * const owner_process,
 		process_t * const user_process)
 {
-	sema_handle_t owner;
-	sema_handle_t link;
-	create_sema(reg, owner_process, "sema-fifo", &owner);
-	open_sema(reg, user_process, "sema-fifo", &link);
-	object_thread_t * const holder = new_thread(owner_process, "fifo-holder", LOW);
-	object_thread_t * const first = new_thread(user_process, "fifo-first", LOW);
-	object_thread_t * const second = new_thread(user_process, "fifo-second", LOW);
-	object_thread_t * const third = new_thread(user_process, "fifo-third", LOW);
+	sema_fixture_t fixture;
+	fixture_setup(reg, owner_process, user_process, "sema-fifo", 3, &fixture);
+	object_thread_t * const first = fixture.waiters[0];
+	object_thread_t * const second = fixture.waiters[1];
+	object_thread_t * const third = fixture.waiters[2];
 
-	kernel_assert("fifo holder should get it", obj_get_semaphore(holder, sema_object(&owner)) == NO_ERROR);
-	kernel_assert("fifo first should block", obj_get_semaphore(first, sema_object(&link)) == NO_ERROR);
-	kernel_assert("fifo second should block", obj_get_semaphore(second, sema_object(&owner)) == NO_ERROR);
-	kernel_assert("fifo third should block", obj_get_semaphore(third, sema_object(&link)) == NO_ERROR);
-	kernel_assert("fifo waiters should all wait",
-			state_of(first) == THREAD_WAITING && state_of(second) == THREAD_WAITING && state_of(third) == THREAD_WAITING);
+	take_counts(fixture.holder, &fixture.owner, 1);
+	kernel_assert("fifo first should block", obj_get_semaphore(first, sema_object(&fixture.link)) == NO_ERROR);
+	kernel_assert("fifo second should block", obj_get_semaphore(second, sema_object(&fixture.owner)) == NO_ERROR);
+	kernel_assert("fifo third should block", obj_get_semaphore(third, sema_object(&fixture.link)) == NO_ERROR);
+	kernel_assert("fifo first should wait", state_of(first) == THREAD_WAITING);
+	kernel_assert("fifo second should wait", state_of(second) == THREAD_WAITING);
+	kernel_assert("fifo third should wait", state_of(third) == THREAD_WAITING);
 
-	kernel_assert("fifo holder should release it", obj_release_semaphore(holder, sema_object(&owner)) == NO_ERROR);
-	kernel_assert("first should be handed it first",
-			state_of(first) == THREAD_READY && state_of(second) == THREAD_WAITING && state_of(third) == THREAD_WAITING);
-	kernel_assert("fifo first should release it", obj_release_semaphore(first, sema_object(&link)) == NO_ERROR);
-	kernel_assert("second should be handed it second",
-			state_of(second) == THREAD_READY && state_of(third) == THREAD_WAITING);
-	kernel_assert("fifo second should release it", obj_release_semaphore(second, sema_object(&owner)) == NO_ERROR);
+	kernel_assert("fifo holder should release it", obj_release_semaphore(fixture.holder, sema_object(&fixture.owner)) == NO_ERROR);
+	kernel_assert("first should be handed it first", state_of(first) == THREAD_READY);
+	kernel_assert("second should still wait for the first", state_of(second) == THREAD_WAITING);
+	kernel_assert("third should still wait for the first", state_of(third) == THREAD_WAITING);
+	kernel_assert("fifo first should release it", obj_release_semaphore(first, sema_object(&fixture.link)) == NO_ERROR);
+	kernel_assert("second should be handed it second", state_of(second) == THREAD_READY);
+	kernel_assert("third should still wait for the second", state_of(third) == THREAD_WAITING);
+	kernel_assert("fifo second should release it", obj_release_semaphore(second, sema_object(&fixture.owner)) == NO_ERROR);
 	kernel_assert("third should be handed it last", state_of(third) == THREAD_READY);
-	kernel_assert("third should hold it",
-			obj_get_sema_alloc(sema_object(&owner)) == 1 && obj_get_sema_count(sema_object(&owner)) == 0);
-	kernel_assert("fifo third should release it", obj_release_semaphore(third, sema_object(&link)) == NO_ERROR);
-	kernel_assert("fifo semaphore should be free",
-			obj_get_sema_alloc(sema_object(&owner)) == 0 && obj_get_sema_count(sema_object(&owner)) == 1);
+	kernel_assert("third should hold it", obj_get_sema_alloc(sema_object(&fixture.owner)) == 1);
+	kernel_assert("third should hold the only count", obj_get_sema_count(sema_object(&fixture.owner)) == 0);
+	kernel_assert("fifo third should release it", obj_release_semaphore(third, sema_object(&fixture.link)) == NO_ERROR);
+	kernel_assert("fifo semaphore should have none held", obj_get_sema_alloc(sema_object(&fixture.owner)) == 0);
+	kernel_assert("fifo semaphore should be free", obj_get_sema_count(sema_object(&fixture.owner)) == 1);
 
-	exit_thread(third);
-	exit_thread(second);
-	exit_thread(first);
-	exit_thread(holder);
-	delete_sema(&link);
-	delete_sema(&owner);
+	fixture_teardown(&fixture);
 }
 
 /* the exiting thread is taken off the queue before it is freed, so the next hand over can not reach it */
@@ -636,38 +692,33 @@ static void test_waiter_exits_in_queue(
 		process_t * const owner_process,
 		process_t * const user_process)
 {
-	sema_handle_t owner;
-	sema_handle_t link;
-	create_sema(reg, owner_process, "sema-queue-exit", &owner);
-	open_sema(reg, user_process, "sema-queue-exit", &link);
-	object_thread_t * const holder = new_thread(owner_process, "exit-holder", LOW);
-	object_thread_t * const first = new_thread(user_process, "exit-first", LOW);
-	object_thread_t * const middle = new_thread(user_process, "exit-middle", LOW);
-	object_thread_t * const last = new_thread(user_process, "exit-last", LOW);
+	sema_fixture_t fixture;
+	fixture_setup(reg, owner_process, user_process, "sema-queue-exit", 3, &fixture);
+	object_thread_t * const first = fixture.waiters[0];
+	object_thread_t * const middle = fixture.waiters[1];
+	object_thread_t * const last = fixture.waiters[2];
 
-	kernel_assert("exit holder should get it", obj_get_semaphore(holder, sema_object(&owner)) == NO_ERROR);
-	kernel_assert("exit first should block", obj_get_semaphore(first, sema_object(&link)) == NO_ERROR);
-	kernel_assert("exit middle should block", obj_get_semaphore(middle, sema_object(&link)) == NO_ERROR);
-	kernel_assert("exit last should block", obj_get_semaphore(last, sema_object(&link)) == NO_ERROR);
+	take_counts(fixture.holder, &fixture.owner, 1);
+	kernel_assert("exit first should block", obj_get_semaphore(first, sema_object(&fixture.link)) == NO_ERROR);
+	kernel_assert("exit middle should block", obj_get_semaphore(middle, sema_object(&fixture.link)) == NO_ERROR);
+	kernel_assert("exit last should block", obj_get_semaphore(last, sema_object(&fixture.link)) == NO_ERROR);
 	obj_semaphore_thread_exit(middle);
 	kernel_assert("a thread that exits should be off the queue", !thread_wait_queue_is_queued(middle));
 	exit_thread(middle);
+	fixture.waiters[1] = NULL;
 
-	kernel_assert("exit holder should release it", obj_release_semaphore(holder, sema_object(&owner)) == NO_ERROR);
-	kernel_assert("exit first should be handed it", state_of(first) == THREAD_READY && state_of(last) == THREAD_WAITING);
-	kernel_assert("exit first should release it", obj_release_semaphore(first, sema_object(&link)) == NO_ERROR);
+	kernel_assert("exit holder should release it", obj_release_semaphore(fixture.holder, sema_object(&fixture.owner)) == NO_ERROR);
+	kernel_assert("exit first should be handed it", state_of(first) == THREAD_READY);
+	kernel_assert("exit last should still wait for the first", state_of(last) == THREAD_WAITING);
+	kernel_assert("exit first should release it", obj_release_semaphore(first, sema_object(&fixture.link)) == NO_ERROR);
 	kernel_assert("the next release should skip the thread that exited", state_of(last) == THREAD_READY);
-	kernel_assert("exit last should hold it",
-			obj_get_sema_alloc(sema_object(&owner)) == 1 && obj_get_sema_count(sema_object(&owner)) == 0);
-	kernel_assert("exit last should release it", obj_release_semaphore(last, sema_object(&link)) == NO_ERROR);
-	kernel_assert("exit semaphore should be free",
-			obj_get_sema_alloc(sema_object(&owner)) == 0 && obj_get_sema_count(sema_object(&owner)) == 1);
+	kernel_assert("exit last should hold it", obj_get_sema_alloc(sema_object(&fixture.owner)) == 1);
+	kernel_assert("exit last should hold the only count", obj_get_sema_count(sema_object(&fixture.owner)) == 0);
+	kernel_assert("exit last should release it", obj_release_semaphore(last, sema_object(&fixture.link)) == NO_ERROR);
+	kernel_assert("exit semaphore should have none held", obj_get_sema_alloc(sema_object(&fixture.owner)) == 0);
+	kernel_assert("exit semaphore should be free", obj_get_sema_count(sema_object(&fixture.owner)) == 1);
 
-	exit_thread(last);
-	exit_thread(first);
-	exit_thread(holder);
-	delete_sema(&link);
-	delete_sema(&owner);
+	fixture_teardown(&fixture);
 }
 
 static void test_owner_deleted_wakes_all(
@@ -675,33 +726,30 @@ static void test_owner_deleted_wakes_all(
 		process_t * const owner_process,
 		process_t * const user_process)
 {
-	sema_handle_t owner;
-	sema_handle_t link;
-	create_sema(reg, owner_process, "sema-wake-all", &owner);
-	open_sema(reg, user_process, "sema-wake-all", &link);
-	object_thread_t * const holder = new_thread(owner_process, "wake-holder", LOW);
-	object_thread_t * const first = new_thread(user_process, "wake-first", LOW);
-	object_thread_t * const second = new_thread(user_process, "wake-second", LOW);
-	object_thread_t * const third = new_thread(user_process, "wake-third", LOW);
+	sema_fixture_t fixture;
+	fixture_setup(reg, owner_process, user_process, "sema-wake-all", 3, &fixture);
+	object_thread_t * const first = fixture.waiters[0];
+	object_thread_t * const second = fixture.waiters[1];
+	object_thread_t * const third = fixture.waiters[2];
 
-	kernel_assert("wake holder should get it", obj_get_semaphore(holder, sema_object(&owner)) == NO_ERROR);
-	kernel_assert("wake first should block", obj_get_semaphore(first, sema_object(&link)) == NO_ERROR);
-	kernel_assert("wake second should block", obj_get_semaphore(second, sema_object(&owner)) == NO_ERROR);
-	kernel_assert("wake third should block", obj_get_semaphore(third, sema_object(&link)) == NO_ERROR);
-	delete_sema(&owner);
+	take_counts(fixture.holder, &fixture.owner, 1);
+	kernel_assert("wake first should block", obj_get_semaphore(first, sema_object(&fixture.link)) == NO_ERROR);
+	kernel_assert("wake second should block", obj_get_semaphore(second, sema_object(&fixture.owner)) == NO_ERROR);
+	kernel_assert("wake third should block", obj_get_semaphore(third, sema_object(&fixture.link)) == NO_ERROR);
+	delete_sema(&fixture.owner);
 
-	kernel_assert("deleting should wake every waiter",
-			state_of(first) == THREAD_READY && state_of(second) == THREAD_READY && state_of(third) == THREAD_READY);
-	kernel_assert("woken waiters should be off the queue",
-			!thread_wait_queue_is_queued(first) && !thread_wait_queue_is_queued(second) && !thread_wait_queue_is_queued(third));
-	kernel_assert("woken waiters should hold nothing",
-			obj_thread_held_count(first) == 0 && obj_thread_held_count(second) == 0 && obj_thread_held_count(third) == 0);
-	kernel_assert("wake holder should hold nothing", obj_thread_held_count(holder) == 0);
+	kernel_assert("deleting should wake the first", state_of(first) == THREAD_READY);
+	kernel_assert("deleting should wake the second", state_of(second) == THREAD_READY);
+	kernel_assert("deleting should wake the third", state_of(third) == THREAD_READY);
+	kernel_assert("the woken first should be off the queue", !thread_wait_queue_is_queued(first));
+	kernel_assert("the woken second should be off the queue", !thread_wait_queue_is_queued(second));
+	kernel_assert("the woken third should be off the queue", !thread_wait_queue_is_queued(third));
+	kernel_assert("the woken first should hold nothing", obj_thread_held_count(first) == 0);
+	kernel_assert("the woken second should hold nothing", obj_thread_held_count(second) == 0);
+	kernel_assert("the woken third should hold nothing", obj_thread_held_count(third) == 0);
+	kernel_assert("wake holder should hold nothing", obj_thread_held_count(fixture.holder) == 0);
 
-	exit_thread(third);
-	exit_thread(second);
-	exit_thread(first);
-	exit_thread(holder);
+	fixture_teardown(&fixture);
 }
 
 static void test_double_wait_refused(
@@ -999,37 +1047,38 @@ static void test_waiter_reaches_held_limit(
 	delete_sema(&many);
 }
 
-/* take, block, give back, hand over and exit use only what was set up: both pools stay as they were */
+/* take, block (through the owner and a link), give back, hand over and exit use only what was set up: both pools stay as they were */
 static void test_hold_paths_do_not_allocate(
 		registry_t * const reg,
 		process_t * const owner_process,
 		process_t * const user_process)
 {
-	sema_handle_t owner;
-	create_counted_sema(reg, owner_process, "sema-hold-alloc", 1, &owner);
-	object_thread_t * const holder = new_thread(owner_process, "alloc-holder-two", LOW);
-	object_thread_t * const waiter = new_thread(user_process, "alloc-waiter-two", LOW);
+	sema_fixture_t fixture;
+	fixture_setup(reg, owner_process, user_process, "sema-hold-alloc", 2, &fixture);
+	object_thread_t * const first = fixture.waiters[0];
+	object_thread_t * const second = fixture.waiters[1];
 	const mem_pool_info_t * const owner_pool = process_get_mem_pool(owner_process);
 	const mem_pool_info_t * const user_pool = process_get_mem_pool(user_process);
 	const mem_t owner_allocated = mem_get_allocd_size(owner_pool);
 	const mem_t user_allocated = mem_get_allocd_size(user_pool);
 
-	kernel_assert("holder should take it", obj_get_semaphore(holder, sema_object(&owner)) == NO_ERROR);
-	kernel_assert("waiter should block", obj_get_semaphore(waiter, sema_object(&owner)) == NO_ERROR);
-	kernel_assert("holder should give it back", obj_release_semaphore(holder, sema_object(&owner)) == NO_ERROR);
-	kernel_assert("waiter should be handed it", state_of(waiter) == THREAD_READY);
-	kernel_assert("waiter should give it back", obj_release_semaphore(waiter, sema_object(&owner)) == NO_ERROR);
-	kernel_assert("holder should take it again", obj_get_semaphore(holder, sema_object(&owner)) == NO_ERROR);
-	kernel_assert("waiter should block again", obj_get_semaphore(waiter, sema_object(&owner)) == NO_ERROR);
-	obj_semaphore_thread_exit(holder);
-	kernel_assert("waiter should be handed it when the holder exits",
-			state_of(waiter) == THREAD_READY && obj_thread_held_count(waiter) == 1);
+	take_counts(fixture.holder, &fixture.owner, 1);
+	kernel_assert("alloc first should block", obj_get_semaphore(first, sema_object(&fixture.link)) == NO_ERROR);
+	kernel_assert("alloc second should block", obj_get_semaphore(second, sema_object(&fixture.owner)) == NO_ERROR);
+	kernel_assert("holder should give it back", obj_release_semaphore(fixture.holder, sema_object(&fixture.owner)) == NO_ERROR);
+	kernel_assert("alloc first should be handed it", state_of(first) == THREAD_READY);
+	kernel_assert("alloc first should give it back", obj_release_semaphore(first, sema_object(&fixture.link)) == NO_ERROR);
+	kernel_assert("alloc second should be handed it", state_of(second) == THREAD_READY);
+	kernel_assert("alloc second should give it back", obj_release_semaphore(second, sema_object(&fixture.owner)) == NO_ERROR);
+	take_counts(fixture.holder, &fixture.owner, 1);
+	kernel_assert("alloc first should block again", obj_get_semaphore(first, sema_object(&fixture.owner)) == NO_ERROR);
+	obj_semaphore_thread_exit(fixture.holder);
+	kernel_assert("alloc first should be handed it when the holder exits", state_of(first) == THREAD_READY);
+	kernel_assert("alloc first should hold it", obj_thread_held_count(first) == 1);
 	kernel_assert("the owner's pool should not have changed", mem_get_allocd_size(owner_pool) == owner_allocated);
-	kernel_assert("the waiter's pool should not have changed", mem_get_allocd_size(user_pool) == user_allocated);
+	kernel_assert("the waiters' pool should not have changed", mem_get_allocd_size(user_pool) == user_allocated);
 
-	exit_thread(waiter);
-	exit_thread(holder);
-	delete_sema(&owner);
+	fixture_teardown(&fixture);
 }
 
 static void test_exit_releases_every_hold(
@@ -1067,37 +1116,6 @@ static void test_exit_releases_every_hold(
 	delete_sema(&twice);
 }
 
-/* the semaphore, its queues and the threads come from their own process's pool, not the test's */
-static void test_blocking_does_not_allocate(
-		registry_t * const reg,
-		process_t * const owner_process,
-		process_t * const user_process)
-{
-	const mem_pool_info_t * const owner_pool = process_get_mem_pool(owner_process);
-	const mem_pool_info_t * const user_pool = process_get_mem_pool(user_process);
-	sema_handle_t owner;
-	sema_handle_t link;
-	create_sema(reg, owner_process, "sema-no-alloc", &owner);
-	open_sema(reg, user_process, "sema-no-alloc", &link);
-	object_thread_t * const holder = new_thread(owner_process, "alloc-holder", LOW);
-	object_thread_t * const first = new_thread(user_process, "alloc-first", LOW);
-	object_thread_t * const second = new_thread(user_process, "alloc-second", LOW);
-	kernel_assert("alloc holder should get it", obj_get_semaphore(holder, sema_object(&owner)) == NO_ERROR);
-
-	const mem_t owner_allocated = mem_get_allocd_size(owner_pool);
-	const mem_t user_allocated = mem_get_allocd_size(user_pool);
-	kernel_assert("alloc first should block", obj_get_semaphore(first, sema_object(&link)) == NO_ERROR);
-	kernel_assert("alloc second should block", obj_get_semaphore(second, sema_object(&owner)) == NO_ERROR);
-	kernel_assert("blocking should not allocate from the owner's pool", mem_get_allocd_size(owner_pool) == owner_allocated);
-	kernel_assert("blocking should not allocate from the waiter's pool", mem_get_allocd_size(user_pool) == user_allocated);
-
-	exit_thread(second);
-	exit_thread(first);
-	exit_thread(holder);
-	delete_sema(&link);
-	delete_sema(&owner);
-}
-
 /* the held list is order-preserving, takes one entry per count and stops at its limit */
 static void test_held_array(
 		registry_t * const reg,
@@ -1126,9 +1144,10 @@ static void test_held_array(
 	kernel_assert("a second should go from the middle", obj_thread_remove_held(thread, second));
 	kernel_assert("it should only go once", !obj_thread_remove_held(thread, second));
 	kernel_assert("one first should go, the earliest", obj_thread_remove_held(thread, first));
-	kernel_assert("the rest should keep their order", obj_thread_take_held(thread) == third);
-	kernel_assert("the rest should keep their order", obj_thread_take_held(thread) == first);
-	kernel_assert("nothing should be left", obj_thread_held_count(thread) == 0 && obj_thread_take_held(thread) == NULL);
+	kernel_assert("the third should now be first", obj_thread_take_held(thread) == third);
+	kernel_assert("the later first should come last", obj_thread_take_held(thread) == first);
+	kernel_assert("nothing should be counted", obj_thread_held_count(thread) == 0);
+	kernel_assert("nothing should be left to take", obj_thread_take_held(thread) == NULL);
 
 	kernel_assert("first should be added once more", obj_thread_add_held(thread, first));
 	kernel_assert("second should be added once more", obj_thread_add_held(thread, second));
@@ -1166,10 +1185,10 @@ static void test_owner_deleted_double_hold(
 	sema_handle_t owner;
 	sema_handle_t link;
 	sema_handle_t other;
-	create_counted_sema(reg, owner_process, "sema-double-owner", 2, &owner);
-	open_sema(reg, user_process, "sema-double-owner", &link);
-	create_counted_sema(reg, owner_process, "sema-double-other", 1, &other);
-	object_thread_t * const holder = new_thread(user_process, "double-holder", LOW);
+	create_counted_sema(reg, owner_process, "sema-twice-owner", 2, &owner);
+	open_sema(reg, user_process, "sema-twice-owner", &link);
+	create_counted_sema(reg, owner_process, "sema-twice-other", 1, &other);
+	object_thread_t * const holder = new_thread(user_process, "twice-holder", LOW);
 	take_counts(holder, &link, 1);
 	take_counts(holder, &owner, 1);
 	take_counts(holder, &other, 1);
