@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 LOADER_APP=elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/debug/elfLoaderTest
 NEWLIB_SOFT_APP=elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest
 NEWLIB_HARD_APP=elfNewlibTest/build/exe/elfNewlibHwFpTest/debug/elfNewlibHwFpTest
+NEWLIB_HARD_MAP=elfNewlibTest/build/elfNewlibHwFpTest.map
 WRITE_CODE_APP=elfNxTest/build/exe/elfWriteCodeTest/debug/elfWriteCodeTest
 EXEC_HEAP_APP=elfNxTest/build/exe/elfExecHeapTest/debug/elfExecHeapTest
 SHARED_PAGE_APP=elfNxTest/build/exe/elfSharedPageTest/debug/elfSharedPageTest
@@ -49,9 +50,9 @@ echo "== Build apps"
     elfFpProcessNeonTestDebugExecutable elfFpProcessNeonLateTestDebugExecutable \
     elfFpExitTestDebugExecutable elfFpExitNeonTestDebugExecutable
 
-echo "== Newlib app floating point: Pi 1 software, Pi 2 hardware"
+echo "== Newlib app floating point: Pi 1 software, Pi 2 hardware (hard-float ABI, hard-float multilib libc)"
 scripts/check-app-float.sh soft "$NEWLIB_SOFT_APP"
-scripts/check-app-float.sh hard "$NEWLIB_HARD_APP" series_test hardware_test
+scripts/check-app-float.sh hardabi "$NEWLIB_HARD_APP" "$NEWLIB_HARD_MAP" series_test hardware_test within
 
 boot() {
     local kernel=$1

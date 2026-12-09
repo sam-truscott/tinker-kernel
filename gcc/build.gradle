@@ -28,7 +28,7 @@ task configureGccStage1Arm (type:Exec) {
   workingDir getProjectDir().getAbsolutePath() + "//build-arm-eabi-stage1"
   commandLine 'bash',
     '-c',
-    'rm -rf *;../src/gcc-16.1.0/configure --with-system-zlib --prefix=' + rootProject.ext.toolchainRoot + '/arm-eabi --target=arm-eabi --disable-multilib --disable-libstdcxx --disable-libquadmath --disable-nls --enable-languages=c --without-headers --with-newlib --disable-libssp --disable-gomp --disable-libstcxx-pch --enable-threads --disable-libmudflap --enable-interwork'
+    'rm -rf *;../src/gcc-16.1.0/configure --with-system-zlib --prefix=' + rootProject.ext.toolchainRoot + '/arm-eabi --target=arm-eabi --enable-multilib --with-multilib-list=aprofile --disable-libstdcxx --disable-libquadmath --disable-nls --enable-languages=c --without-headers --with-newlib --disable-libssp --disable-gomp --disable-libstcxx-pch --enable-threads --disable-libmudflap --enable-interwork'
 }
 
 configureGccStage1Arm.dependsOn setupGccStage1

@@ -28,9 +28,11 @@ jobs:
         shell: bash
     env:
       LOADER_APP: elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/debug/elfLoaderTest
-      # the same newlib app (with a floating point test) built for the Pi 1 with software floating point, and for the Pi 2 with the FPU
+      # the same newlib app (with a floating point test) built for the Pi 1 with software floating point, and for the Pi 2 with the FPU and
+      # the hard-float ABI (needs the toolchain image's hard-float newlib multilib)
       NEWLIB_SOFT_APP: elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest
       NEWLIB_HARD_APP: elfNewlibTest/build/exe/elfNewlibHwFpTest/debug/elfNewlibHwFpTest
+      NEWLIB_HARD_MAP: elfNewlibTest/build/elfNewlibHwFpTest.map
       # apps that check the memory permissions: the first two break the rules and must be aborted
       WRITE_CODE_APP: elfNxTest/build/exe/elfWriteCodeTest/debug/elfWriteCodeTest
       EXEC_HEAP_APP: elfNxTest/build/exe/elfExecHeapTest/debug/elfExecHeapTest
@@ -83,11 +85,12 @@ jobs:
             elfFpProcessNeonTestDebugExecutable elfFpProcessNeonLateTestDebugExecutable \
             elfFpExitTestDebugExecutable elfFpExitNeonTestDebugExecutable
 
-      # The Pi 1 newlib app is software floating point (no VFP/NEON instruction anywhere), the Pi 2 one uses the FPU
+      # The Pi 1 newlib app is software floating point (no VFP/NEON instruction anywhere), the Pi 2 one uses the FPU with the
+      # hard-float ABI and the hard-float multilib of newlib, libtinker and libgcc
       - name: Newlib app floating point
         run: |
           scripts/check-app-float.sh soft "$NEWLIB_SOFT_APP"
-          scripts/check-app-float.sh hard "$NEWLIB_HARD_APP" series_test hardware_test
+          scripts/check-app-float.sh hardabi "$NEWLIB_HARD_APP" "$NEWLIB_HARD_MAP" series_test hardware_test within
 
       # utilBuilder is the only build that downloads from Maven Central, which rate-limits (429)
       # shared runner IPs. PRs restore the cache master saved; a PR's own save only helps its re-runs.

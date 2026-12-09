@@ -40,7 +40,9 @@ RUN chmod +x gradlew
 # newlib is stock and knows nothing about Tinker, so the toolchain layers only change with the
 # toolchain build files; the Tinker runtime (libtinker.a, crt0.o, headers, default link specs) is
 # installed last, so any kernel/API change only re-runs that. The other subprojects are absent
-# until the final copy.
+# until the final copy. newlib is built for every multilib of gcc (the hard-float ones are what the Pi 2
+# newlib example links), which is why gcc stage 1 is configured with the same multilib list as stage 3, and the
+# runtime is installed beside the hard-float libc.a as well as the default one.
 COPY binutils binutils
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallBintutilsArm
 COPY gcc gcc
@@ -93,7 +95,10 @@ RUN mkdir -p /opt/gradle/caches \
  && ln -s /opt/gradle/wrapper/dists/gradle-*-bin/*/gradle-*/bin/gradle /usr/local/bin/gradle \
  && echo '[ -n "$PS1" ] && cat /opt/tinker/README' >> /etc/bash.bashrc \
  && for tool in /opt/tinker/arm-eabi/bin/arm-eabi-gcc /opt/tinker/arm-eabi/bin/arm-eabi-gdb \
-                /opt/tinker/arm-eabi/arm-eabi/lib/libc.a /usr/bin/qemu-system-arm \
+                /opt/tinker/arm-eabi/arm-eabi/lib/libc.a /opt/tinker/arm-eabi/arm-eabi/lib/libtinker.a \
+                /opt/tinker/arm-eabi/arm-eabi/lib/thumb/v7-a+simd/hard/libc.a \
+                /opt/tinker/arm-eabi/arm-eabi/lib/thumb/v7-a+simd/hard/libtinker.a \
+                /opt/tinker/arm-eabi/arm-eabi/lib/thumb/v7-a+simd/hard/crt0.o /usr/bin/qemu-system-arm \
                 /usr/local/bin/gradle /usr/bin/java; do \
       test -e "$tool" || { echo "missing $tool"; exit 1; }; \
     done \
