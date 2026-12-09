@@ -30,6 +30,10 @@
 #define SWITCH_BACK \
 	asm volatile("msr cpsr, r2");
 
+/* the kernel is not pre-emptible: keep FIQ masked, as the first instruction of every stub */
+#define EXCEPTION_MASK_FIQ \
+	asm volatile("cpsid f");
+
 #define EXCEPTION_START_COMMON \
 	asm volatile("stmfd sp!,{r0-r12,lr}");				/* store all the registers */ \
 	asm volatile("mrs r0, spsr"); 						/* get the spsr */ \
@@ -44,6 +48,7 @@
 
 
 #define EXCEPTION_START_VECTOR \
+	EXCEPTION_MASK_FIQ \
 	asm volatile("sub lr, lr, #4"); 					/* update return addr */ \
 	EXCEPTION_START_COMMON
 
@@ -111,6 +116,7 @@ static void __attribute__((naked,used)) arm_vector_fiq()
 
 static void __attribute__((naked,used)) arm_vector_system_call()
 {
+	EXCEPTION_MASK_FIQ
 	EXCEPTION_START_COMMON;
 	vector_table[VECTOR_SYSTEM_CALL](VECTOR_SYSTEM_CALL, context);
 	EXCEPTION_END;

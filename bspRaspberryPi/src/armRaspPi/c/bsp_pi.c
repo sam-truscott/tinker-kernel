@@ -258,6 +258,7 @@ void ivt_initialise(void)
 
 static void arm_vec_handler(arm_vec_t type, uint32_t contextp)
 {
+	kernel_assert("FIQ not masked on vector entry\n", (arm_get_cpsr() & PSR_FIQ_MASKED) != 0);
 	debug_print(TARGET, "BSP: Vector %d\n", type);
 	kernel_assert("interrupt controller not set in bsp\n", interrupt_controller != NULL);
 	tgt_context_t * const context = (tgt_context_t*)contextp;

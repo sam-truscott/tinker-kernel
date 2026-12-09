@@ -33,7 +33,7 @@ void arm_disable_irq(void)
 
 void arm_disable_fiq(void)
 {
-	arm_set_cpsr(arm_get_cpsr() | (1 << 6));
+	arm_set_cpsr(arm_get_cpsr() | PSR_FIQ_MASKED);
 }
 
 psr_mode_t arm_get_psr_mode(void)
