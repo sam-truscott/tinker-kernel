@@ -45,6 +45,9 @@ return_t registry_wait_for(
 		object_thread_t * const thread,
 		const char * const name);
 
+/* takes the thread out of any wait queue so a name being added never wakes a freed thread */
+void registry_thread_exit(object_thread_t * const thread);
+
 return_t registry_remove(
 		registry_t * const reg,
 		const char * const name,

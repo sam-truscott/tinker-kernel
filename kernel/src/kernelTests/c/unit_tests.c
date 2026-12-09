@@ -25,6 +25,7 @@
 #include "process/test_priority.h"
 #include "process/test_fp_block.h"
 #include "objects/test_named_limit.h"
+#include "objects/test_registry_wait.h"
 #include "time/test_alarm_limit.h"
 #include "loader/test_loader_access.h"
 #include "objects/test_object_table.h"
@@ -49,6 +50,7 @@ void run_unit_tests(void)
 	test_priority();
 	test_fp_block();
 	test_named_limit();
+	test_registry_wait();
 	test_alarm_limit();
 	test_loader_access();
 	test_object_table();

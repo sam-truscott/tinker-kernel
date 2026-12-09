@@ -11,6 +11,7 @@
 #include "objects/object_table.h"
 #include "objects/obj_semaphore.h"
 #include "objects/obj_pipe.h"
+#include "objects/registry.h"
 #include "objects/object.h"
 #include "objects/object_private.h"
 #include "console/print_out.h"
@@ -20,6 +21,8 @@
 #include "time/time_manager.h"
 #include "time/alarm_manager.h"
 #include "utils/collections/unbounded_list.h"
+#include "utils/util_memcpy.h"
+#include "utils/util_memset.h"
 
 typedef struct object_thread_t
 {
@@ -40,6 +43,9 @@ typedef struct object_thread_t
 	alarm_manager_t * alarm_manager;
 	/* semaphores this thread holds, once per count, so its exit can give them back */
 	list_t * held;
+	/* the registry name this thread is queued on, so its exit can take it back off */
+	registry_t * registry_wait;
+	registry_key_t registry_wait_key;
 } object_thread_internal_t;
 
 /* a waiting thread isn't on a run queue: it's queued at its new priority when it resumes */
@@ -85,6 +91,8 @@ return_t obj_create_thread(
 			no->alarm_pending = false;
 			no->alarm_manager = alarm_manager;
 			no->held = NULL;
+			no->registry_wait = NULL;
+			util_memset(no->registry_wait_key, 0, sizeof(no->registry_wait_key));
 
 			sch_notify_new_thread(scheduler, thread);
 
@@ -155,6 +163,9 @@ return_t obj_exit_thread(object_thread_t * const o)
 
 		/* nor may a pipe it is blocked on */
 		obj_pipe_thread_exit(o);
+
+		/* nor may the registry's queue of threads waiting for a name */
+		registry_thread_exit(o);
 
 		/* nor may a sleep's alarm, which also counts against the process */
 		if (o->alarm_pending)
@@ -238,6 +249,10 @@ return_t obj_set_thread_waiting(
 			thread_set_state(o->thread, THREAD_WAITING);
 			thread_set_waiting_on(o->thread, waiting_on);
 			sch_notify_pause_thread(o->scheduler, o->thread);
+		}
+		else
+		{
+			result = OBJECT_IN_INVALID_STATE;
 		}
 	}
 	else
@@ -494,4 +509,35 @@ return_t obj_thread_sleep(object_thread_t * const o, const tinker_time_t * const
 	thread_set_waiting_on(o->thread, NULL);
 	sch_notify_pause_thread(o->scheduler, o->thread);
 	return NO_ERROR;
+}
+
+void obj_thread_set_registry_wait(
+		object_thread_t * const o,
+		registry_t * const reg,
+		const registry_key_t * const key)
+{
+	if (o && reg && key)
+	{
+		o->registry_wait = reg;
+		util_memcpy(o->registry_wait_key, *key, sizeof(o->registry_wait_key));
+	}
+}
+
+registry_t * obj_thread_get_registry_wait(const object_thread_t * const o)
+{
+	return o ? o->registry_wait : NULL;
+}
+
+const registry_key_t * obj_thread_get_registry_wait_key(const object_thread_t * const o)
+{
+	return o ? &o->registry_wait_key : NULL;
+}
+
+void obj_thread_clear_registry_wait(object_thread_t * const o)
+{
+	if (o)
+	{
+		o->registry_wait = NULL;
+		util_memset(o->registry_wait_key, 0, sizeof(o->registry_wait_key));
+	}
 }
