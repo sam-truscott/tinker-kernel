@@ -86,7 +86,7 @@ bool_t thread_wait_queue_remove(
 	{
 		return false;
 	}
-	kernel_assert("wait queue size is out of step with its threads", queue->size > 0);
+	kernel_assert("wait queue size is out of step with its threads\n", queue->size > 0);
 	thread_wait_link_t * const link = obj_thread_get_wait_link(thread);
 	if (link->prev)
 	{

@@ -412,7 +412,7 @@ Proceses are used as the container that stores everything related to the process
 ## Pipes (messaging inc. interrupts)
 Pipes are used to send messages between processes and can register as interrupt handlers. They can be created as senders, receivers or both. Their width (message size) and depth (message count) are predefined. When multipled together, and aligned, it equals the amount of memory requred.
 
-A pipe keeps its peers (the readers it sends to, the senders that send to it) in fixed arrays of `MAX_PIPE_PEERS` (16) in the order they were linked, so sending never allocates. Opening a pipe that would take any pipe over that limit fails with `PIPE_TOO_MANY_PEERS` and changes nothing.
+A pipe keeps its peers (the readers it sends to, the senders that send to it) in fixed arrays of `MAX_PIPE_PEERS` (16) in the order they were linked, so sending never allocates. Opening a pipe that would take any pipe over that limit fails with `PIPE_TOO_MANY_PEERS` and changes nothing. As the peers are capped, one hostile process can open a public named pipe that many times and every later legitimate open fails with `PIPE_TOO_MANY_PEERS` until it closes them or exits. That includes the kernel's interrupt and device pipes, so it's bounded by the registry access level of the pipe. Before the cap the same abuse could instead drain the owner's memory pool. If it matters, the fix is a per-process cap on the slots a process holds on another process's pipe.
 
 Once a message has been read by the application, it must be acknowledged. This is because the read gets a pointer to the buffer and the acknowledment frees that memory so another can write into it.
 

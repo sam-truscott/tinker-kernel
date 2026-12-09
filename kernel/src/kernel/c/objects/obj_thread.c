@@ -51,9 +51,18 @@ typedef struct object_thread_t
 	registry_key_t registry_wait_key;
 } object_thread_internal_t;
 
+/* keeps the order of the rest, so the first one held is still the first */
 static void obj_thread_held_remove_at(
 		object_thread_t * const o,
-		const uint32_t position);
+		const uint32_t position)
+{
+	for (uint32_t index = position + 1 ; index < o->held_count ; index++)
+	{
+		o->held[index - 1] = o->held[index];
+	}
+	o->held_count--;
+	o->held[o->held_count] = NULL;
+}
 
 /* a waiting thread isn't on a run queue: it's queued at its new priority when it resumes */
 static void obj_thread_priority_changed(const object_thread_t * const o)
@@ -565,17 +574,4 @@ void obj_thread_clear_registry_wait(object_thread_t * const o)
 		o->registry_wait = NULL;
 		util_memset(o->registry_wait_key, 0, sizeof(o->registry_wait_key));
 	}
-}
-
-/* keeps the order of the rest, so the first one held is still the first */
-static void obj_thread_held_remove_at(
-		object_thread_t * const o,
-		const uint32_t position)
-{
-	for (uint32_t index = position + 1 ; index < o->held_count ; index++)
-	{
-		o->held[index - 1] = o->held[index];
-	}
-	o->held_count--;
-	o->held[o->held_count] = NULL;
 }
