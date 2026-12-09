@@ -65,7 +65,9 @@ typedef enum error_enum
 	PIPE_MESSAGE_TOO_LARGE,
 	PERMISSION_DENIED,
 
-	PIPE_TOO_MANY_PEERS // 49
+	PIPE_TOO_MANY_PEERS, // 49
+
+	SEMAPHORE_TOO_MANY_HELD // 50
 
 } return_t;
 

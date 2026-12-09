@@ -76,6 +76,7 @@ priority_t obj_get_thread_original_priority_ex(object_thread_t * const o);
 
 thread_t * obj_get_thread(const object_thread_t * const o);
 
+/* records a held object, once per count; false if the thread already holds MAX_HELD_SEMAPHORES */
 bool_t obj_thread_add_held(
 		object_thread_t * const o,
 		object_t * const held);
