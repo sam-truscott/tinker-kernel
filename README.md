@@ -38,22 +38,37 @@ be simple enough to port and possibly even verify. I used to try and read the Li
 	./gradlew armRaspPiDebugExecutable armRaspPi2DebugExecutable
 
 	# Build all the test apps
-	./gradlew elfLoaderTestTinkerArm6DebugExecutable elfNewlibTestDebugExecutable elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable
+	./gradlew elfLoaderTestTinkerArm6DebugExecutable elfNewlibTestDebugExecutable elfNewlibHwFpTestDebugExecutable \
+	  elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable \
+	  elfFpTestDebugExecutable elfFpNeonTestDebugExecutable elfUndefinedTestDebugExecutable \
+	  elfFpProcessTestDebugExecutable elfFpProcessLateTestDebugExecutable \
+	  elfFpProcessNeonTestDebugExecutable elfFpProcessNeonLateTestDebugExecutable \
+	  elfFpExitTestDebugExecutable elfFpExitNeonTestDebugExecutable
 
 	# Build the kernel image builder app
 	cd utilBuilder && ./gradlew --no-daemon packageJar && cd ..
 
-	# Build the kernel image
+	# Build the Pi 2 kernel image: the hard-float newlib app and the NEON floating point apps
 	java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel.img arm-eabi small \
   	  bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 \
   	  elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/debug/elfLoaderTest \
-  	  elfNewlibTest/build/exe/elfNewlibTest/debug/elfNewlibTest \
+  	  elfNewlibTest/build/exe/elfNewlibHwFpTest/debug/elfNewlibHwFpTest \
   	  elfNxTest/build/exe/elfWriteCodeTest/debug/elfWriteCodeTest \
   	  elfNxTest/build/exe/elfExecHeapTest/debug/elfExecHeapTest \
-  	  elfNxTest/build/exe/elfSharedPageTest/debug/elfSharedPageTest
+  	  elfNxTest/build/exe/elfSharedPageTest/debug/elfSharedPageTest \
+  	  elfFpTest/build/exe/elfFpTest/debug/elfFpTest \
+  	  elfFpTest/build/exe/elfFpNeonTest/debug/elfFpNeonTest \
+  	  elfFpTest/build/exe/elfUndefinedTest/debug/elfUndefinedTest \
+  	  elfFpTest/build/exe/elfFpProcessNeonTest/debug/elfFpProcessNeonTest \
+  	  elfFpTest/build/exe/elfFpProcessNeonLateTest/debug/elfFpProcessNeonLateTest
 
 	# Run it locally against qemu
 	qemu-system-arm -bios kernel.img -machine raspi2b -serial stdio -display none -no-reboot
+
+	# The Pi 1 image uses armRaspPi/debug/armRaspPi, the software floating point elfNewlibTest instead of
+	# elfNewlibHwFpTest, and the VFP elfFpProcessTest + elfFpProcessLateTest instead of the two NEON process apps
+	# (and -machine raspi1ap). The thread-exit check, elfFpExitTest (Pi 2: elfFpExitNeonTest), must be the only app
+	# in its image. scripts/local-verify.sh builds and boots all of these exactly as CI does.
 
 ## VS Code
 
@@ -330,6 +345,7 @@ These are the things I need to address in a rough order:
 * utilBuilder: App names are written as US-ASCII, so a non-ASCII name becomes `?`; duplicate names aren't detected; a Windows style path on Linux isn't reduced to its file name; `PayloadTest` takes `ENTRY_SIZE` from `Payload` so a wrong constant isn't caught (hard-code 36), and it doesn't check the name padding is all zero or a non-ASCII name
 * CI: The boot checks match the abort line and the `Fatal Fault: process: <app>` line separately, so another process's permission abort satisfies the first; matching the pair across lines would tie them together
 * Apps: `elfNxTest/linker.ld` has no rule for `.ARM.exidx`/`.eh_frame` (orphans if a release build emits them), `elfLoaderTest/linker.ld` only matches `*(.data.*)` so a plain `.data` would be an orphan, and the `elfNxTest` apps are only built for `tinkerArm6`
+* Apps: the `elfFp*Test` apps don't build in release (`-Werror=inline` in `fp_test_common.h`); CI only builds the apps in debug, so build them in release too once fixed
 
 ## Longer term
 

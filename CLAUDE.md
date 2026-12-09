@@ -80,5 +80,4 @@ Source convention per subproject: `src/<name>/{c,headers,asm,resources}`.
 - Avoid passing method signatures for pointers without a type, i.e. create a type and use that. This is typically restricted to call-backs, other usage should be signed-off by human
 - Switches should have defaults - even if the default is simply to kernel panic
 - Kernel code should never use malloc, only the internal pools (mem_pool)
-- For now, avoid floats and doubles entirely in the kernel - the kernel doesn't save/restore these registers
-- For now, avoid floats and doubles in user-code - same as above
+- Avoid floats and doubles entirely in the kernel - it is built soft-float and lazy FPU switching relies on it never touching the FPU (`scripts/check-kernel-soft-float.sh` enforces it). User code may use floats
