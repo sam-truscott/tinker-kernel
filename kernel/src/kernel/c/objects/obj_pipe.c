@@ -16,7 +16,7 @@
 #include "utils/util_strlen.h"
 #include "utils/util_memcpy.h"
 #include "utils/util_memset.h"
-#include "utils/collections/unbounded_list.h"
+#include "kernel_assert.h"
 #include "console/print_out.h"
 
 /* the receiver's buffers are virtual so they can be checked again when a message arrives */
@@ -39,13 +39,16 @@ typedef struct rx_data
 	rx_blocked_t blocked_info;
 	uint8_t * read_msg_ptr;
 	uint8_t * write_msg_ptr;
-	list_t * senders;
+	/* in the order they linked; every sender here has this pipe in its readers */
+	object_pipe_t * senders[MAX_PIPE_PEERS];
+	uint32_t sender_count;
 } rx_data_t;
 
 typedef struct tx_data
 {
 	object_thread_t * sending_thread;
-	list_t * readers;
+	object_pipe_t * readers[MAX_PIPE_PEERS];
+	uint32_t reader_count;
 } tx_data_t;
 
 typedef struct object_pipe_t
@@ -82,6 +85,11 @@ static return_t pipe_copy_to_user(
 		const uint32_t max_size);
 
 static void pipe_unlink(object_pipe_t * const pipe);
+
+static void pipe_peers_remove(
+		object_pipe_t ** const peers,
+		uint32_t * const count,
+		const object_pipe_t * const pipe);
 
 static return_t pipe_alloc_parts(
 		object_pipe_t * const pipe,
@@ -166,17 +174,15 @@ static mem_t pipe_buffer_size(
 	return (total > PROCESS_PIPE_MEMORY) ? 0 : (mem_t)((total + (MMU_PAGE_SIZE - 1)) & ~(uint64_t)(MMU_PAGE_SIZE - 1));
 }
 
-/* a pipe is added to a peer's list at most once, but the bound makes sure this ends */
-static void pipe_list_remove_all(
-		list_t * const list,
+/* the caller has checked there is room */
+static void pipe_peers_add(
+		object_pipe_t ** const peers,
+		uint32_t * const count,
 		object_pipe_t * const pipe)
 {
-	const uint32_t count = list_size(list);
-	bool_t removed = true;
-	for (uint32_t pass = 0 ; pass < count && removed ; pass++)
-	{
-		removed = list_remove_item(list, pipe);
-	}
+	kernel_assert("pipe peers are full\n", *count < MAX_PIPE_PEERS);
+	peers[*count] = pipe;
+	(*count)++;
 }
 
 /* wakes a blocked thread and sets the result its system call returns */
@@ -271,11 +277,9 @@ static inline bool_t pipe_is_sender(const object_pipe_t * const pipe)
 	return ((pipe->direction == PIPE_SEND) || (pipe->direction == PIPE_SEND_RECEIVE));
 }
 
-/* frees what a pipe owns; it must not be in an object table or another pipe's lists */
+/* frees what a pipe owns; it must not be in an object table or another pipe's arrays */
 static void pipe_free(object_pipe_t * const pipe)
 {
-	list_delete(pipe->tx_data.readers);
-	list_delete(pipe->rx_data.senders);
 	if (pipe->memory)
 	{
 		mem_pages_free(pipe->pages, (mem_t)pipe->memory);
@@ -292,45 +296,46 @@ static void pipe_destroy(object_pipe_t * const pipe)
 	obj_remove_object(table, oid);
 }
 
-/* each pipe's own list first, so pipe_unlink can undo a partial link */
+/* all or nothing: a link that doesn't fit leaves both pipes as they were */
 static bool_t pipe_link(object_pipe_t * const pipe, object_pipe_t * const other)
 {
-	bool_t ok = true;
-	if (pipe_is_sender(pipe) && pipe_is_receiver(other))
+	const bool_t sends = pipe_is_sender(pipe) && pipe_is_receiver(other);
+	const bool_t receives = pipe_is_receiver(pipe) && pipe_is_sender(other);
+	const bool_t sends_fit = !sends
+			|| (pipe->tx_data.reader_count < MAX_PIPE_PEERS && other->rx_data.sender_count < MAX_PIPE_PEERS);
+	const bool_t receives_fit = !receives
+			|| (pipe->rx_data.sender_count < MAX_PIPE_PEERS && other->tx_data.reader_count < MAX_PIPE_PEERS);
+	if (!sends_fit || !receives_fit)
 	{
-		ok = list_add(pipe->tx_data.readers, other) && list_add(other->rx_data.senders, pipe);
+		return false;
 	}
-	if (ok && pipe_is_receiver(pipe) && pipe_is_sender(other))
+	if (sends)
 	{
-		ok = list_add(pipe->rx_data.senders, other) && list_add(other->tx_data.readers, pipe);
+		pipe_peers_add(pipe->tx_data.readers, &pipe->tx_data.reader_count, other);
+		pipe_peers_add(other->rx_data.senders, &other->rx_data.sender_count, pipe);
 	}
-	return ok;
+	if (receives)
+	{
+		pipe_peers_add(pipe->rx_data.senders, &pipe->rx_data.sender_count, other);
+		pipe_peers_add(other->tx_data.readers, &other->tx_data.reader_count, pipe);
+	}
+	return true;
 }
 
+/* a full receiver notifies its senders when it has space: each reader's senders always contain this pipe */
 static bool_t pipe_can_send_to_all(
 		const object_pipe_t * const pipe,
-		const uint32_t message_size,
-		const bool_t blocking)
+		const uint32_t message_size)
 {
-	bool_t can_send_all = true;
-	const uint32_t count = list_size(pipe->tx_data.readers);
-	for (uint32_t index = 0 ; index < count ; index++)
+	for (uint32_t index = 0 ; index < pipe->tx_data.reader_count ; index++)
 	{
-		object_pipe_t * receiver = NULL;
-		if (list_get(pipe->tx_data.readers, index, &receiver)
-				&& receiver
-				&& !pipe_can_receive(receiver, message_size))
+		if (!pipe_can_receive(pipe->tx_data.readers[index], message_size))
 		{
-			can_send_all = false;
-			/* the receiver notifies its senders when it has space */
-			if (blocking && !list_contains(receiver->rx_data.senders, (object_pipe_t*)pipe))
-			{
-				list_add(receiver->rx_data.senders, (object_pipe_t*)pipe);
-			}
+			return false;
 		}
 	}
 	// if there's no one to send to then in pub/sub we're good
-	return can_send_all;
+	return true;
 }
 
 return_t obj_create_pipe(
@@ -466,7 +471,7 @@ return_t obj_open_pipe(
 				else
 				{
 					pipe_destroy(no);
-					result = OUT_OF_MEMORY;
+					result = PIPE_TOO_MANY_PEERS;
 				}
 			}
 		}
@@ -538,7 +543,7 @@ return_t obj_pipe_send_message(
 			{
 				result = PIPE_MESSAGE_TOO_LARGE;
 			}
-			else if (send_kind == PIPE_TX_SEND_ALL && !pipe_can_send_to_all(pipe, message_size, block))
+			else if (send_kind == PIPE_TX_SEND_ALL && !pipe_can_send_to_all(pipe, message_size))
 			{
 				debug_prints(PIPE_TRACE, "PipeW: Can't send to all receivers\n");
 				// we can't send to everyone
@@ -568,19 +573,14 @@ return_t obj_pipe_send_message(
 
 	if (result == NO_ERROR)
 	{
-		const uint32_t count = list_size(pipe->tx_data.readers);
-		if (count > 0)
+		if (pipe->tx_data.reader_count > 0)
 		{
 			debug_prints(PIPE_TRACE, "PipeW: There are receivers waiting\n");
 		}
-		for (uint32_t index = 0; index < count; index++)
+		for (uint32_t index = 0; index < pipe->tx_data.reader_count; index++)
 		{
-			object_pipe_t * receiver = NULL;
-			if (list_get(pipe->tx_data.readers, index, &receiver) && receiver)
-			{
-				/* skips receivers that are full */
-				pipe_receive_message(receiver, message, message_size);
-			}
+			/* skips receivers that are full */
+			pipe_receive_message(pipe->tx_data.readers[index], message, message_size);
 		}
 	}
 
@@ -657,14 +657,9 @@ static return_t obj_pipe_received_message(object_pipe_t * const pipe)
 			debug_print(PIPE, "PipeA: Pipe read position moved to %d\n", pipe->rx_data.read_msg_position);
 		}
 
-		const uint32_t count = list_size(pipe->rx_data.senders);
-		for (uint32_t index = 0 ; index < count ; index++)
+		for (uint32_t index = 0 ; index < pipe->rx_data.sender_count ; index++)
 		{
-			object_pipe_t * sender = NULL;
-			if (list_get(pipe->rx_data.senders, index, &sender) && sender)
-			{
-				pipe_notify_sender(sender);
-			}
+			pipe_notify_sender(pipe->rx_data.senders[index]);
 		}
 	}
 	else
@@ -703,6 +698,30 @@ uint32_t obj_pipe_get_total_messages(const object_pipe_t * const pipe)
 		v = pipe->rx_data.total_messages;
 	}
 	return v;
+}
+
+uint32_t obj_pipe_get_reader_count(const object_pipe_t * const pipe)
+{
+	return pipe ? pipe->tx_data.reader_count : 0;
+}
+
+object_pipe_t * obj_pipe_get_reader(
+		const object_pipe_t * const pipe,
+		const uint32_t index)
+{
+	return (pipe && index < pipe->tx_data.reader_count) ? pipe->tx_data.readers[index] : NULL;
+}
+
+uint32_t obj_pipe_get_sender_count(const object_pipe_t * const pipe)
+{
+	return pipe ? pipe->rx_data.sender_count : 0;
+}
+
+object_pipe_t * obj_pipe_get_sender(
+		const object_pipe_t * const pipe,
+		const uint32_t index)
+{
+	return (pipe && index < pipe->rx_data.sender_count) ? pipe->rx_data.senders[index] : NULL;
 }
 
 uint32_t obj_pipe_get_free_messages(const object_pipe_t * const pipe)
@@ -769,13 +788,9 @@ static bool_t pipe_fits_readers(
 		const object_pipe_t * const pipe,
 		const uint32_t message_size)
 {
-	const uint32_t count = list_size(pipe->tx_data.readers);
-	for (uint32_t index = 0 ; index < count ; index++)
+	for (uint32_t index = 0 ; index < pipe->tx_data.reader_count ; index++)
 	{
-		object_pipe_t * receiver = NULL;
-		if (list_get(pipe->tx_data.readers, index, &receiver)
-				&& receiver
-				&& message_size > receiver->rx_data.message_size)
+		if (message_size > pipe->tx_data.readers[index]->rx_data.message_size)
 		{
 			return false;
 		}
@@ -815,26 +830,20 @@ static return_t pipe_copy_to_user(
 /* removes every reference other pipes hold to this one and wakes anything blocked on it */
 static void pipe_unlink(object_pipe_t * const pipe)
 {
-	const uint32_t readers = list_size(pipe->tx_data.readers);
-	for (uint32_t index = 0 ; index < readers ; index++)
+	for (uint32_t index = 0 ; index < pipe->tx_data.reader_count ; index++)
 	{
-		object_pipe_t * receiver = NULL;
-		if (list_get(pipe->tx_data.readers, index, &receiver) && receiver)
-		{
-			pipe_list_remove_all(receiver->rx_data.senders, pipe);
-		}
+		object_pipe_t * const receiver = pipe->tx_data.readers[index];
+		pipe_peers_remove(receiver->rx_data.senders, &receiver->rx_data.sender_count, pipe);
 	}
-	const uint32_t senders = list_size(pipe->rx_data.senders);
-	for (uint32_t index = 0 ; index < senders ; index++)
+	for (uint32_t index = 0 ; index < pipe->rx_data.sender_count ; index++)
 	{
-		object_pipe_t * sender = NULL;
-		if (list_get(pipe->rx_data.senders, index, &sender) && sender)
-		{
-			pipe_list_remove_all(sender->tx_data.readers, pipe);
-			/* it may have been waiting for this pipe to have space */
-			pipe_notify_sender(sender);
-		}
+		object_pipe_t * const sender = pipe->rx_data.senders[index];
+		pipe_peers_remove(sender->tx_data.readers, &sender->tx_data.reader_count, pipe);
+		/* it may have been waiting for this pipe to have space */
+		pipe_notify_sender(sender);
 	}
+	pipe->tx_data.reader_count = 0;
+	pipe->rx_data.sender_count = 0;
 	if (obj_thread_is_waiting_on(pipe->rx_data.blocked_info.blocked_owner, (object_t*)pipe))
 	{
 		pipe_wake(pipe->rx_data.blocked_info.blocked_owner, INVALID_OBJECT);
@@ -861,29 +870,35 @@ static return_t pipe_alloc_parts(
 	default:
 		return PARAMETERS_INVALID;
 	}
-	if (pipe_is_sender(pipe))
+	if (!pipe_is_receiver(pipe))
 	{
-		pipe->tx_data.readers = list_create(pipe->pool);
-		if (!pipe->tx_data.readers)
+		return NO_ERROR;
+	}
+	const return_t result = pipe_alloc_buffer(process, message_size, messages, &pipe->memory);
+	debug_print(PIPE_TRACE, "Pipe: Memory at %x\n", pipe->memory);
+	return result;
+}
+
+/* keeps the order of the others, so delivery stays in the order the pipes linked */
+static void pipe_peers_remove(
+		object_pipe_t ** const peers,
+		uint32_t * const count,
+		const object_pipe_t * const pipe)
+{
+	uint32_t kept = 0;
+	for (uint32_t index = 0 ; index < *count ; index++)
+	{
+		if (peers[index] != pipe)
 		{
-			return OUT_OF_MEMORY;
+			peers[kept] = peers[index];
+			kept++;
 		}
 	}
-	if (pipe_is_receiver(pipe))
+	for (uint32_t index = kept ; index < *count ; index++)
 	{
-		const return_t result = pipe_alloc_buffer(process, message_size, messages, &pipe->memory);
-		debug_print(PIPE_TRACE, "Pipe: Memory at %x\n", pipe->memory);
-		if (result != NO_ERROR)
-		{
-			return result;
-		}
-		pipe->rx_data.senders = list_create(pipe->pool);
-		if (!pipe->rx_data.senders)
-		{
-			return OUT_OF_MEMORY;
-		}
+		peers[index] = NULL;
 	}
-	return NO_ERROR;
+	*count = kept;
 }
 
 /* on failure nothing is left allocated or in the object table */
