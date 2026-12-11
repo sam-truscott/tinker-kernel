@@ -94,6 +94,7 @@ task cleanNewLib(type:Exec) {
 	commandLine 'bash',
 		'-c',
 		'rm -rf build-arm-eabi;\
+		 rm -rf build-aarch64-elf;\
 		 rm -rf src//newlib-*;\
          rm -rf *.tar.gz'
 }

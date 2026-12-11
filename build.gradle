@@ -233,13 +233,11 @@ allprojects {
 	                linker.executable = "aarch64-elf-gcc"
 	                staticLibArchiver.executable = "aarch64-elf-ar"
 	                assembler.withArguments { args ->
-	                    args << "-marm"
                         args << "-march=armv8-a"
 	                }
 	                cCompiler.withArguments { args ->
-	                    args << "-I" + projectDir + "/../archArm/src/archArm/headers"
-	                    args << "-I" + projectDir + "/../archArm/src/archArm/headers/arm7"
-                            args << "-D__arm__"
+	                    args << "-I" + projectDir + "/../archAArch64/src/archAArch64/headers"
+	                    args << "-I" + projectDir + "/../archAArch64/src/archAArch64/headers/arm8"
 		            args << "-march=armv8-a"
 	                    args << "-fpic"
 	                    args << "-fno-builtin"
@@ -268,7 +266,7 @@ allprojects {
 	            architecture "arm"
 	        }
                 tinkerArmAArch64 {
-                    architecture "arm"
+                    architecture "aarch64"
                 }
                 tinkerLocal {
                 }

@@ -100,7 +100,7 @@ task configureGccStage1Aarch64 (type:Exec) {
   workingDir getProjectDir().getAbsolutePath() + "//build-aarch64-elf-stage1"
   commandLine 'bash',
     '-c',
-    'rm -rf *;../src/gcc-16.1.0/configure --with-system-zlib --prefix=' + rootProject.ext.toolchainRoot + '/aarch64-elf --target=aarch64-elf --disable-multilib --disable-libstdcxx --disable-libquadmath --disable-nls --enable-languages=c --without-headers --with-newlib --disable-libssp --disable-gomp --disable-libstcxx-pch --enable-threads --disable-libmudflap --enable-interwork'
+    'rm -rf *;../src/gcc-16.1.0/configure --with-system-zlib --prefix=' + rootProject.ext.toolchainRoot + '/aarch64-elf --target=aarch64-elf --disable-multilib --disable-libstdcxx --disable-libquadmath --disable-nls --enable-languages=c --without-headers --with-newlib --disable-libssp --disable-gomp --disable-libstcxx-pch --enable-threads --disable-libmudflap'
 }
 
 configureGccStage1Aarch64.dependsOn setupGccStage1Aarch64
@@ -136,7 +136,7 @@ task configureGccStage3Aarch64 (type:Exec) {
   workingDir getProjectDir().getAbsolutePath() + "//build-aarch64-elf-stage3"
   commandLine 'bash',
     '-c',
-    'rm -rf *;../src/gcc-16.1.0/configure --with-system-zlib --prefix=' + rootProject.ext.toolchainRoot + '/aarch64-elf --target=aarch64-elf --enable-multilib --disable-libquadmath --disable-nls --enable-languages=c --with-newlib --disable-libssp --disable-gomp --disable-libstcxx-pch --enable-threads --disable-libmudflap --enable-interwork --enable-softfloat'
+    'rm -rf *;../src/gcc-16.1.0/configure --with-system-zlib --prefix=' + rootProject.ext.toolchainRoot + '/aarch64-elf --target=aarch64-elf --disable-multilib --disable-libquadmath --disable-nls --enable-languages=c --with-newlib --disable-libssp --disable-gomp --disable-libstcxx-pch --enable-threads --disable-libmudflap'
 }
 
 configureGccStage3Aarch64.dependsOn setupGccStage3Aarch64
@@ -159,28 +159,6 @@ task makeInstallGccStage3Aarch64 (type:Exec) {
 
 makeInstallGccStage3Aarch64.dependsOn makeGccStage3Aarch64
 
-task weaveApiAarch64 (type:Exec, dependsOn: [
-    ':api:apiTinkerArmAArch64DebugStaticLibrary', 
-    ':archArm:archArmTinkerArmAArch64DebugStaticLibrary']) {
-    workingDir getProjectDir().getAbsolutePath()
-    commandLine 'bash',
-        '-c',
-        'set -e;\
-        rm -rf tmp;\
-        mkdir tmp;\
-        cd tmp;\
-        cp ' + rootProject.ext.toolchainRoot + '/aarch64-elf/aarch64-elf/lib/libc.a ' + rootProject.ext.toolchainRoot + '/aarch64-elf/aarch64-elf/lib/libc.a.old;\
-        aarch64-elf-ar x ../../api/build/libs/api/static/tinkerArm6/debug/*;\
-        aarch64-elf-ar x ../../archArm/build/libs/archArm/static/tinkerArm6/debug/*;\
-        aarch64-elf-ar rs ' + rootProject.ext.toolchainRoot + '/aarch64-elf/aarch64-elf/lib/libc.a *.o;\
-        cp ../../api/src/api/headers/*.h ' + rootProject.ext.toolchainRoot + '/aarch64-elf/aarch64-elf/include/;\
-        cp ../../base/src/base/headers/*.h ' + rootProject.ext.toolchainRoot + '/aarch64-elf/aarch64-elf/include/;\
-        cp ../../archArm/src/archArm/headers/tgt_mem.h ' + rootProject.ext.toolchainRoot + '/aarch64-elf/aarch64-elf/include/;\
-        cp ../../archArm/src/archArm/headers/arm5/tgt_io.h ' + rootProject.ext.toolchainRoot + '/aarch64-elf/aarch64-elf/include/;\
-        cd ..;\
-        rm -rf tmp;'
-}
-
 /* -------------------------------- clean --------------------------- */
 
 task cleanGcc(type:Exec) {
@@ -188,6 +166,8 @@ task cleanGcc(type:Exec) {
 		'-c',
 		'rm -rf build-arm-eabi-stage1;\
 		 rm -rf build-arm-eabi-stage3;\
+		 rm -rf build-aarch64-elf-stage1;\
+		 rm -rf build-aarch64-elf-stage3;\
 		 rm -rf src;\
 		 rm -rf *.tar.xz'
 }
