@@ -5,7 +5,9 @@ Tinker Kernel build environment
   binutils       /opt/tinker/arm-eabi/bin/arm-eabi-{as,ld,ar,objdump,objcopy,nm,readelf}
   newlib         /opt/tinker/arm-eabi/arm-eabi/lib/libc.a (soft-float; the other multilibs, e.g. thumb/v7-a+simd/hard, are in
                  subdirectories of lib), /opt/tinker/arm-eabi/arm-eabi/include
-  qemu           /usr/bin/qemu-system-arm
+  aarch64-elf    /opt/tinker/aarch64-elf/bin/aarch64-elf-{gcc,gdb,as,ld,ar,objdump,objcopy,nm,readelf}; stock newlib in
+                 /opt/tinker/aarch64-elf/aarch64-elf/{lib,include} (no Tinker runtime yet; the AArch64 port doesn't build)
+  qemu           /usr/bin/qemu-system-arm, /usr/bin/qemu-system-aarch64
   gradle         ./gradlew in the repo (or /usr/local/bin/gradle), GRADLE_USER_HOME=/opt/gradle
   java           /usr/bin/java (OpenJDK 21)
 

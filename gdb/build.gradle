@@ -49,10 +49,50 @@ task makeInstallGdbArm (type:Exec) {
 
 makeInstallGdbArm.dependsOn makeGdbArm
 
+/* -------------------------------- aarch64-elf --------------------------- */
+
+task setupGdbAArch64 (type: BuildSetup) {
+    root = getProjectDir().getAbsolutePath()
+    target = 'aarch64-elf'
+}
+
+setupGdbAArch64.dependsOn untarGdb
+
+task configureGdbAArch64 (type:Exec) {
+  workingDir getProjectDir().getAbsolutePath() + "//build-aarch64-elf"
+  commandLine 'bash',
+    '-c',
+    'rm -rf *;\
+    ../src/gdb-13.2/configure --prefix=' + rootProject.ext.toolchainRoot + '/aarch64-elf --target=aarch64-elf --with-expat --with-system-zlib --disable-sim --with-mpfr --with-system-readline --with-python=no --disable-werror --disable-build-warnings'
+}
+
+configureGdbAArch64.dependsOn setupGdbAArch64
+
+task makeGdbAArch64 (type:Exec) {
+    workingDir getProjectDir().getAbsolutePath() + "//build-aarch64-elf"
+    commandLine 'bash',
+        '-c',
+        project.getProperties().get("MAKE") + ' -' + project.getProperties().get("CONBUILDS")
+}
+
+makeGdbAArch64.dependsOn configureGdbAArch64
+
+task makeInstallGdbAArch64 (type:Exec) {
+    workingDir getProjectDir().getAbsolutePath() + "//build-aarch64-elf"
+    commandLine 'bash',
+        '-c',
+        project.getProperties().get("MAKE") + ' install'
+}
+
+makeInstallGdbAArch64.dependsOn makeGdbAArch64
+
+/* -------------------------------- clean --------------------------- */
+
 task cleanGdb(type:Exec) {
 	commandLine 'bash',
 		'-c',
 		'rm -rf build-arm-eabi;\
+		 rm -rf build-aarch64-elf;\
 		 rm -rf src;\
 		 rm -rf *.tar.gz'
 }

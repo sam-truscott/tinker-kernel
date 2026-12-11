@@ -124,6 +124,6 @@ jobs:
           docker buildx imagetools create \
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
             --annotation "index:org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
-            --annotation "index:org.opencontainers.image.description=Tinker Kernel arm-eabi toolchain, JDK and QEMU" \
+            --annotation "index:org.opencontainers.image.description=Tinker Kernel arm-eabi and aarch64-elf toolchains, JDK and QEMU" \
             $(printf '${{ env.IMAGE }}@sha256:%s ' *)
           docker buildx imagetools inspect "${{ env.IMAGE }}:${{ steps.meta.outputs.version }}"

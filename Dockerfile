@@ -1,16 +1,18 @@
-# Tinker Kernel build environment: arm-eabi toolchain (binutils, gcc, newlib woven with the
-# Tinker API, gdb), a JDK for Gradle/utilBuilder, host gcc for the unit tests, and QEMU.
+# Tinker Kernel build environment: arm-eabi and aarch64-elf toolchains (binutils, gcc, newlib, gdb;
+# for arm-eabi newlib is woven with the Tinker API), a JDK for Gradle/utilBuilder, host gcc for the
+# unit tests, and QEMU.
 #
 #   docker build -t tinker-toolchain .
 #   docker run --rm -it -v "$PWD":/work tinker-toolchain
 #
-# The toolchain is installed in /opt/tinker and Gradle is pointed at it (toolchainDir), so
+# The toolchains are installed in /opt/tinker and Gradle is pointed at it (toolchainDir), so
 # installTinkerArm run from a mounted checkout reinstalls the Tinker runtime into the image's
-# toolchain rather than <repo>/arm-eabi.
+# toolchain rather than <repo>/arm-eabi. aarch64-elf is stock (no Tinker runtime yet: the AArch64
+# port doesn't build).
 
 ARG DEBIAN_VERSION=trixie
 
-FROM debian:${DEBIAN_VERSION}-slim AS toolchain
+FROM debian:${DEBIAN_VERSION}-slim AS toolchain-base
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -20,11 +22,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 ENV GRADLE_USER_HOME=/opt/gradle \
-    ORG_GRADLE_PROJECT_toolchainDir=/opt/tinker \
-    PATH=/opt/tinker/arm-eabi/bin:$PATH
-
-# Parallel make jobs; defaults to the number of CPUs
-ARG JOBS=
+    ORG_GRADLE_PROJECT_toolchainDir=/opt/tinker
 
 WORKDIR /src
 COPY gradle gradle
@@ -34,6 +32,38 @@ COPY gradlew gradle.properties ./
 COPY docker/toolchain-settings.gradle settings.gradle
 COPY docker/toolchain-build.gradle build.gradle
 RUN chmod +x gradlew
+
+
+# The aarch64-elf toolchain is its own stage so it builds in parallel with arm-eabi and neither
+# invalidates the other's layers. Same layering as arm-eabi below, minus the Tinker runtime.
+FROM toolchain-base AS toolchain-aarch64
+
+ENV PATH=/opt/tinker/aarch64-elf/bin:$PATH
+
+# Parallel make jobs; defaults to the number of CPUs
+ARG JOBS=
+
+COPY binutils binutils
+RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallBintutilsAArch64
+COPY gcc gcc
+RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGccStage1Aarch64
+COPY gdb gdb
+RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGdbAArch64
+COPY newlib newlib
+RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallNewlibAArch64
+RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGccStage3Aarch64
+RUN find /opt/tinker/aarch64-elf/bin /opt/tinker/aarch64-elf/libexec /opt/tinker/aarch64-elf/aarch64-elf/bin \
+      -type f -perm -u+x -exec sh -c 'file -b "$1" | grep -q "^ELF" && strip --strip-unneeded "$1"' _ {} \;
+# Writable like arm-eabi, for when the Tinker runtime is ported
+RUN chmod -R a+rwX /opt/tinker
+
+
+FROM toolchain-base AS toolchain
+
+ENV PATH=/opt/tinker/arm-eabi/bin:$PATH
+
+# Parallel make jobs; defaults to the number of CPUs
+ARG JOBS=
 
 # One stage per layer so a failure late in the build doesn't throw away the earlier stages. Sources
 # are copied just before the stage that reads them, so a change only rebuilds from that point on.
@@ -69,16 +99,25 @@ RUN chmod -R a+rwX /opt/tinker /opt/gradle
 FROM debian:${DEBIAN_VERSION}-slim
 
 LABEL org.opencontainers.image.source=https://github.com/sam-truscott/tinker-kernel \
-      org.opencontainers.image.description="Tinker Kernel arm-eabi toolchain, JDK and QEMU"
+      org.opencontainers.image.description="Tinker Kernel arm-eabi and aarch64-elf toolchains, JDK and QEMU"
 
-# The -dev packages pull in the runtime libraries the cross gcc and gdb are linked against
+# The -dev packages pull in the runtime libraries the cross gcc and gdb are linked against.
+# qemu-system-arm provides qemu-system-aarch64 as well. git needs openssh-client for ssh remotes,
+# gnupg for signed commits, less for its pager and an editor for commit messages (all of which
+# --no-install-recommends would otherwise leave out).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      build-essential ca-certificates git libexpat1-dev libgmp-dev libisl-dev libmpc-dev \
-      libmpfr-dev libreadline-dev openjdk-21-jdk-headless procps qemu-system-arm zlib1g-dev \
+      build-essential ca-certificates git gnupg less libexpat1-dev libgmp-dev libisl-dev libmpc-dev \
+      libmpfr-dev libreadline-dev nano openjdk-21-jdk-headless openssh-client procps qemu-system-arm \
+      zlib1g-dev \
  && rm -rf /var/lib/apt/lists/*
 
+# The checkout is mounted from the host, usually owned by a different user than whoever runs git
+# in the container, which git refuses to work in ("dubious ownership") without this
+RUN git config --system --add safe.directory '*'
+
 COPY --from=toolchain /opt/tinker /opt/tinker
+COPY --from=toolchain-aarch64 /opt/tinker/aarch64-elf /opt/tinker/aarch64-elf
 # Pre-fetched Gradle wrapper distribution, so builds don't download it every run
 COPY --from=toolchain /opt/gradle/wrapper /opt/gradle/wrapper
 COPY docker/README /opt/tinker/README
@@ -86,7 +125,7 @@ COPY docker/profile.sh /etc/profile.d/tinker.sh
 
 ENV GRADLE_USER_HOME=/opt/gradle \
     ORG_GRADLE_PROJECT_toolchainDir=/opt/tinker \
-    PATH=/opt/tinker/arm-eabi/bin:$PATH
+    PATH=/opt/tinker/arm-eabi/bin:/opt/tinker/aarch64-elf/bin:$PATH
 
 # caches/ exists (world-writable) so a named volume mounted over it is usable by a non-root user.
 # The tool paths in /opt/tinker/README are checked here so it can't drift from the image.
@@ -99,12 +138,18 @@ RUN mkdir -p /opt/gradle/caches \
                 /opt/tinker/arm-eabi/arm-eabi/lib/thumb/v7-a+simd/hard/libc.a \
                 /opt/tinker/arm-eabi/arm-eabi/lib/thumb/v7-a+simd/hard/libtinker.a \
                 /opt/tinker/arm-eabi/arm-eabi/lib/thumb/v7-a+simd/hard/crt0.o /usr/bin/qemu-system-arm \
+                /opt/tinker/aarch64-elf/bin/aarch64-elf-gcc /opt/tinker/aarch64-elf/bin/aarch64-elf-gdb \
+                /opt/tinker/aarch64-elf/bin/aarch64-elf-ld /opt/tinker/aarch64-elf/aarch64-elf/lib/libc.a \
+                /opt/tinker/aarch64-elf/aarch64-elf/include/stdio.h /usr/bin/qemu-system-aarch64 /usr/bin/git /usr/bin/ssh \
                 /usr/local/bin/gradle /usr/bin/java; do \
       test -e "$tool" || { echo "missing $tool"; exit 1; }; \
     done \
  && arm-eabi-gcc --version \
  && arm-eabi-gdb --version \
- && qemu-system-arm --version
+ && aarch64-elf-gcc --version \
+ && aarch64-elf-gdb --version \
+ && qemu-system-arm --version \
+ && qemu-system-aarch64 --version
 
 WORKDIR /work
 CMD ["bash"]

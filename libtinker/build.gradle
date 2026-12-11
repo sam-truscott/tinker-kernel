@@ -21,6 +21,23 @@ model {
                 }
             }
         }
+        /* The AArch64 runtime: the same sources, linked against archAArch64 instead of archArm */
+        libtinkerAArch64(NativeLibrarySpec) {
+            targetPlatform "tinkerArmAArch64"
+            binaries.withType(SharedLibraryBinarySpec) {
+                buildable = false
+            }
+            sources {
+                c {
+                    source {
+                        srcDir "src/libtinker/c"
+                    }
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archAArch64', library: 'archAArch64', linkage: 'static'
+                }
+            }
+        }
     }
 }
 
@@ -36,6 +53,19 @@ task installTinkerArm (type:Exec, dependsOn: [
     workingDir projectDir
     commandLine 'bash',
         'install-tinker-arm.sh',
+        rootDir.absolutePath.replace("\\", "/"),
+        rootProject.ext.toolchainRoot
+}
+
+/* The same for the aarch64-elf toolchain (one platform, no multilibs). The AArch64 port doesn't
+   build yet, so this can't complete until it does. */
+task installTinkerAArch64 (type:Exec, dependsOn: [
+    ':api:apiTinkerArmAArch64DebugStaticLibrary',
+    ':archAArch64:archAArch64DebugStaticLibrary',
+    ':libtinker:libtinkerAArch64DebugStaticLibrary']) {
+    workingDir projectDir
+    commandLine 'bash',
+        'install-tinker-aarch64.sh',
         rootDir.absolutePath.replace("\\", "/"),
         rootProject.ext.toolchainRoot
 }
