@@ -37,7 +37,7 @@ install -D -m 644 "$work/tinker_crt0.o" "$sysroot/lib/crt0.o"
 install -m 644 "$root"/api/src/api/headers/*.h "$sysroot/include/"
 install -m 644 "$root"/base/src/base/headers/*.h "$sysroot/include/"
 install -m 644 "$root"/archAArch64/src/archAArch64/headers/tgt_mem.h "$sysroot/include/"
-install -m 644 "$root"/archAArch64/src/archAArch64/headers/arm8/tgt_io.h "$sysroot/include/"
+install -m 644 "$root"/archAArch64/src/archAArch64/headers/tgt_io.h "$sysroot/include/"
 
 # gcc reads a file called specs from its install directory; + appends to the default libraries,
 # and -nostdlib (the kernel and its tests) skips them

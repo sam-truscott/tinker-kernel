@@ -1,9 +1,9 @@
 /*
  *
  * TINKER Source Code
- * 
  *
- *  [2009] - [2013] Samuel Steven Truscott
+ *
+ *  [2009] - [2026] Samuel Steven Truscott
  *  All Rights Reserved.
  */
 #ifndef TGT_IO_H_
@@ -11,6 +11,7 @@
 
 #include "tgt_types.h"
 
+/* as in the 32-bit tgt_io.h: optimising these keeps the always_inline accessors inlined in debug builds */
 #pragma GCC push_options
 #pragma GCC optimize ("-Og")
 #define out_(N,T) \
@@ -18,14 +19,14 @@
 	static inline void out_##N(T * const addr, T value) \
 	{ \
 		*((volatile T *)(addr)) = value; \
-		asm volatile ("DMB"); \
+		asm volatile ("dmb sy" : : : "memory"); \
 	}
 
 #define in_(N,T) \
 	static inline T in_##N(const T * const addr) __attribute__((always_inline));\
 	static inline T in_##N(const T * const addr) \
 	{ \
-		asm volatile ("DMB"); \
+		asm volatile ("dmb sy" : : : "memory"); \
 		return *((const volatile T*)(addr)); \
 	}
 
