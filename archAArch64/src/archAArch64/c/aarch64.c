@@ -80,10 +80,14 @@ mem_t tgt_get_stack_pointer(void)
 	return stack_pointer;
 }
 
-/* FP/SIMD traps, for the kernel too, until stage 7: the kernel is soft-float and no thread owns the registers */
+/*
+ * FP/SIMD traps, for the kernel too, until stage 7: the kernel is soft-float and no thread owns the registers.
+ * CNTKCTL_EL1 has no reset value, so it is cleared to keep the counters and timers from user mode.
+ */
 void tgt_initialise(void)
 {
 	tgt_fpu_disable();
+	asm volatile("msr cntkctl_el1, xzr\n\tisb" : : : "memory");
 }
 
 /*

@@ -115,13 +115,14 @@ static void bsp_aarch64_user_fault(
 	kernel_assert("user fault before the interrupt controller", interrupt_controller != NULL);
 #if defined (AARCH64_EXCEPTION_SELFTEST)
 	bsp_aarch64_el0test_fault(esr, fault_address, context);
+#else
+	(void)fault_address;
 #endif
 	if (aarch64_esr_get_class(esr) == AARCH64_ESR_CLASS_FP_ACCESS && int_fpu_trap_interrupt(interrupt_controller, context))
 	{
 		return;
 	}
 	int_fatal_program_error_interrupt(interrupt_controller, context);
-	(void)fault_address;
 }
 
 #if defined (AARCH64_EXCEPTION_SELFTEST)

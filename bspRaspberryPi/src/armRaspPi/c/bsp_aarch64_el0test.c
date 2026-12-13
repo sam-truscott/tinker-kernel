@@ -58,6 +58,17 @@ static volatile uint32_t exits_expected = 1;
 /* kernel memory: in RAM, which the test processes map for the kernel only */
 static volatile mem_t el0test_kernel_data = 0x5555;
 
+static uint32_t el0test_expected_class(const uint32_t step);
+
+/* for the aborts: the address that has to be reported */
+static mem_t el0test_expected_address(
+		const uint32_t step,
+		const tgt_context_t * const context);
+
+static void el0test_create(
+		const char * const name,
+		thread_entry_point * const entry);
+
 static void el0test_syscall(void) EL0TEST_API;
 
 static void el0test_read_kernel(void) EL0TEST_API;
@@ -119,49 +130,6 @@ static void el0test_undefined(void)
 	asm volatile("udf #0");
 }
 
-static uint32_t el0test_expected_class(const uint32_t step)
-{
-	switch (step)
-	{
-	case EL0TEST_STEP_READ_KERNEL:
-	case EL0TEST_STEP_WRITE_READ_ONLY:
-	case EL0TEST_STEP_READ_VECTORS:
-		return AARCH64_ESR_CLASS_DATA_ABORT_LOWER;
-	case EL0TEST_STEP_EXECUTE_DATA:
-		return AARCH64_ESR_CLASS_INSTRUCTION_ABORT_LOWER;
-	case EL0TEST_STEP_FP:
-		return AARCH64_ESR_CLASS_FP_ACCESS;
-	case EL0TEST_STEP_UNDEFINED:
-		return AARCH64_ESR_CLASS_UNKNOWN;
-	case EL0TEST_STEP_SYSCALL:
-	default:
-		return AARCH64_ESR_CLASS_SVC_A64;
-	}
-}
-
-/* for the aborts: the address that has to be reported */
-static mem_t el0test_expected_address(
-		const uint32_t step,
-		const tgt_context_t * const context)
-{
-	switch (step)
-	{
-	case EL0TEST_STEP_READ_KERNEL:
-		return (mem_t)&el0test_kernel_data;
-	case EL0TEST_STEP_WRITE_READ_ONLY:
-		return (mem_t)&el0test_write_read_only;
-	case EL0TEST_STEP_EXECUTE_DATA:
-		return context->sp;
-	case EL0TEST_STEP_READ_VECTORS:
-		return TGT_VECTOR_PAGE_ADDRESS;
-	case EL0TEST_STEP_SYSCALL:
-	case EL0TEST_STEP_FP:
-	case EL0TEST_STEP_UNDEFINED:
-	default:
-		return 0;
-	}
-}
-
 static void el0test_failed(
 		const char * const reason,
 		const uint32_t step)
@@ -176,24 +144,6 @@ static void el0test_next_step(void)
 	if (current_step == EL0TEST_STEPS)
 	{
 		printp_out("EL0 self-test passed\n");
-	}
-}
-
-static void el0test_create(
-		const char * const name,
-		thread_entry_point * const entry)
-{
-	tinker_meminfo_t meminfo =
-	{
-		.heap_size = EL0TEST_HEAP,
-		.stack_size = EL0TEST_STACK,
-		.first_part = NULL
-	};
-	tinker_process_t process = 0;
-	const return_t result = tinker_create_process(name, entry, EL0TEST_PRIORITY, &meminfo, THREAD_FLAG_NONE, &process);
-	if (result != NO_ERROR)
-	{
-		error_print("EL0 self-test: process %s not created, error %d\n", name, (int)result);
 	}
 }
 
@@ -273,6 +223,66 @@ void bsp_aarch64_el0test_fault(
 		el0test_failed("not a permission fault at the expected address", step);
 	}
 	el0test_next_step();
+}
+
+static uint32_t el0test_expected_class(const uint32_t step)
+{
+	switch (step)
+	{
+	case EL0TEST_STEP_READ_KERNEL:
+	case EL0TEST_STEP_WRITE_READ_ONLY:
+	case EL0TEST_STEP_READ_VECTORS:
+		return AARCH64_ESR_CLASS_DATA_ABORT_LOWER;
+	case EL0TEST_STEP_EXECUTE_DATA:
+		return AARCH64_ESR_CLASS_INSTRUCTION_ABORT_LOWER;
+	case EL0TEST_STEP_FP:
+		return AARCH64_ESR_CLASS_FP_ACCESS;
+	case EL0TEST_STEP_UNDEFINED:
+		return AARCH64_ESR_CLASS_UNKNOWN;
+	case EL0TEST_STEP_SYSCALL:
+	default:
+		return AARCH64_ESR_CLASS_SVC_A64;
+	}
+}
+
+static mem_t el0test_expected_address(
+		const uint32_t step,
+		const tgt_context_t * const context)
+{
+	switch (step)
+	{
+	case EL0TEST_STEP_READ_KERNEL:
+		return (mem_t)&el0test_kernel_data;
+	case EL0TEST_STEP_WRITE_READ_ONLY:
+		return (mem_t)&el0test_write_read_only;
+	case EL0TEST_STEP_EXECUTE_DATA:
+		return context->sp;
+	case EL0TEST_STEP_READ_VECTORS:
+		return TGT_VECTOR_PAGE_ADDRESS;
+	case EL0TEST_STEP_SYSCALL:
+	case EL0TEST_STEP_FP:
+	case EL0TEST_STEP_UNDEFINED:
+	default:
+		return 0;
+	}
+}
+
+static void el0test_create(
+		const char * const name,
+		thread_entry_point * const entry)
+{
+	tinker_meminfo_t meminfo =
+	{
+		.heap_size = EL0TEST_HEAP,
+		.stack_size = EL0TEST_STACK,
+		.first_part = NULL
+	};
+	tinker_process_t process = 0;
+	const return_t result = tinker_create_process(name, entry, EL0TEST_PRIORITY, &meminfo, THREAD_FLAG_NONE, &process);
+	if (result != NO_ERROR)
+	{
+		error_print("EL0 self-test: process %s not created, error %d\n", name, (int)result);
+	}
 }
 
 #endif /* AARCH64_EXCEPTION_SELFTEST */

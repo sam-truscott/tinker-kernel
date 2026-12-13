@@ -24,21 +24,7 @@ static return_t aarch64_map_ram_part(
 		const mem_section_t * const section,
 		const mem_t offset,
 		const mem_t size,
-		const mmu_access_t access)
-{
-	mem_section_t part;
-	mem_sec_initialise(
-			&part,
-			NULL,
-			mem_sec_get_real_addr(section) + offset,
-			mem_sec_get_virt_addr(section) + offset,
-			size,
-			mem_sec_get_mem_type(section),
-			mem_sec_get_priv(section),
-			access,
-			mem_sec_get_name(section));
-	return aarch64_map_memory(pool, table, &part);
-}
+		const mmu_access_t access);
 
 return_t aarch64_map_user_ram(
 		mem_pool_info_t * const pool,
@@ -64,4 +50,26 @@ return_t aarch64_map_user_ram(
 		aarch64_unmap_memory(pool, table, section);
 	}
 	return result;
+}
+
+static return_t aarch64_map_ram_part(
+		mem_pool_info_t * const pool,
+		tgt_pg_tbl_t * const table,
+		const mem_section_t * const section,
+		const mem_t offset,
+		const mem_t size,
+		const mmu_access_t access)
+{
+	mem_section_t part;
+	mem_sec_initialise(
+			&part,
+			NULL,
+			mem_sec_get_real_addr(section) + offset,
+			mem_sec_get_virt_addr(section) + offset,
+			size,
+			mem_sec_get_mem_type(section),
+			mem_sec_get_priv(section),
+			access,
+			mem_sec_get_name(section));
+	return aarch64_map_memory(pool, table, &part);
 }

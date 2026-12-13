@@ -33,13 +33,14 @@ return_t tgt_initialise_context(
 	aarch64_thread_context_t * const thread_context = mem_alloc(
 			process_get_mem_pool(thread_get_parent(thread)),
 			sizeof(aarch64_thread_context_t));
-	*context = thread_context ? &thread_context->frame : NULL;
 	if (!thread_context)
 	{
+		*context = NULL;
 		return OUT_OF_MEMORY;
 	}
 	fp_block_initialise(&thread_context->fp);
 	tgt_context_t * const frame = &thread_context->frame;
+	*context = frame;
 	util_memset(frame, 0, sizeof(tgt_context_t));
 	frame->sp = thread_get_virt_stack_base(thread) & ~(mem_t)(AARCH64_STACK_ALIGNMENT - 1u);
 	frame->gpr[AARCH64_CONTEXT_ENTRY_REGISTER] = (mem_t)thread_get_entry_point(thread);
@@ -55,16 +56,17 @@ void tgt_prepare_context(
 		const thread_t * const thread,
 		const process_t * const current_process)
 {
-	if (context && thread)
+	if (!context || !thread)
 	{
-		process_t * const process = thread_get_parent(thread);
-		thread_load_context(thread, context);
-		fp_owner_switch_to(thread_get_fp_block(thread));
-		if (current_process != process)
-		{
-			debug_print(TARGET, "AArch64: page table for %s\n", process_get_image(process));
-			aarch64_set_translation_table_base(process_get_page_table(process));
-		}
+		return;
+	}
+	process_t * const process = thread_get_parent(thread);
+	thread_load_context(thread, context);
+	fp_owner_switch_to(thread_get_fp_block(thread));
+	if (current_process != process)
+	{
+		debug_print(TARGET, "AArch64: page table for %s\n", process_get_image(process));
+		aarch64_set_translation_table_base(process_get_page_table(process));
 	}
 }
 
@@ -72,13 +74,15 @@ void tgt_destroy_context(
 		mem_pool_info_t * const pool,
 		tgt_context_t * const context)
 {
-	if (context)
+	if (!context)
 	{
-		/* the frame is the first member, so this frees the whole aarch64_thread_context_t */
-		mem_free(pool, context);
+		return;
 	}
+	/* the frame is the first member, so this frees the whole aarch64_thread_context_t */
+	mem_free(pool, context);
 }
 
+/* the frame pointer (x29), as on 32-bit ARM, not the thread's SP: it is a thread's own value, so don't walk it as trusted */
 mem_t tgt_get_context_stack_pointer(const tgt_context_t * const context)
 {
 	return context ? context->gpr[AARCH64_CONTEXT_FRAME_POINTER_REGISTER] : 0;
@@ -94,6 +98,10 @@ void tgt_load_context(
 		const tgt_context_t * const thread,
 		tgt_context_t * const context)
 {
+	if (!context || !thread)
+	{
+		return;
+	}
 	util_memcpy(context, thread, sizeof(tgt_context_t));
 	context->pstate = aarch64_pstate_for_user(context->pstate);
 }
@@ -102,10 +110,11 @@ void tgt_save_context(
 		tgt_context_t * const thread,
 		const tgt_context_t * const context)
 {
-	if (thread)
+	if (!thread || !context)
 	{
-		util_memcpy(thread, context, sizeof(tgt_context_t));
+		return;
 	}
+	util_memcpy(thread, context, sizeof(tgt_context_t));
 }
 
 mem_t tgt_get_syscall_param(
@@ -113,13 +122,17 @@ mem_t tgt_get_syscall_param(
 		const uint8_t param)
 {
 	const uint32_t index = aarch64_syscall_param_register(param);
-	return index < AARCH64_CONTEXT_GPR ? context->gpr[index] : 0;
+	return context && index < AARCH64_CONTEXT_GPR ? context->gpr[index] : 0;
 }
 
 void tgt_set_syscall_return(
 		tgt_context_t * const context,
 		const mem_t value)
 {
+	if (!context)
+	{
+		return;
+	}
 	context->gpr[AARCH64_SYSCALL_RESULT_REGISTER] = value;
 }
 
@@ -129,6 +142,10 @@ void tgt_set_context_param(
 		const uint8_t index,
 		const mem_t parameter)
 {
+	if (!context)
+	{
+		return;
+	}
 	switch (index)
 	{
 	case 0:
