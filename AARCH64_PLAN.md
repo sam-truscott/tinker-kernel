@@ -1,6 +1,6 @@
 # AArch64 port plan
 
-Status: stage 1 is merged: `archAArch64` is a skeleton whose `tgt_*` functions are stubs that panic, and the AArch64 libraries and a placeholder `armRaspPi3` kernel build. Stage 2 is done on `feature/aarch64-stage2`: the shared code is 64-bit clean and the syscall parameters are `mem_t`. Nothing boots or runs, and AArch64 system calls still trap until stage 6. `armRaspPi4` is declared but not buildable.
+Status: stages 1 and 2 are merged: `archAArch64` is a skeleton whose `tgt_*` functions are stubs that panic, and the shared code is 64-bit clean with `mem_t` syscall parameters. Stage 3 is done on `feature/aarch64-stage3`: `armRaspPi3` and `armRaspPi4` boot to EL1 on QEMU, print a banner and stop at `tgt_initialise`, the first stub. AArch64 system calls still trap until stage 6.
 
 ## Where things stand (reviewed 2026-12-13)
 
@@ -18,7 +18,7 @@ Decision: do not patch the copy. Delete the sources in `archAArch64` and rebuild
 
 ### Corrections to the earlier plan
 
-- Build wiring is mostly done already: the platform is `tinkerArmAArch64` with `architecture "aarch64"`, its include paths point at `archAArch64` and `headers/arm8`, and there is no `-D__arm__` or `-marm` on that target (CLAUDE.md still says there is, fix it in stage 1). Still missing: the `assembler` plugin and an asm source set in `archAArch64/build.gradle`, `-mgeneral-regs-only` (and `-mstrict-align` until the MMU is on), the `gcc/build.gradle` AArch64 steps (still reference `archArm`), and `bsp_pi4.c`.
+- Build wiring is mostly done already: the platform is `tinkerArmAArch64` with `architecture "aarch64"`, its include paths point at `archAArch64` and `headers/arm8`, and there is no `-D__arm__` or `-marm` on that target (CLAUDE.md still says there is, fix it in stage 1). Still missing: the `assembler` plugin and an asm source set in `archAArch64/build.gradle`, `-mgeneral-regs-only` (and `-mstrict-align` until the MMU is on), the `gcc/build.gradle` AArch64 steps (still reference `archArm`), and `bsp_pi4.c` (all done in stages 1 and 3).
 - `mem_t` is already 64-bit in `hostTestDriver` (host tests run the kernel with `uint64_t` `mem_t`), so the core is not wholly 32-bit. The audit is for the remaining `(uint32_t)` and `(mem_t)` casts (about 70 and 45 in `kernel/src`, rough count), `%x` formats and the 32-bit syscall parameter passing.
 - "Reuse `driverSocBcm2835` with a different base" is too simple for the Pi 4: the BCM2711 base is `0xFE000000`, and interrupts normally go through a GIC-400 rather than the BCM2835 interrupt controller (verify against the datasheet before relying on it). The Pi 3 (BCM2837) keeps the Pi 2 peripherals at `0x3F000000`, so QEMU `raspi3b` is a cheaper first boot target (see decisions).
 - The old plan's vector and context findings stand, but the vector design must now match the high, kernel-only vector page and the `arm_thread_context_t` layout (frame plus FP block).
@@ -69,6 +69,12 @@ Each stage is one small PR and builds on master; the 32-bit targets and host tes
 - Boot asm (park secondary cores, EL2 to EL1 drop, stacks, zero `.bss`), a linker script for 64-bit, `bsp_pi3.c`/`bsp_pi4.c` with the early UART, and `kernel.img` packaging.
 - Interrupts masked, MMU and caches off, `-mstrict-align` on.
 - Done when the kernel prints a banner on QEMU `raspi3b` and stops at the first missing `tgt_*` function.
+- As shipped (`feature/aarch64-stage3`):
+  - The boot sequence is in the README. The boot code also drops from EL3, because QEMU `raspi3b` and `raspi4b` start there (the plan only had EL2), and the boot stack is 8KB.
+  - `bsp_pi3.c` and `bsp_pi4.c` only give the PL011 base; `bsp_aarch64.c` (not in the plan) holds the rest so the two boards don't duplicate the stubs. The banner is `Tinker <version>: <board>, EL<n>`, then `tgt_initialise` panics. The BCM2835 UART driver is 64-bit clean and built for AArch64, `armRaspPi4` builds, and the `--undefined=kernel_boot` link workaround is gone.
+  - `bsp_get_usable_memory_start` and `bsp_get_kernel_image_start` are real (linker symbols); `bsp_get_usable_memory_end`, `bsp_setup`, `bsp_enable_schedule_timer` and `ivt_initialise` stay stubs for the stages that need them.
+  - Packaging: utilBuilder needed no change (`aarch64-elf` as the architecture, `kernel8.img` as the name; QEMU loads it with `-kernel`, not `-bios`). It has no applications until stage 9.
+  - Checked on QEMU `raspi3b` and `raspi4b`, debug and release, from the ELF and from the packaged image. Not checked: real hardware, starting at EL2 or EL1 directly (QEMU only starts at EL3), and a QEMU boot check in CI (the kernel panics by design, which `scripts/qemu-boot-test.sh` treats as a failure; add it once there is a pass line, stage 4 or later).
 
 ### Stage 4 - Exceptions and vectors
 - 16-entry vector table (sync, IRQ, FIQ, SError for each of current EL SP0/SPx, lower EL A64/A32), `VBAR_EL1`, exception class decode from `ESR_EL1` (SVC, instruction and data abort, FP trap), `FAR_EL1`.
@@ -108,7 +114,7 @@ Each stage is one small PR and builds on master; the 32-bit targets and host tes
 ## Order and dependencies
 
 - 1 and 2 are the gate for everything else; stage 0 comes first.
-- 3 needs 1; 4 needs 3; 5 needs 4; 6 needs 5; 7 and 8 need 6; 9 needs 6 and 8; 10 trails each stage (add the CI boot check as soon as stage 3 boots).
+- 3 needs 1; 4 needs 3; 5 needs 4; 6 needs 5; 7 and 8 need 6; 9 needs 6 and 8; 10 trails each stage (add the CI boot check once the boot has a pass line: stage 3 stops at a deliberate panic).
 - Stage 2 (audit) can run alongside stage 3 if kept to separate files.
 - Release builds get checked in every stage; optimisation-sensitive failures have happened on the Pi before.
 

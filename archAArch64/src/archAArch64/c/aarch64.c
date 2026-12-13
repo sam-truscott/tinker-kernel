@@ -23,6 +23,13 @@ void aarch64_not_implemented(const char * const function)
 
 /* real, not stubs: kernel_panic needs the interrupt mask and wfi, and the stack pointer reads are plain register moves */
 
+uint8_t aarch64_get_exception_level(void)
+{
+	mem_t current_el;
+	asm volatile("mrs %[el], CurrentEL" : [el]"=r" (current_el));
+	return (uint8_t)(current_el >> 2);
+}
+
 void tgt_disable_external_interrupts(void)
 {
 	asm volatile("msr daifset, #0xf" : : : "memory");
