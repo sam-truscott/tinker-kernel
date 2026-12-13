@@ -30,7 +30,10 @@ void memcpy(void * dst, const void * src, mem_t size)
 }
 #endif
 
-void util_memcpy(void * dst, const void * src, mem_t size)
+void util_memcpy(
+		void * dst,
+		const void * src,
+		mem_t size)
 {
 	memcpy(dst, src, size);
 }

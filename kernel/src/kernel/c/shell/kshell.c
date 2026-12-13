@@ -534,7 +534,7 @@ static void kshell_memory_info(void)
 		printp_out("%s\t", process_get_image(proc));
 		const mem_pages_t * const pages = process_get_user_pages(proc);
 		mem_pool_info_t * const prv_pool = process_get_mem_pool(proc);
-		printp_out("0x%8x 0x%8x 0x%8p 0x%8p\n",
+		printp_out("0x%8p 0x%8p 0x%8p 0x%8p\n",
 				mem_pages_total(pages),
 				mem_pages_used(pages),
 				mem_get_alloc_size(prv_pool),

@@ -14,8 +14,8 @@
 void* memset(void * address, uint32_t value, mem_t size)
 {
 	uint8_t * addr = (uint8_t*) address;
-	mem_t s = size;
-	while(s--)
+	mem_t remaining = size;
+	while(remaining--)
 	{
 		(*addr) = value;
 		addr++;
@@ -24,7 +24,10 @@ void* memset(void * address, uint32_t value, mem_t size)
 }
 #endif
 
-void* util_memset(void * address, uint32_t value, mem_t size)
+void* util_memset(
+		void * address,
+		uint32_t value,
+		mem_t size)
 {
 	return memset(address, value, size);
 }

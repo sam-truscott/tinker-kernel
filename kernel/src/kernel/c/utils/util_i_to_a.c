@@ -62,41 +62,37 @@ void util_i_to_a(const int32_t i, char buffer[], const uint32_t buffer_length)
 	}
 }
 
-void util_i_to_h(const mem_t i, char buffer[], const uint32_t buffer_length)
+void util_i_to_h(
+		const mem_t value,
+		char buffer[],
+		const uint32_t buffer_length)
 {
-	if (buffer)
+	if (!buffer)
 	{
-		if (i == 0)
-		{
-			buffer[0] = '0';
-			buffer[1] = '\0';
-		}
-		else
-		{
-			uint32_t rem[buffer_length], length = 0;
-			int32_t t = 0;
-			mem_t in = i;
-
-			while (in>0)
-			{
-				rem[t]=(uint32_t)(in%16);
-				in=in/16;
-				t++;
-				length++;
-			}
-
-			int p = 0;
-			for (t=length-1 ; t>=0 ; t--)
-			{
-				if (rem[t]<10)
-				{
-					buffer[p++] = '0' + rem[t];
-				}
-				else
-				{
-					buffer[p++] = 'A' + (rem[t]-10);
-				}
-			}
-		}
+		return;
+	}
+	uint32_t digits = 0;
+	for (mem_t rest = value ; rest != 0 ; rest >>= 4)
+	{
+		digits++;
+	}
+	if (digits == 0)
+	{
+		buffer[0] = '0';
+		buffer[1] = '\0';
+		return;
+	}
+	if (digits > buffer_length)
+	{
+		buffer[0] = '\0';
+		return;
+	}
+	buffer[digits] = '\0';
+	mem_t rest = value;
+	for (uint32_t position = digits ; position > 0 ; position--)
+	{
+		const uint32_t nibble = (uint32_t)(rest & 0xF);
+		buffer[position - 1] = (char)((nibble < 10) ? ('0' + nibble) : ('A' + (nibble - 10)));
+		rest >>= 4;
 	}
 }

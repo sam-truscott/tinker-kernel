@@ -248,8 +248,7 @@ void print_out_print_hex(
 		const bool_t upper_case)
 {
 	char hex_number[MAX_HEX_INTEGER_LENGTH + 1];
-	util_memset(hex_number, 0, sizeof(hex_number));
-	util_i_to_h(i, hex_number,MAX_HEX_INTEGER_LENGTH);
+	util_i_to_h(i, hex_number, MAX_HEX_INTEGER_LENGTH);
 
 	if (upper_case)
 	{
