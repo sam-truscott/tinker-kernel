@@ -14,8 +14,6 @@
 #include "memory/mem_section.h"
 #include "tinker_api_errors.h"
 
-void aarch64_invalidate_all_tlbs(void);
-
 /*
  * Sets MAIR_EL1, TCR_EL1, TTBR0 to the table and TTBR1 to the kernel-only window's table, then turns the MMU on
  * with the caches as they are. The code that is running must be mapped at the address it is running from.
@@ -29,7 +27,8 @@ tgt_pg_tbl_t * aarch64_get_translation_table_base(void);
 
 /*
  * Maps the section into the table, using 2MB blocks where the addresses allow and pages otherwise, and
- * unmapping what it mapped if it fails. Mapping over a different mapping is refused. A section in the
+ * unmapping what it mapped if it fails. Mapping over a different mapping is refused, but the same one is fine
+ * (and then a failure leaves everything mapped, as the new entries can't be told from the old). A section in the
  * kernel-only window at the top of the address space goes into the one table every process shares.
  */
 return_t aarch64_map_memory(
@@ -37,7 +36,11 @@ return_t aarch64_map_memory(
 		tgt_pg_tbl_t * const table,
 		const mem_section_t * const section);
 
-/* splitting a block that is only partly in the section needs memory from the pool, so this can leave part of it mapped */
+/*
+ * Unmaps whatever is in the section's range, whether the section mapped it or not (so cleaning up after a map that was
+ * refused unmaps the mapping in the way). Splitting a block that is only partly in the range needs memory from the pool,
+ * so this can leave part of it mapped.
+ */
 void aarch64_unmap_memory(
 		mem_pool_info_t * const pool,
 		tgt_pg_tbl_t * const table,

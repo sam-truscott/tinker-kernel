@@ -48,14 +48,16 @@ static return_t aarch64_map_block(
 		tgt_pg_tbl_t * const table,
 		const uint64_t virt,
 		const mem_t real,
-		const uint64_t attributes);
+		const uint64_t attributes,
+		bool_t * const existing);
 
 static return_t aarch64_map_page(
 		mem_pool_info_t * const pool,
 		tgt_pg_tbl_t * const table,
 		const uint64_t virt,
 		const mem_t real,
-		const uint64_t attributes);
+		const uint64_t attributes,
+		bool_t * const existing);
 
 static bool_t aarch64_split_block(
 		mem_pool_info_t * const pool,
@@ -106,15 +108,17 @@ static bool_t aarch64_table_is_empty(const tgt_pg_tbl_t * const table)
 	return true;
 }
 
-/* replacing a mapping would silently drop what is mapped there; mapping the same thing again is fine */
+/* replacing a mapping would silently drop what is mapped there; mapping the same thing again is fine, and noted in existing */
 static return_t aarch64_set_entry(
 		uint64_t * const entry,
-		const uint64_t descriptor)
+		const uint64_t descriptor,
+		bool_t * const existing)
 {
 	if (*entry != 0 && *entry != descriptor)
 	{
 		return PARAMETERS_INVALID;
 	}
+	*existing = *existing || *entry == descriptor;
 	*entry = descriptor;
 	return NO_ERROR;
 }
@@ -134,7 +138,7 @@ static void aarch64_link_window(void)
 }
 
 /* the barrier makes the table writes visible to the walker, and the isb makes the instructions after it use the new TLB */
-void aarch64_invalidate_all_tlbs(void)
+static void aarch64_invalidate_all_tlbs(void)
 {
 	asm volatile("dsb ishst\n\ttlbi vmalle1\n\tdsb ish\n\tisb" : : : "memory");
 }
@@ -185,10 +189,14 @@ return_t aarch64_map_memory(
 	const mem_t virt = mem_sec_get_virt_addr(section);
 	const mem_t real = mem_sec_get_real_addr(section);
 	const mem_t size = mem_sec_get_size(section);
-	// a page maps virt -> real with the same offset within the page
+	/* a page maps virt -> real with the same offset within the page */
 	if (((virt ^ real) & AARCH64_MMU_PAGE_MASK) != 0 || !aarch64_mmu_is_physical_range(real, size))
 	{
 		return PARAMETERS_INVALID;
+	}
+	if (size == 0)
+	{
+		return NO_ERROR;
 	}
 	const uint64_t attributes = aarch64_mmu_attributes(
 			mem_sec_get_mem_type(section),
@@ -217,7 +225,7 @@ void aarch64_unmap_memory(
 	const mem_t virt = section ? mem_sec_get_virt_addr(section) : 0;
 	const mem_t size = section ? mem_sec_get_size(section) : 0;
 	/* the window is shared by every process and lasts as long as the kernel, so a process doesn't unmap it */
-	if (!table || !section || !aarch64_mmu_is_user_range(virt, size))
+	if (!table || !section || size == 0 || !aarch64_mmu_is_user_range(virt, size))
 	{
 		return;
 	}
@@ -277,16 +285,17 @@ static return_t aarch64_map_user(
 	uint64_t next_virt = first;
 	mem_t next_real = real & ~AARCH64_MMU_PAGE_MASK;
 	return_t ret = NO_ERROR;
+	bool_t existing = false;
 	while (next_virt < end && ret == NO_ERROR)
 	{
 		const bool_t block = aarch64_mmu_is_block_mappable(next_virt, next_real, end);
 		if (block)
 		{
-			ret = aarch64_map_block(pool, table, next_virt, next_real, attributes);
+			ret = aarch64_map_block(pool, table, next_virt, next_real, attributes, &existing);
 		}
 		else
 		{
-			ret = aarch64_map_page(pool, table, next_virt, next_real, attributes);
+			ret = aarch64_map_page(pool, table, next_virt, next_real, attributes, &existing);
 		}
 		if (ret == NO_ERROR)
 		{
@@ -295,9 +304,12 @@ static return_t aarch64_map_user(
 			next_real += step;
 		}
 	}
-	if (ret != NO_ERROR)
+	if (ret != NO_ERROR && !existing)
 	{
-		/* all or nothing: the blocks and pages mapped so far were whole, so unmapping them needs no allocation */
+		/*
+		 * all or nothing: the blocks and pages mapped so far were whole, so unmapping them needs no allocation.
+		 * If some were already mapped like this, which can't be told from the ones just made, they are all left.
+		 */
 		(void)aarch64_unmap_range(pool, table, first, next_virt);
 	}
 	aarch64_invalidate_all_tlbs();
@@ -337,7 +349,8 @@ static return_t aarch64_map_block(
 		tgt_pg_tbl_t * const table,
 		const uint64_t virt,
 		const mem_t real,
-		const uint64_t attributes)
+		const uint64_t attributes,
+		bool_t * const existing)
 {
 	tgt_pg_tbl_t * const lvl2 = aarch64_get_lvl2_table(pool, table, virt);
 	if (!lvl2)
@@ -348,9 +361,10 @@ static return_t aarch64_map_block(
 	/* a table left behind when its pages were unmapped is no obstacle */
 	if (aarch64_mmu_is_table(*entry) && aarch64_table_is_empty(aarch64_table_at(*entry)))
 	{
+		mem_free(pool, aarch64_table_at(*entry));
 		*entry = 0;
 	}
-	return aarch64_set_entry(entry, aarch64_mmu_block_descriptor(real, attributes));
+	return aarch64_set_entry(entry, aarch64_mmu_block_descriptor(real, attributes), existing);
 }
 
 static return_t aarch64_map_page(
@@ -358,7 +372,8 @@ static return_t aarch64_map_page(
 		tgt_pg_tbl_t * const table,
 		const uint64_t virt,
 		const mem_t real,
-		const uint64_t attributes)
+		const uint64_t attributes,
+		bool_t * const existing)
 {
 	tgt_pg_tbl_t * const lvl2 = aarch64_get_lvl2_table(pool, table, virt);
 	if (!lvl2)
@@ -376,7 +391,7 @@ static return_t aarch64_map_page(
 	{
 		return OUT_OF_MEMORY;
 	}
-	return aarch64_set_entry(&lvl3->entry[aarch64_mmu_lvl3_index(virt)], aarch64_mmu_page_descriptor(real, attributes));
+	return aarch64_set_entry(&lvl3->entry[aarch64_mmu_lvl3_index(virt)], aarch64_mmu_page_descriptor(real, attributes), existing);
 }
 
 /* the table an empty or table entry leads to, made if the entry is empty; NULL if there is no memory (or it is a block) */

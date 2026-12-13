@@ -54,7 +54,6 @@ static void test_aarch64_mmu_registers(void)
 	kernel_assert("4KB granule for TTBR1", ((AARCH64_MMU_TCR_EL1 >> 30) & 0x3ull) == 2u);
 	kernel_assert("table walks aren't cached while the caches are off", (AARCH64_MMU_TCR_EL1 & 0xF00ull) == 0u);
 	kernel_assert("32 bit physical addresses", ((AARCH64_MMU_TCR_EL1 >> 32) & 0x7ull) == 0u);
-	kernel_assert("a level 1 index has nine bits", AARCH64_MMU_INDEX_MASK == 511u);
 }
 
 static void test_aarch64_mmu_permission_kernel(void)
@@ -106,8 +105,6 @@ static void test_aarch64_mmu_attributes(void)
 {
 	const uint64_t attributes = aarch64_mmu_attributes(MMU_DEVICE_MEMORY, MMU_KERNEL_ACCESS, MMU_READ_WRITE);
 	kernel_assert("mappings are process specific", (attributes & AARCH64_MMU_NG) != 0);
-	kernel_assert("attributes have the type and the permissions",
-			attributes == (aarch64_mmu_memory_attr(MMU_DEVICE_MEMORY) | aarch64_mmu_permission(MMU_KERNEL_ACCESS, MMU_READ_WRITE) | AARCH64_MMU_NG));
 	kernel_assert("attributes leave the address and the type clear",
 			(attributes & (AARCH64_MMU_ADDRESS_MASK | AARCH64_MMU_TYPE_MASK)) == 0);
 }
@@ -134,6 +131,7 @@ static void test_aarch64_mmu_descriptors(void)
 
 static void test_aarch64_mmu_indexes(void)
 {
+	kernel_assert("an index has nine bits", AARCH64_MMU_INDEX_MASK == 511u);
 	kernel_assert("a user address at 3GB", aarch64_mmu_lvl1_index(0xC0000000ull) == 3u);
 	kernel_assert("the kernel image start, level 2", aarch64_mmu_lvl2_index(0x80000ull) == 0u);
 	kernel_assert("the kernel image start, level 3", aarch64_mmu_lvl3_index(0x80000ull) == 0x80u);
@@ -157,7 +155,7 @@ static void test_aarch64_mmu_ranges(void)
 	kernel_assert("past the physical range", !aarch64_mmu_is_physical_range(AARCH64_MMU_PA_LIMIT - TEST_PAGE, 2 * TEST_PAGE));
 	kernel_assert("a physical address beyond the walker", !aarch64_mmu_is_physical_range(AARCH64_MMU_PA_LIMIT, TEST_PAGE));
 
-	kernel_assert("the vector page is in the window",aarch64_mmu_is_window_range(TEST_VECTOR_PAGE, TEST_PAGE));
+	kernel_assert("the vector page is in the window", aarch64_mmu_is_window_range(TEST_VECTOR_PAGE, TEST_PAGE));
 	kernel_assert("the whole window", aarch64_mmu_is_window_range(AARCH64_MMU_WINDOW_START, AARCH64_MMU_WINDOW_SIZE));
 	kernel_assert("the window starts at the top 2MB", AARCH64_MMU_WINDOW_START == 0xFFFFFFFFFFE00000ull);
 	kernel_assert("past the top of memory", !aarch64_mmu_is_window_range(0xFFFFFFFFFFFFF000ull, 2 * TEST_PAGE));

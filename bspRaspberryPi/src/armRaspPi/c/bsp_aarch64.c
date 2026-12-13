@@ -31,10 +31,9 @@
 #define BSP_AARCH64_MEMORY_END 0x02000000u
 
 /*
- * The boot page table and the tables below it come from a pool in the image: the table and a level 2 and a level 3
- * table for the kernel (the level 3 table is for the pages below the first 2MB boundary), and another pair for a
- * peripheral past the first gigabyte. That is 20KB of tables, but aligning each to a page takes the pool more
- * than twice that (44KB is the least that works), so it has room to spare. Running out stops the boot.
+ * The boot page table and the tables below it come from a pool in the image: five tables at most (the Pi 4's UART
+ * needs a level 2 and 3 of its own). Each is page aligned in the allocator, which takes more than twice their size:
+ * 44KB is the least that works. Running out stops the boot.
  */
 #define BSP_AARCH64_BOOT_TABLES_SIZE (64 * 1024)
 
