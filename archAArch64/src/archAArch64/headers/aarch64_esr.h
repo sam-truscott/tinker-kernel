@@ -39,6 +39,15 @@ static inline bool_t aarch64_esr_is_abort(const uint32_t exception_class)
 		|| exception_class == AARCH64_ESR_CLASS_DATA_ABORT_SAME;
 }
 
+/* the fault status of an abort is ISS bits 5:0: 0b0001xx is a translation fault (nothing mapped), xx being the table level */
+#define AARCH64_ESR_FAULT_STATUS_MASK 0x3Cu
+#define AARCH64_ESR_FAULT_TRANSLATION 0x04u
+
+static inline bool_t aarch64_esr_is_translation_fault(const uint32_t esr)
+{
+	return (esr & AARCH64_ESR_FAULT_STATUS_MASK) == AARCH64_ESR_FAULT_TRANSLATION;
+}
+
 /* a class the kernel doesn't decode gets a generic name: it is still reported with its number */
 const char * aarch64_esr_class_name(const uint32_t exception_class);
 

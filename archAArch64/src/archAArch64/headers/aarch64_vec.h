@@ -59,4 +59,7 @@ void aarch64_vec_dispatch(
 /* points VBAR_EL1 at the vector table; the handler is called with the context of every exception, with FIQ masked */
 void aarch64_vec_install(aarch64_vec_handler_t * const handler);
 
+/* moves VBAR_EL1 to the page at TGT_VECTOR_PAGE_ADDRESS: the MMU must be on with the vector page mapped there */
+void aarch64_vec_use_high_vectors(void);
+
 #endif /* AARCH64_VEC_H_ */
