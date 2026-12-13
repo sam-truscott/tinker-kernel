@@ -7,52 +7,13 @@
  *  All Rights Reserved.
  */
 #include "board_support.h"
-#include "ivt.h"
 
-#include "aarch64.h"
+#include "bsp_aarch64.h"
 
-/* Placeholder until there is a boot stub and console (stage 3): nothing runs yet, and a panic here is silent. */
+/* the BCM2837 keeps the Pi 2 peripherals: UART0 (PL011) at 0x3F201000 */
+#define UART_BASE 0x3F201000u
 
 void bsp_initialise(void)
 {
-	aarch64_not_implemented(__func__);
-}
-
-void bsp_setup(
-		interrupt_controller_t * const,
-		time_manager_t * const,
-		alarm_manager_t * const,
-		process_t * const)
-{
-	aarch64_not_implemented(__func__);
-}
-
-void bsp_enable_schedule_timer(void)
-{
-	aarch64_not_implemented(__func__);
-}
-
-mem_t bsp_get_usable_memory_start(void)
-{
-	aarch64_not_implemented(__func__);
-}
-
-mem_t bsp_get_usable_memory_end(void)
-{
-	aarch64_not_implemented(__func__);
-}
-
-mem_t bsp_get_kernel_image_start(void)
-{
-	aarch64_not_implemented(__func__);
-}
-
-/* no UART yet; this has to return, as it is how aarch64_not_implemented reports */
-void bsp_write_debug_char(const char)
-{
-}
-
-void ivt_initialise(void)
-{
-	aarch64_not_implemented(__func__);
+	bsp_aarch64_initialise(UART_BASE, "Raspberry Pi 3");
 }
