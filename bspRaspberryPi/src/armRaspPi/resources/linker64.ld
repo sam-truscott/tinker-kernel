@@ -14,7 +14,7 @@ __BOOT_STACK_SIZE = 0x2000;
 
 MEMORY
 {
-	RAM : ORIGIN = 0x00080000, LENGTH = 0x3FF80000 /* the 1GB of a Pi 3, less the 512KB below the kernel */
+	RAM : ORIGIN = 0x00080000, LENGTH = 0x3FF80000 /* from the load address; the memory map is decided with the MMU in stage 5 */
 }
 
 SECTIONS{
@@ -27,7 +27,6 @@ SECTIONS{
 
     /* the stack pointer must be 16 byte aligned */
     .boots ALIGN (16) (NOLOAD) : {
-        __boots = .;
         . += __BOOT_STACK_SIZE;
         __bootse = .;
     } > RAM
@@ -49,14 +48,6 @@ SECTIONS{
         *(.eh_frame_hdr)
     } > RAM
 
-    .sbss ALIGN (0x1000) : {
-        *(.sbss)
-    } > RAM
-
-    .sdata ALIGN (0x1000) : {
-        *(.sdata)
-    } > RAM
-
     .data ALIGN (0x1000) : {
         *(.data .data.*)
         *(.got .got.plt)
@@ -74,15 +65,8 @@ SECTIONS{
     /* last, so the application table can follow it at __text_end */
     .text ALIGN (0x1000) : {
         __text = .;
-        *(.boot)
-        *(.vector_code)
         . = ALIGN(4);
         *(.text .text.*)
         __text_end = .;
-    } > RAM
-
-    end_of_the_world = .;
-    .memory_pool ALIGN (0x1000) (NOLOAD) : {
-        end_of_the_world_aligned = .;
     } > RAM
 }

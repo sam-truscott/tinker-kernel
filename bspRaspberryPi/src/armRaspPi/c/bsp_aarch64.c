@@ -17,7 +17,7 @@
 #include "kernel_version.h"
 #include "console/print_out.h"
 
-/* the boards run from the same boot code and linker script, so the rest of the BSP is shared; what is not written yet stops the kernel */
+/* shared by the Pi 3 and 4; what isn't written yet stops the kernel */
 
 void bsp_aarch64_initialise(
 		const mem_t uart_base,

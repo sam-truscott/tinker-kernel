@@ -11,6 +11,8 @@
 .equ SCTLR_EL1_MMU_OFF, 0x30D00800
 /* HCR_EL2.RW: EL1 runs AArch64 */
 .equ HCR_EL2_RW, (1 << 31)
+/* CPTR_EL2: nothing at EL1 traps to EL2 (only the reserved bits that are 1 are set) */
+.equ CPTR_EL2_NO_TRAPS, 0x33FF
 /* SPSR for EL1h and EL2h with debug, SError, IRQ and FIQ masked */
 .equ SPSR_EL1H_MASKED, 0x3C5
 .equ SPSR_EL2H_MASKED, 0x3C9
@@ -21,6 +23,8 @@
 
 .global kernel_start
 kernel_start:
+	msr daifset, #0xF
+
 	/* only core zero boots, the others stay parked */
 	mrs x0, mpidr_el1
 	and x0, x0, #0xFFFFFF
@@ -36,7 +40,6 @@ kernel_start:
 	b.ne halt
 
 el1_entry:
-	msr daifset, #0xF
 	ldr x0, =SCTLR_EL1_MMU_OFF
 	msr sctlr_el1, x0
 	isb
@@ -63,6 +66,8 @@ halt:
 drop_to_el1:
 	mov x0, #HCR_EL2_RW
 	msr hcr_el2, x0
+	mov x0, #CPTR_EL2_NO_TRAPS
+	msr cptr_el2, x0
 	mov x0, #SPSR_EL1H_MASKED
 	msr spsr_el2, x0
 	adr x0, el1_entry

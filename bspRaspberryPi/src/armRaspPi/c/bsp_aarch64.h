@@ -11,7 +11,7 @@
 
 #include "tgt_types.h"
 
-/* what the AArch64 boards (bsp_pi3.c, bsp_pi4.c) share: the early console on the PL011 UART at uart_base, the banner, then the target */
+/* starts the console on the PL011 UART at uart_base, prints the banner, then initialises the target */
 void bsp_aarch64_initialise(
 		const mem_t uart_base,
 		const char * const board);

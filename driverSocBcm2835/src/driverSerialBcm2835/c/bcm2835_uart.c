@@ -76,7 +76,7 @@ static inline void delay(const uint32_t count)
 static bool_t early_available = false;
 static uint8_t * early_base = NULL;
 
-static void bcm2835_uart_putc(const mem_t base, uint8_t byte)
+static void bcm2835_uart_putc(const mem_t base, const uint8_t byte)
 {
 	while (1)
 	{
