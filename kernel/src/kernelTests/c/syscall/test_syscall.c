@@ -55,6 +55,9 @@ static mem_t test_syscall_call(
 }
 
 static void test_syscall_bad_parameters(syscall_handler_t * const handler);
+static void test_syscall_pointer_width(
+		syscall_handler_t * const handler,
+		process_t * const process);
 
 void test_syscall(void)
 {
@@ -93,6 +96,7 @@ void test_syscall(void)
 	sch->curr_thread = caller;
 
 	test_syscall_bad_parameters(handler);
+	test_syscall_pointer_width(handler, user);
 
 	sch->curr_thread = &idle;
 	thread_set_state(caller, caller_state);
@@ -122,4 +126,32 @@ static void test_syscall_bad_parameters(syscall_handler_t * const handler)
 	context.words[0] = SYSCALL_TEST;
 	kernel_assert("a test syscall without values should be refused",
 			test_syscall_call(handler, &context) == PARAMETERS_INVALID);
+}
+
+/* a pointer is the whole parameter: one that only matches a user buffer in its low 32 bits must be refused */
+static void test_syscall_pointer_width(
+		syscall_handler_t * const handler,
+		process_t * const process)
+{
+	const mem_t virt = process_real_to_virt(process, process->region);
+	uint32_t * const real = (uint32_t*)process->region;
+	*real = 0;
+
+	test_syscall_context_t context;
+	util_memset(&context, 0, sizeof(context));
+	context.words[0] = SYSCALL_GET_PID;
+	context.words[1] = virt;
+	kernel_assert("a user pointer should be accepted",
+			test_syscall_call(handler, &context) == NO_ERROR);
+	kernel_assert("the user buffer should be written", *real == process_get_pid(process));
+
+#if UINTPTR_MAX > 0xFFFFFFFFu
+	*real = 0;
+	util_memset(&context, 0, sizeof(context));
+	context.words[0] = SYSCALL_GET_PID;
+	context.words[1] = virt | ((mem_t)1 << 32);
+	kernel_assert("a pointer with only its low half in the process should be refused",
+			test_syscall_call(handler, &context) == PARAMETERS_INVALID);
+	kernel_assert("a refused pointer should not be written", *real == 0);
+#endif
 }

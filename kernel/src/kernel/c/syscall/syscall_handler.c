@@ -412,7 +412,7 @@ static return_t syscall_delete_pipe(
 		thread_t* const this_thread)
 {
 	process_t* const process = thread_get_parent(this_thread);
-	object_number_t pipe_id = tgt_get_syscall_param(context, 1);
+	object_number_t pipe_id = (object_number_t)tgt_get_syscall_param(context, 1);
 	object_table_t* const table = process_get_object_table(process);
 	object_pipe_t* const pipe = obj_cast_pipe(obj_get_object(table, pipe_id));
 	return_t ret = obj_delete_pipe(pipe);
@@ -451,7 +451,7 @@ static return_t syscall_close_pipe(
 		thread_t* const this_thread)
 {
 	process_t * const process = thread_get_parent(this_thread);
-	object_number_t pipe_id = tgt_get_syscall_param(context, 1);
+	object_number_t pipe_id = (object_number_t)tgt_get_syscall_param(context, 1);
 	object_pipe_t* const pipe = obj_cast_pipe(
 			obj_get_object(
 					process_get_object_table(
@@ -573,7 +573,7 @@ static return_t syscall_destroy_shm(
 		tgt_context_t * const context,
 		thread_t* const this_thread)
 {
-	object_number_t oid = tgt_get_syscall_param(context, 1);
+	object_number_t oid = (object_number_t)tgt_get_syscall_param(context, 1);
 	process_t* const process = thread_get_parent(this_thread);
 	object_table_t* const table = process_get_object_table(process);
 	object_shm_t* const shm = obj_cast_shm(
@@ -602,7 +602,7 @@ static return_t syscall_delete_timer(
 		tgt_context_t * const context,
 		thread_t* const this_thread)
 {
-	object_number_t oid = tgt_get_syscall_param(context, 1);
+	object_number_t oid = (object_number_t)tgt_get_syscall_param(context, 1);
 	process_t* const process = thread_get_parent(this_thread);
 	object_table_t* const table = process_get_object_table(process);
 	object_timer_t* const timer = obj_cast_timer(
@@ -676,8 +676,8 @@ static return_t syscall_load_elf(
 		data,
 		length,
 		image,
-		tgt_get_syscall_param(context, 4),
-		tgt_get_syscall_param(context, 5));
+		(const priority_t)tgt_get_syscall_param(context, 4),
+		(const uint32_t)tgt_get_syscall_param(context, 5));
 }
 
 return_t syscall_get_pid(

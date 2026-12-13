@@ -902,7 +902,7 @@ mem_t process_user_string(
 	const mem_t available = process ? process_user_bytes(process, virt, false, &real) : 0;
 	/* callers never read more than max_length, otherwise the string must end in the section */
 	if (available == 0
-			|| (max_length > available && util_strlen((const char*)real, available) == available))
+			|| (max_length > available && util_strlen((const char*)real, (uint32_t)available) == available))
 	{
 		real = 0;
 	}
@@ -989,7 +989,7 @@ return_t process_allocate_vmem(
 		}
 		if (!current && prev && !(*virt_address))
 		{
-			if (((uint64_t)vmem_start + size) > 0xFFFFFFFFu)
+			if (((uint64_t)vmem_start + size) > MAX_VIRTUAL_ADDRESS)
 			{
 				result = OUT_OF_MEMORY;
 			}

@@ -171,6 +171,13 @@ static void test_i_to_a(void)
 	util_memset(buffer, 0, 11);
 	util_i_to_h(123456789, buffer, 10);
 	kernel_assert("should be true", util_streq("75BCD15", buffer, 10));
+
+#if UINTPTR_MAX > 0xFFFFFFFFu
+	char wide[2 * sizeof(mem_t) + 1];
+	util_memset(wide, 0, sizeof(wide));
+	util_i_to_h((mem_t)0x123456789ABCDEF0ull, wide, 2 * sizeof(mem_t));
+	kernel_assert("a hex number should keep all of a 64-bit value", util_streq("123456789ABCDEF0", wide, 16));
+#endif
 }
 
 void test_utils(void)

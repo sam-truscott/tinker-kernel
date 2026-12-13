@@ -103,7 +103,7 @@ static void test_list(mem_pool_info_t * const pool)
 	kernel_assert("should return true", list_insert(list, 2, (void*)4));
 	kernel_assert("should return true", list_insert(list, 2, (void*)3));
 	kernel_assert("size should be 4", list_size(list) == 4);
-	for (mem_t position = 0 ; position < 4 ; position++)
+	for (uint32_t position = 0 ; position < 4 ; position++)
 	{
 		kernel_assert("should return true", list_get(list, position, (void*)&value));
 		kernel_assert("value should follow the position", value == position + 1);

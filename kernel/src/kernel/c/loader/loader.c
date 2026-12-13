@@ -20,6 +20,9 @@
 #include "config.h"
 #include "board_support.h"
 
+/* no PT_LOAD segment found: every segment the loader accepts is below the kernel address space */
+#define LOADER_NO_ADDRESS (~(mem_t)0)
+
 #pragma GCC diagnostic ignored "-Wunused-variable"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 
@@ -135,7 +138,7 @@ return_t load_elf(
 	}
 
 	/* segments must sit between the kernel's identity mapped RAM and the kernel address space */
-	mem_t min_vaddr = 0xFFFFFFFFu;
+	mem_t min_vaddr = LOADER_NO_ADDRESS;
 	{
 		Elf_Phdr ph;
 		unsigned i = 0;
@@ -155,7 +158,7 @@ return_t load_elf(
 			i++;
 		}
 	}
-	if (min_vaddr == 0xFFFFFFFFu
+	if (min_vaddr == LOADER_NO_ADDRESS
 			|| ctx.ehdr.e_entry < min_vaddr
 			|| ctx.ehdr.e_entry >= ctx.memsz)
 	{

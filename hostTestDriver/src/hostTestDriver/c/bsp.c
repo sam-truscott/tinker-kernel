@@ -59,9 +59,11 @@ mem_t bsp_get_usable_memory_start()
 	return (mem_t)memory;
 }
 
+mem_t host_usable_memory_end = 0;
+
 mem_t bsp_get_usable_memory_end()
 {
-	return ((mem_t)memory) + HOST_MEMORY_SIZE;
+	return host_usable_memory_end ? host_usable_memory_end : ((mem_t)memory) + HOST_MEMORY_SIZE;
 }
 
 mem_t bsp_get_kernel_image_start()

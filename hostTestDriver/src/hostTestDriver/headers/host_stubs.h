@@ -20,6 +20,9 @@ extern return_t host_map_memory_result;
 /* how many calls to tgt_map_memory succeed before host_map_memory_result applies */
 extern uint32_t host_map_memory_successes;
 
+/* the end of usable memory the host reports, 0 for the real end of its memory */
+extern mem_t host_usable_memory_end;
+
 #define HOST_FPU_CALLS_MAX 31
 /* the FPU hooks the host stubs were called with since host_fpu_reset, in order: E enable, D disable, S save, Z zero, L load */
 extern char host_fpu_calls[];
