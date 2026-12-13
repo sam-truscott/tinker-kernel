@@ -80,7 +80,7 @@ static void test_thread_create_fails(process_t * const proc, const uint32_t stac
 {
 	mem_pool_info_t * const pool = process_get_mem_pool(proc);
 	const mem_t pool_used = mem_get_allocd_size(pool);
-	const uint32_t pages_used = mem_pages_used(process_get_user_pages(proc));
+	const mem_t pages_used = mem_pages_used(process_get_user_pages(proc));
 	const uint32_t threads = process_get_thread_count(proc);
 	object_t * thread_obj = NULL;
 	thread_t * thread = NULL;

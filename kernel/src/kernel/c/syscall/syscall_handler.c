@@ -155,7 +155,7 @@ static return_t syscall_create_process(
 			handler->process_list,
 			image,
 			MAIN_THREAD_NAME,
-			(thread_entry_point*)(mem_t)tgt_get_syscall_param(context, 2),
+			(thread_entry_point*)tgt_get_syscall_param(context, 2),
 			(const uint8_t) tgt_get_syscall_param(context, 3),
 			meminfo,
 			(uint32_t) tgt_get_syscall_param(context, 5),
@@ -182,7 +182,7 @@ static return_t syscall_create_thread(
 	const return_t ret = proc_create_thread(
 			process,
 			name,
-			(thread_entry_point*)(mem_t)tgt_get_syscall_param(context, 2),
+			(thread_entry_point*)tgt_get_syscall_param(context, 2),
 			(const uint8_t) tgt_get_syscall_param(context, 3),
 			(const uint32_t) tgt_get_syscall_param(context, 4),
 			(uint32_t) tgt_get_syscall_param(context, 5),
@@ -470,7 +470,7 @@ static return_t syscall_send_message(
 		thread_t* const this_thread)
 {
 	process_t* const process = thread_get_parent(this_thread);
-	const uint32_t size = tgt_get_syscall_param(context, 4);
+	const uint32_t size = (uint32_t)tgt_get_syscall_param(context, 4);
 	void * const message = user_ptr(process, context, 3, size, false);
 	if (!message)
 	{
@@ -492,7 +492,7 @@ static return_t syscall_receive_message(
 		thread_t* const this_thread)
 {
 	process_t* const process = thread_get_parent(this_thread);
-	const uint32_t max_size = tgt_get_syscall_param(context, 4);
+	const uint32_t max_size = (uint32_t)tgt_get_syscall_param(context, 4);
 	if (!user_ptr(process, context, 2, max_size, true)
 			|| !user_ptr(process, context, 3, sizeof(uint32_t), true))
 	{
@@ -565,8 +565,8 @@ static return_t syscall_create_timer(
 			(const priority_t) tgt_get_syscall_param(context, 2),
 			(const uint32_t) tgt_get_syscall_param(context, 3),
 			(const uint32_t) tgt_get_syscall_param(context, 4),
-			(tinker_timer_callback_t*)(mem_t)tgt_get_syscall_param(context, 5),
-			(void*)(mem_t)tgt_get_syscall_param(context, 6));
+			(tinker_timer_callback_t*)tgt_get_syscall_param(context, 5),
+			(void*)tgt_get_syscall_param(context, 6));
 }
 
 static return_t syscall_destroy_shm(
@@ -704,7 +704,7 @@ void syscall_handle_system_call(
 
 	if (is_debug_enabled(SYSCALL))
 	{
-		debug_print(SYSCALL, "Syscall: API %d from %s sp=0x%8x|usp=0x%8x|upc=0x%8x\n", api, thread_get_name(this_thread),
+		debug_print(SYSCALL, "Syscall: API %d from %s sp=0x%8p|usp=0x%8p|upc=0x%8p\n", api, thread_get_name(this_thread),
 				tgt_get_stack_pointer(),
 				tgt_get_context_stack_pointer(context),
 				tgt_get_pc(context));
@@ -844,7 +844,7 @@ void syscall_handle_system_call(
 		 (state != THREAD_RUNNING) )
 	{
 		/* save the existing data - i.e. the return & run the scheduler */
-		debug_print(SYSCALL, "Syscall: Saving ret code %d into context %x\n", ret, context);
+		debug_print(SYSCALL, "Syscall: Saving ret code %d into context %p\n", ret, context);
 		tgt_set_syscall_return(context, ret);
 		sch_set_context_for_next_thread(handler->scheduler, context, state);
 		save_state = false;
@@ -860,17 +860,17 @@ void syscall_handle_system_call(
 	}
 	else if (save_state)
 	{
-		debug_print(SYSCALL, "Syscall: Saving ret code %d into context %x\n", ret, context);
+		debug_print(SYSCALL, "Syscall: Saving ret code %d into context %p\n", ret, context);
 		tgt_set_syscall_return(context, ret);
 	}
 	else
 	{
-		debug_print(SYSCALL, "Syscall: Not saving context %x\n", context);
+		debug_print(SYSCALL, "Syscall: Not saving context %p\n", context);
 	}
 	if (is_debug_enabled(SYSCALL))
 	{
-		debug_print(SYSCALL, "Syscall: %c, API %d RET %d sp=0x%8x|usp=0x%8x|upc=0x%8x\n", api, ret,
-				thread_get_name(sch_get_current_thread(handler->scheduler)),
+		debug_print(SYSCALL, "Syscall: %s, API %d RET %d sp=0x%8p|usp=0x%8p|upc=0x%8p\n",
+				thread_get_name(sch_get_current_thread(handler->scheduler)), api, ret,
 				tgt_get_stack_pointer(),
 				tgt_get_context_stack_pointer(context),
 				tgt_get_pc(context));

@@ -98,7 +98,7 @@ return_t regsitery_add(
 		const tinker_object_access_t access)
 {
 	return_t ret = NO_ERROR;
-	debug_print(REGISTRY, "Registry: Adding entry %s with object %d from process %x\n", name, number, process);
+	debug_print(REGISTRY, "Registry: Adding entry %s with object %d from process %p\n", name, number, process);
 	if (!process)
 	{
 		return PARAMETERS_NULL;
@@ -185,7 +185,7 @@ return_t registry_get(
 			}
 			else
 			{
-				debug_print(REGISTRY, "Registry: Process %x denied access to %s\n", requester, name);
+				debug_print(REGISTRY, "Registry: Process %p denied access to %s\n", requester, name);
 				ret = PERMISSION_DENIED;
 			}
 		}

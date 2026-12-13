@@ -15,7 +15,7 @@
 
 static void test_mem_pages(mem_pool_info_t * const pool)
 {
-	const uint32_t allocated = mem_get_allocd_size(pool);
+	const mem_t allocated = mem_get_allocd_size(pool);
 	const mem_t base = 0x10000;
 	mem_pages_t * const pages = mem_pages_create(pool, base, 8 * MMU_PAGE_SIZE);
 	kernel_assert("pages created", pages != NULL && mem_pages_total(pages) == 8);
@@ -87,7 +87,7 @@ void test_memory(void)
 {
 	mem_pool_info_t * const pool = mem_get_default_pool();
 	kernel_assert("collection present", pool != NULL);
-	const uint32_t allocated = mem_get_allocd_size(pool);
+	const mem_t allocated = mem_get_allocd_size(pool);
 
 	void * base = mem_realloc(pool, 0, 128);
 	mem_free(pool, base);

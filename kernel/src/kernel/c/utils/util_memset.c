@@ -11,10 +11,10 @@
 #if defined(MEMSET)
 #include <string.h>
 #else
-void* memset(void * address, uint32_t value, uint32_t size)
+void* memset(void * address, uint32_t value, mem_t size)
 {
 	uint8_t * addr = (uint8_t*) address;
-	uint32_t s = size;
+	mem_t s = size;
 	while(s--)
 	{
 		(*addr) = value;
@@ -24,7 +24,7 @@ void* memset(void * address, uint32_t value, uint32_t size)
 }
 #endif
 
-void* util_memset(void * address, uint32_t value, uint32_t size)
+void* util_memset(void * address, uint32_t value, mem_t size)
 {
 	return memset(address, value, size);
 }

@@ -186,7 +186,7 @@ return_t proc_create_process(
 {
 	return_t ret = NO_ERROR;
 	process_t * proc = NULL;
-	debug_print(PROCESS, "Process: Create process with image %s, entry %x, priority %d, meminfo %x, flags %x\n",
+	debug_print(PROCESS, "Process: Create process with image %s, entry %p, priority %d, meminfo %p, flags %x\n",
 			image, entry_point, priority, meminfo, flags);
 	debug_print(PROCESS, "Process: Create process with heap %x stack %x\n", meminfo->heap_size, meminfo->stack_size);
 
@@ -319,7 +319,7 @@ return_t proc_create_thread(
 		return OUT_OF_MEMORY;
 	}
 
-	debug_print(PROCESS, "Process: Created thread %s on process %s, entry %x OK\n", name, process_get_image(process), entry_point);
+	debug_print(PROCESS, "Process: Created thread %s on process %s, entry %p OK\n", name, process_get_image(process), entry_point);
 	object_number_t objno = INVALID_OBJECT_ID;
 	if (!process_add_thread(process, thread, &objno))
 	{

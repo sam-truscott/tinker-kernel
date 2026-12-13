@@ -57,7 +57,7 @@ return_t obj_create_process(
 		if (table)
 		{
 			no = (object_process_t*)mem_alloc(pool, sizeof(object_process_t));
-			debug_print(PROCESS, "Objects: Creating process, address is %x\n", no);
+			debug_print(PROCESS, "Objects: Creating process, address is %p\n", no);
 			if (no)
 			{
 				util_memset(no, 0, sizeof(object_process_t));

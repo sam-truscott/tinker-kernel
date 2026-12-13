@@ -25,7 +25,7 @@ static void thread_setup_stack(thread_t * const thread)
 	const mem_t rsp = (((mem_t)thread->stack) + (thread->stack_size - 12)) & ~(mem_t)7u;
 	thread->r_stack_base = rsp;
 	thread->v_stack_base = process_real_to_virt(thread->parent, rsp);
-	debug_print(PROCESS, "Process: Stack: %8x, Sz: %8x = [%8x]\n", thread->stack, thread->stack_size, thread->v_stack_base);
+	debug_print(PROCESS, "Process: Stack: %8p, Sz: %8x = [%8p]\n", thread->stack, thread->stack_size, thread->v_stack_base);
 }
 
 thread_t * thread_create(
@@ -63,7 +63,7 @@ thread_t * thread_create(
 	thread->ready_priority = 0;
 	thread->on_ready_queue = false;
 	util_strcpy(thread->name, name, MAX_THREAD_NAME_LEN);
-	debug_print(PROCESS, "Process: Created thread %s with stack size %x at %x\n", name, stack, thread->stack);
+	debug_print(PROCESS, "Process: Created thread %s with stack size %x at %p\n", name, stack, thread->stack);
 	thread_setup_stack(thread);
 	if (tgt_initialise_context(thread, &thread->context, (const mem_t)thread_end) != NO_ERROR)
 	{
@@ -173,7 +173,7 @@ void thread_save_context(
 {
 	if (thread && context)
 	{
-		debug_print(PROCESS, "Process: Saving context %8x for %s\n", context, thread->name);
+		debug_print(PROCESS, "Process: Saving context %8p for %s\n", context, thread->name);
 		tgt_save_context(thread->context, context);
 	}
 }
@@ -208,11 +208,10 @@ object_number_t thread_get_object_no(
 	return object_number;
 }
 
-// FIXME should be mem_t
-uint32_t thread_get_virt_stack_base(
+mem_t thread_get_virt_stack_base(
 		const thread_t * const thread)
 {
-	uint32_t vsb = 0;
+	mem_t vsb = 0;
 	if (thread)
 	{
 		vsb = thread->v_stack_base;
@@ -260,7 +259,7 @@ const object_t * thread_get_waiting_on(
 	const object_t * waiting_on = NULL;
 	if (thread)
 	{
-		debug_print(PROCESS, "Process: Thread %s Waiting on %x\n", thread->name, thread->waiting_on);
+		debug_print(PROCESS, "Process: Thread %s Waiting on %p\n", thread->name, thread->waiting_on);
 		waiting_on = thread->waiting_on;
 	}
 	return waiting_on;
@@ -271,7 +270,7 @@ void thread_set_waiting_on(
 		const object_t * const object)
 {
 	kernel_assert("thread is null", thread != NULL);
-	debug_print(PROCESS, "Process: Thread %s Waiting on %x\n", thread->name, object);
+	debug_print(PROCESS, "Process: Thread %s Waiting on %p\n", thread->name, object);
 	thread->waiting_on = object;
 }
 

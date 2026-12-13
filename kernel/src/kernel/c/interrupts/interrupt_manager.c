@@ -144,7 +144,7 @@ void int_fatal_program_error_interrupt(
 	print_stack_trace(thread_get_parent(current), tgt_get_context_stack_pointer(context));
 #endif /* PRINT_STACK_ON_ERROR */
 	mem_t real_pc = virtual_to_real(thread_get_parent(current), tgt_get_pc(context));
-	error_print("Real PC: %x\n", real_pc);
+	error_print("Real PC: %p\n", real_pc);
 	/* a user thread exits as if it called exit, so the process goes with its last thread;
 	 * a kernel thread is only taken off the scheduler, which refuses the idle thread */
 	if (!process_is_kernel(thread_get_parent(current))

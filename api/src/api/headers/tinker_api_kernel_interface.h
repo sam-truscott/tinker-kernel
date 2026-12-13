@@ -11,7 +11,7 @@
 
 #include "tinker_api.h"
 
-#define UNUSED_PARAM (uint32_t)0
+#define UNUSED_PARAM (mem_t)0
 
 #define SYSCALL_TEST_1 0x11111111
 #define SYSCALL_TEST_2 0x22222222
@@ -72,12 +72,12 @@ typedef enum syscall_function
 
 uint32_t TINKER_API_CALL_7(
 		const syscall_function_t api,
-		uint32_t param_1,
-		uint32_t param_2,
-		uint32_t param_3,
-		uint32_t param_4,
-		uint32_t param_5,
-		uint32_t param_6,
-		uint32_t param_7) TINKER_API_SUFFIX;
+		mem_t param_1,
+		mem_t param_2,
+		mem_t param_3,
+		mem_t param_4,
+		mem_t param_5,
+		mem_t param_6,
+		mem_t param_7) TINKER_API_SUFFIX;
 
 #endif /* TINKER_API_KERNEL_INTERFACE_H_ */

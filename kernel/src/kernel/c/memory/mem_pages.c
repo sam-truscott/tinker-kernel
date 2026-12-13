@@ -21,7 +21,7 @@ typedef enum
 typedef struct mem_pages_t
 {
 	mem_t base;
-	uint32_t count;
+	mem_t count;
 	uint8_t state[];
 } mem_pages_internal_t;
 
@@ -30,7 +30,7 @@ mem_pages_t * mem_pages_create(
 		const mem_t base,
 		const mem_t size)
 {
-	const uint32_t count = size / MMU_PAGE_SIZE;
+	const mem_t count = size / MMU_PAGE_SIZE;
 	mem_pages_t * const pages = mem_alloc(pool, sizeof(mem_pages_t) + count);
 	if (pages)
 	{
@@ -59,16 +59,16 @@ mem_t mem_pages_alloc(
 	{
 		return 0;
 	}
-	const uint32_t needed = (size + MMU_PAGE_SIZE - 1) / MMU_PAGE_SIZE;
-	uint32_t run = 0;
-	for (uint32_t page = 0 ; page < pages->count ; page++)
+	const mem_t needed = (size + MMU_PAGE_SIZE - 1) / MMU_PAGE_SIZE;
+	mem_t run = 0;
+	for (mem_t page = 0 ; page < pages->count ; page++)
 	{
 		run = (pages->state[page] == PAGE_FREE) ? run + 1 : 0;
 		if (run == needed)
 		{
-			const uint32_t first = page + 1 - needed;
+			const mem_t first = page + 1 - needed;
 			pages->state[first] = PAGE_FIRST;
-			for (uint32_t next = first + 1 ; next <= page ; next++)
+			for (mem_t next = first + 1 ; next <= page ; next++)
 			{
 				pages->state[next] = PAGE_NEXT;
 			}
@@ -86,7 +86,7 @@ void mem_pages_free(
 	{
 		return;
 	}
-	uint32_t page = (address - pages->base) / MMU_PAGE_SIZE;
+	mem_t page = (address - pages->base) / MMU_PAGE_SIZE;
 	if (page >= pages->count || pages->state[page] != PAGE_FIRST)
 	{
 		return;
@@ -98,15 +98,15 @@ void mem_pages_free(
 	while (page < pages->count && pages->state[page] == PAGE_NEXT);
 }
 
-uint32_t mem_pages_total(const mem_pages_t * const pages)
+mem_t mem_pages_total(const mem_pages_t * const pages)
 {
 	return pages ? pages->count : 0;
 }
 
-uint32_t mem_pages_used(const mem_pages_t * const pages)
+mem_t mem_pages_used(const mem_pages_t * const pages)
 {
-	uint32_t used = 0;
-	for (uint32_t page = 0 ; page < mem_pages_total(pages) ; page++)
+	mem_t used = 0;
+	for (mem_t page = 0 ; page < mem_pages_total(pages) ; page++)
 	{
 		used += (pages->state[page] != PAGE_FREE);
 	}

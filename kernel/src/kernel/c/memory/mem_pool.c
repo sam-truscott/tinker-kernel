@@ -57,7 +57,7 @@ bool_t 	mem_init_memory_pool(
 
 	if (is_debug_enabled(MEMORY))
 	{
-		debug_print(MEMORY, "mem: creating new pool at 0x%x for %d bytes\n", base_addr, pool_size);
+		debug_print(MEMORY, "mem: creating new pool at 0x%p for %p bytes\n", base_addr, pool_size);
 	}
 
 	if (base_addr == 0 || pool_size <= sizeof(mem_pool_info_t))
@@ -94,7 +94,7 @@ bool_t 	mem_init_memory_pool(
 
 	if (is_debug_enabled(MEMORY))
 	{
-		debug_print(MEMORY, "mem: new pool is at %x\n", pool_info);
+		debug_print(MEMORY, "mem: new pool is at %p\n", pool_info);
 	}
 
 	return true;
@@ -123,7 +123,7 @@ void *  mem_realloc(
 	}
 	if (is_debug_enabled(MEMORY))
 	{
-		debug_print(MEMORY, "mem: base at 0x%x, size 0x%x, now 0x%x\n", mem, size, new_base);
+		debug_print(MEMORY, "mem: base at 0x%p, size 0x%p, now 0x%p\n", mem, size, new_base);
 	}
 	return new_base;
 }
@@ -138,7 +138,7 @@ void* mem_alloc_aligned(
 	kernel_assert("mem: attempt to allocate to a null pool\n", pool != NULL);
 	if (is_debug_enabled(MEMORY))
 	{
-		debug_print(MEMORY, "mem: alloc %d bytes (align 0x%x) in pool 0x%x (t=%X/u=%X)\n", size, alignment, pool,
+		debug_print(MEMORY, "mem: alloc %p bytes (align 0x%p) in pool 0x%p (t=%P/u=%P)\n", size, alignment, pool,
 				pool->pool_alloc_size,
 				pool->pool_used);
 	}
@@ -155,7 +155,7 @@ void* mem_alloc_aligned(
 
 	if (is_debug_enabled(MEMORY))
 	{
-		debug_print(MEMORY, "mem: base at 0x%x, size 0x%x\n", new_base, size);
+		debug_print(MEMORY, "mem: base at 0x%p, size 0x%p\n", new_base, size);
 	}
 
 	return new_base;
@@ -167,7 +167,7 @@ void mem_free(
 {
 	if (is_debug_enabled(MEMORY))
 	{
-		debug_print(MEMORY, "mem: free pool 0x%x, base 0x%x\n", pool, base);
+		debug_print(MEMORY, "mem: free pool 0x%p, base 0x%p\n", pool, base);
 	}
 	mem_pool_unuse(pool, mem_pool_block_size(base));
 	mspace_free(pool->space, (void*)base);

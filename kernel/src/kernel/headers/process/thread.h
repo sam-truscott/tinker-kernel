@@ -81,7 +81,7 @@ void thread_set_syscall_return(
 object_number_t thread_get_object_no(
 		const thread_t * const thread);
 
-uint32_t thread_get_virt_stack_base(
+mem_t thread_get_virt_stack_base(
 		const thread_t * const thread);
 
 const tgt_context_t * thread_get_context(

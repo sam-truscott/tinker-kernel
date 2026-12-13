@@ -180,7 +180,7 @@ static bool_t process_add_mem_sec(
 	{
 		if (is_debug_enabled(PROCESS))
 		{
-			debug_print(PROCESS, "Process: Adding new section V:%8x:%8x -> R:%8x:%8x (%x) [%s]\n",
+			debug_print(PROCESS, "Process: Adding new section V:%8p:%8p -> R:%8p:%8p (%p) [%s]\n",
 					mem_sec_get_virt_addr(section),
 					mem_sec_get_virt_addr(section) + mem_sec_get_size(section),
 					mem_sec_get_real_addr(section),
@@ -205,14 +205,14 @@ static bool_t process_add_mem_sec(
 				{
 					if (is_debug_enabled(PROCESS))
 					{
-						debug_print(MEMORY, "Process: Inserting before %x -> %x\n", mem_sec_get_virt_addr(s), mem_sec_get_real_addr(s));
+						debug_print(MEMORY, "Process: Inserting before %p -> %p\n", mem_sec_get_virt_addr(s), mem_sec_get_real_addr(s));
 					}
 					mem_sec_set_next(section, s);
 					if (p != NULL)
 					{
 						if (is_debug_enabled(PROCESS))
 						{
-							debug_print(MEMORY, "Process: Inserting after %x -> %x\n", mem_sec_get_virt_addr(p), mem_sec_get_real_addr(p));
+							debug_print(MEMORY, "Process: Inserting after %p -> %p\n", mem_sec_get_virt_addr(p), mem_sec_get_real_addr(p));
 						}
 						mem_sec_set_next(p, section);
 					}
@@ -230,7 +230,7 @@ static bool_t process_add_mem_sec(
 			{
 				if (is_debug_enabled(PROCESS))
 				{
-					debug_print(MEMORY, "Process: Inserting at end %x -> %x\n", mem_sec_get_virt_addr(section), mem_sec_get_real_addr(section));
+					debug_print(MEMORY, "Process: Inserting at end %p -> %p\n", mem_sec_get_virt_addr(section), mem_sec_get_real_addr(section));
 				}
 				mem_sec_set_next(p, section);
 			}
@@ -247,7 +247,7 @@ static bool_t process_add_mem_sec(
 					const mem_t sz = mem_sec_get_size(s);
 					const mem_t virt = mem_sec_get_virt_addr(s);
 					const mem_t real = mem_sec_get_real_addr(s);
-					debug_print(PROCESS_TRACE, "%x:%x->%x:%x\n", virt, virt + sz, real, real + sz);
+					debug_print(PROCESS_TRACE, "%p:%p->%p:%p\n", virt, virt + sz, real, real + sz);
 				}
 #endif
 				s = mem_sec_get_next(s);
@@ -306,12 +306,12 @@ return_t process_create(
 		new_proc->heap_end = new_proc->heap_start ? new_proc->heap_start + heap_size : 0;
 		if (is_debug_enabled(PROCESS))
 		{
-			debug_print(PROCESS, "Private pool allocated space is %d before page table\n", mem_get_allocd_size(new_proc->private_pool));
+			debug_print(PROCESS, "Private pool allocated space is %p before page table\n", mem_get_allocd_size(new_proc->private_pool));
 		}
 		new_proc->page_table = tgt_initialise_page_table(new_proc->private_pool);
 		if (is_debug_enabled(PROCESS))
 		{
-			debug_print(PROCESS, "Private pool allocated space is %d after page table\n", mem_get_allocd_size(new_proc->private_pool));
+			debug_print(PROCESS, "Private pool allocated space is %p after page table\n", mem_get_allocd_size(new_proc->private_pool));
 		}
 		new_proc->object_table = obj_table_create(new_proc->private_pool);
 		new_proc->exit_iterator = new_proc->object_table ? obj_iterator(new_proc->object_table) : NULL;
@@ -823,19 +823,19 @@ mem_t process_virt_to_real(
 	{
 		bool_t found = false;
 		mem_section_t * current = process->first_section;
-		debug_print(PROCESS, "Process: First section at %x\n", current);
+		debug_print(PROCESS, "Process: First section at %p\n", current);
 		while (current && !found)
 		{
 			const mem_t vstart = mem_sec_get_virt_addr(current);
 			const mem_t vsize = mem_sec_get_size(current);
 			const mem_t vend = vstart + vsize;
-			debug_print(PROCESS, "Process: Checking for %x between %x and %x\n", virt, vstart, vend);
+			debug_print(PROCESS, "Process: Checking for %p between %p and %p\n", virt, vstart, vend);
 			if (virt >= vstart && virt < vend)
 			{
 				const mem_t offset = virt - vstart;
 				const mem_t vreal = mem_sec_get_real_addr(current);
 				real = vreal + offset;
-				debug_print(PROCESS, "Process: Found %x in v=%x -> r=%x with offset %x (%x)\n", virt, vstart, vreal, offset, real);
+				debug_print(PROCESS, "Process: Found %p in v=%p -> r=%p with offset %p (%p)\n", virt, vstart, vreal, offset, real);
 				found = true;
 			}
 			current = mem_sec_get_next(current);

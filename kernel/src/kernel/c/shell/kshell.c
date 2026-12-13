@@ -351,11 +351,11 @@ static void kshell_task_list(void)
 				printp_out("%8d", thread_get_tid(t));
 				printp_out("\t0x%8X", thread_get_stack_size(t));
 				const tgt_context_t * context = thread_get_context(t);
-				printp_out("\t0x%8X", tgt_get_context_stack_pointer(context));
+				printp_out("\t0x%8P", tgt_get_context_stack_pointer(context));
 				printp_out("\t%3d", thread_get_priority(t));
-				printp_out("\t%8x", thread_get_entry_point(t));
+				printp_out("\t%8p", thread_get_entry_point(t));
 				printp_out("\t%s", ksh_thread_states[thread_get_state(t)]);
-				printp_out("\t%8x", tgt_get_pc(context));
+				printp_out("\t%8p", tgt_get_pc(context));
 				printp_out("\t%s", thread_get_name(t));
 				print_out("\n");
 			}
@@ -534,7 +534,7 @@ static void kshell_memory_info(void)
 		printp_out("%s\t", process_get_image(proc));
 		const mem_pages_t * const pages = process_get_user_pages(proc);
 		mem_pool_info_t * const prv_pool = process_get_mem_pool(proc);
-		printp_out("0x%8x 0x%8x 0x%8x 0x%8x\n",
+		printp_out("0x%8x 0x%8x 0x%8p 0x%8p\n",
 				mem_pages_total(pages),
 				mem_pages_used(pages),
 				mem_get_alloc_size(prv_pool),
@@ -561,7 +561,7 @@ static void kshell_memory_info(void)
 		const mem_section_t * sec = process_get_first_section(proc);
 		while (sec)
 		{
-			printp_out("0x%8x 0x%8x 0x%8x %s %s %s     %s\n",
+			printp_out("0x%8p 0x%8p 0x%8p %s %s %s     %s\n",
 					mem_sec_get_real_addr(sec),
 					mem_sec_get_virt_addr(sec),
 					mem_sec_get_size(sec),

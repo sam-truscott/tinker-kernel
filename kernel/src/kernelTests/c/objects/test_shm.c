@@ -197,7 +197,7 @@ static void test_owner_deletes(
 {
 	const char * const name = "shm-owner-deletes";
 	mem_pages_t * const pages = process_get_user_pages(owner_process);
-	const uint32_t pages_before = mem_pages_used(pages);
+	const mem_t pages_before = mem_pages_used(pages);
 	shm_handle_t owner;
 	shm_handle_t clients[CLIENTS];
 	create_shm(reg, owner_process, name, &owner);
@@ -258,7 +258,7 @@ static void test_create_fails_cleanly(
 	mem_pool_info_t * const pool = process_get_mem_pool(client_process);
 	mem_pages_t * const pages = process_get_user_pages(client_process);
 	const mem_t allocated = mem_get_allocd_size(pool);
-	const uint32_t pages_before = mem_pages_used(pages);
+	const mem_t pages_before = mem_pages_used(pages);
 	const uint32_t objects_before = object_count(client_process);
 	shm_handle_t failed;
 	kernel_assert("taken name should be rejected",

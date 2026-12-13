@@ -38,8 +38,8 @@ void mem_pages_free(
 		mem_pages_t * const pages,
 		const mem_t address);
 
-uint32_t mem_pages_total(const mem_pages_t * const pages);
+mem_t mem_pages_total(const mem_pages_t * const pages);
 
-uint32_t mem_pages_used(const mem_pages_t * const pages);
+mem_t mem_pages_used(const mem_pages_t * const pages);
 
 #endif /* MEMORY_MEM_PAGES_H_ */

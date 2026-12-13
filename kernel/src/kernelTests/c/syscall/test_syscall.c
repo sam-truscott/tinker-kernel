@@ -26,12 +26,12 @@
 
 typedef struct test_syscall_context_t
 {
-	uint32_t words[TEST_SYSCALL_WORDS];
+	mem_t words[TEST_SYSCALL_WORDS];
 } test_syscall_context_t;
 
 static void test_syscall_fill_test_call(test_syscall_context_t * const context)
 {
-	const uint32_t words[TEST_SYSCALL_WORDS] = {
+	const mem_t words[TEST_SYSCALL_WORDS] = {
 			SYSCALL_TEST,
 			SYSCALL_TEST_1,
 			SYSCALL_TEST_2,
@@ -46,7 +46,7 @@ static void test_syscall_fill_test_call(test_syscall_context_t * const context)
 	}
 }
 
-static uint32_t test_syscall_call(
+static mem_t test_syscall_call(
 		syscall_handler_t * const handler,
 		test_syscall_context_t * const context)
 {
