@@ -32,7 +32,8 @@
 	(K ? KERNEL_ADDRESS_SPACE : USER_ADDRESS_SPACE)
 
 /**
- * The highest virtual address a process can map. The AArch64 address space layout is set with its MMU.
+ * The highest virtual address a process can map. On AArch64 processes keep to the same lower 4GB of their 512GB
+ * address space, and the kernel-only window at the top of the address space holds the vector page.
  */
 #define MAX_VIRTUAL_ADDRESS 0xFFFFFFFFu
 

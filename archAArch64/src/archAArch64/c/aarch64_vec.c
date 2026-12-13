@@ -49,6 +49,11 @@ void aarch64_vec_install(aarch64_vec_handler_t * const handler)
 	aarch64_set_vector_base((mem_t)aarch64_vector_page);
 }
 
+void aarch64_vec_use_high_vectors(void)
+{
+	aarch64_set_vector_base(TGT_VECTOR_PAGE_ADDRESS);
+}
+
 void aarch64_vec_dispatch(
 		tgt_context_t * const context,
 		const aarch64_vec_t vector)
