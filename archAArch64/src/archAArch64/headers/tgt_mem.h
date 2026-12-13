@@ -21,9 +21,12 @@ typedef struct tgt_mem
 	uint32_t unused;
 } tgt_mem_t;
 
+#define AARCH64_TABLE_ENTRIES 512u
+
+/* a translation table of any level: 512 entries of 8 bytes, which is one page. A process's page table is its level 1 table */
 typedef struct tgt_pg_tbl
 {
-	uint64_t unused;
+	uint64_t entry[AARCH64_TABLE_ENTRIES];
 } tgt_pg_tbl_t;
 
 typedef uint64_t mem_t;

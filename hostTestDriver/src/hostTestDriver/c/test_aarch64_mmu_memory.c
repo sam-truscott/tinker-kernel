@@ -152,7 +152,12 @@ static void test_aarch64_mmu_ranges(void)
 	kernel_assert("a size that wraps", !aarch64_mmu_is_user_range(TEST_PAGE, ~0ull));
 	kernel_assert("the vector page isn't a user address", !aarch64_mmu_is_user_range(TEST_VECTOR_PAGE, TEST_PAGE));
 
-	kernel_assert("the vector page is in the window", aarch64_mmu_is_window_range(TEST_VECTOR_PAGE, TEST_PAGE));
+	kernel_assert("the peripherals are in physical range", aarch64_mmu_is_physical_range(0x3F201000ull, TEST_PAGE));
+	kernel_assert("the last physical page", aarch64_mmu_is_physical_range(AARCH64_MMU_PA_LIMIT - TEST_PAGE, TEST_PAGE));
+	kernel_assert("past the physical range", !aarch64_mmu_is_physical_range(AARCH64_MMU_PA_LIMIT - TEST_PAGE, 2 * TEST_PAGE));
+	kernel_assert("a physical address beyond the walker", !aarch64_mmu_is_physical_range(AARCH64_MMU_PA_LIMIT, TEST_PAGE));
+
+	kernel_assert("the vector page is in the window",aarch64_mmu_is_window_range(TEST_VECTOR_PAGE, TEST_PAGE));
 	kernel_assert("the whole window", aarch64_mmu_is_window_range(AARCH64_MMU_WINDOW_START, AARCH64_MMU_WINDOW_SIZE));
 	kernel_assert("the window starts at the top 2MB", AARCH64_MMU_WINDOW_START == 0xFFFFFFFFFFE00000ull);
 	kernel_assert("past the top of memory", !aarch64_mmu_is_window_range(0xFFFFFFFFFFFFF000ull, 2 * TEST_PAGE));

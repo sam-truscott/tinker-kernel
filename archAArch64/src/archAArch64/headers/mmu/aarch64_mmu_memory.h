@@ -20,6 +20,7 @@
  */
 #define AARCH64_MMU_VA_BITS 39u
 #define AARCH64_MMU_VA_LIMIT (1ull << AARCH64_MMU_VA_BITS)
+#define AARCH64_MMU_PA_LIMIT (1ull << 32)
 #define AARCH64_MMU_INDEX_MASK 0x1FFu
 #define AARCH64_MMU_LVL1_SHIFT 30u
 #define AARCH64_MMU_LVL2_SHIFT 21u
@@ -215,6 +216,14 @@ static inline bool_t aarch64_mmu_is_user_range(
 		const mem_t size)
 {
 	return start < AARCH64_MMU_VA_LIMIT && size <= AARCH64_MMU_VA_LIMIT - start;
+}
+
+/* a range of physical addresses the walker is set up for (TCR_EL1.IPS), so none is masked off or faults */
+static inline bool_t aarch64_mmu_is_physical_range(
+		const mem_t start,
+		const mem_t size)
+{
+	return start < AARCH64_MMU_PA_LIMIT && size <= AARCH64_MMU_PA_LIMIT - start;
 }
 
 /* a range inside the kernel-only window at the top of the address space */
