@@ -74,6 +74,10 @@ static return_t aarch64_unmap_range(
 		const uint64_t start,
 		const uint64_t end);
 
+static tgt_pg_tbl_t * aarch64_next_table(
+		mem_pool_info_t * const pool,
+		uint64_t * const entry);
+
 static tgt_pg_tbl_t * aarch64_alloc_table(mem_pool_info_t * const pool)
 {
 	tgt_pg_tbl_t * const table = mem_alloc_aligned(pool, sizeof(tgt_pg_tbl_t), MMU_PAGE_SIZE);
@@ -113,23 +117,6 @@ static return_t aarch64_set_entry(
 	}
 	*entry = descriptor;
 	return NO_ERROR;
-}
-
-/* the table an empty or table entry leads to, made if the entry is empty; NULL if there is no memory (or it is a block) */
-static tgt_pg_tbl_t * aarch64_next_table(
-		mem_pool_info_t * const pool,
-		uint64_t * const entry)
-{
-	if (*entry != 0)
-	{
-		return aarch64_table_at(*entry);
-	}
-	tgt_pg_tbl_t * const created = aarch64_alloc_table(pool);
-	if (created)
-	{
-		*entry = aarch64_mmu_table_descriptor((mem_t)created);
-	}
-	return created;
 }
 
 static tgt_pg_tbl_t * aarch64_get_lvl2_table(
@@ -215,7 +202,11 @@ return_t aarch64_map_memory(
 	{
 		return aarch64_map_window(virt, real, size, attributes);
 	}
-	return aarch64_mmu_is_user_range(virt, size) ? aarch64_map_user(pool, table, virt, real, size, attributes) : PARAMETERS_INVALID;
+	if (!aarch64_mmu_is_user_range(virt, size))
+	{
+		return PARAMETERS_INVALID;
+	}
+	return aarch64_map_user(pool, table, virt, real, size, attributes);
 }
 
 void aarch64_unmap_memory(
@@ -289,9 +280,14 @@ static return_t aarch64_map_user(
 	while (next_virt < end && ret == NO_ERROR)
 	{
 		const bool_t block = aarch64_mmu_is_block_mappable(next_virt, next_real, end);
-		ret = block
-				? aarch64_map_block(pool, table, next_virt, next_real, attributes)
-				: aarch64_map_page(pool, table, next_virt, next_real, attributes);
+		if (block)
+		{
+			ret = aarch64_map_block(pool, table, next_virt, next_real, attributes);
+		}
+		else
+		{
+			ret = aarch64_map_page(pool, table, next_virt, next_real, attributes);
+		}
 		if (ret == NO_ERROR)
 		{
 			const mem_t step = block ? AARCH64_MMU_BLOCK_SIZE : MMU_PAGE_SIZE;
@@ -383,6 +379,23 @@ static return_t aarch64_map_page(
 	return aarch64_set_entry(&lvl3->entry[aarch64_mmu_lvl3_index(virt)], aarch64_mmu_page_descriptor(real, attributes));
 }
 
+/* the table an empty or table entry leads to, made if the entry is empty; NULL if there is no memory (or it is a block) */
+static tgt_pg_tbl_t * aarch64_next_table(
+		mem_pool_info_t * const pool,
+		uint64_t * const entry)
+{
+	if (*entry != 0)
+	{
+		return aarch64_table_at(*entry);
+	}
+	tgt_pg_tbl_t * const created = aarch64_alloc_table(pool);
+	if (created)
+	{
+		*entry = aarch64_mmu_table_descriptor((mem_t)created);
+	}
+	return created;
+}
+
 /* replaces a 2MB block with a table of equivalent pages so part of it can be unmapped */
 static bool_t aarch64_split_block(
 		mem_pool_info_t * const pool,
@@ -453,9 +466,14 @@ static return_t aarch64_unmap_range(
 	while (virt < end)
 	{
 		tgt_pg_tbl_t * const lvl2 = aarch64_table_at(table->entry[aarch64_mmu_lvl1_index(virt)]);
-		virt = lvl2
-				? aarch64_unmap_lvl2(pool, lvl2, virt, end, &ret)
-				: (virt & ~(AARCH64_MMU_LVL1_SIZE - 1)) + AARCH64_MMU_LVL1_SIZE;
+		if (lvl2)
+		{
+			virt = aarch64_unmap_lvl2(pool, lvl2, virt, end, &ret);
+		}
+		else
+		{
+			virt = (virt & ~(AARCH64_MMU_LVL1_SIZE - 1)) + AARCH64_MMU_LVL1_SIZE;
+		}
 	}
 	return ret;
 }
