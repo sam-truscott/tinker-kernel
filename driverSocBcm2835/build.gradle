@@ -35,7 +35,7 @@ model {
 	    driverSerialBcm2835(NativeLibrarySpec) {
 	    	targetPlatform "tinkerArm6"
 	    	targetPlatform "tinkerArm7"
-                targetPlatform "tinkerArmAArch64"
+                /* not for AArch64 until the driver is 64-bit clean (stage 3) */
                 binaries.withType(SharedLibraryBinarySpec) {
                     buildable = false
                 }

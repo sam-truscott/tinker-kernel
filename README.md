@@ -8,6 +8,9 @@ Hybrid Kernel written in C and assembly.
 - Raspberry Pi
 - Raspberry Pi 2
 
+### AArch64 (in development)
+- Raspberry Pi 3 and 4: the libraries and a placeholder `armRaspPi3` kernel build, nothing boots yet - see `AARCH64_PLAN.md`
+
 # License
 
 MIT - see LICENSE
@@ -147,7 +150,7 @@ You should then have toolchains in `arm-eabi` and `aarch64-elf`. To install them
 
 newlib is built stock, but for every multilib of gcc (`--enable-multilib`; gcc stage 1 is given the same `--with-multilib-list=aprofile` as stage 3 so that newlib sees the list). `arm-eabi/arm-eabi/lib/libc.a` is the soft-float one the Pi 1 links and e.g. `lib/thumb/v7-a+simd/hard/libc.a` is the hard-float one the Pi 2 newlib example links (`arm-eabi-gcc -print-multi-lib` lists them, `arm-eabi-gcc <flags> -print-file-name=libc.a` shows the one a set of flags selects; gcc searches the multilib directory first and falls back to `lib/`). The multilib build adds a few minutes and about 100 MB. Tinker's part of the C runtime lives in `libtinker/` (newlib's system call stubs over the Tinker API, and `crt0`). `installTinkerArm` builds it and installs `libtinker.a`, `crt0.o` (ld refuses to link soft-float and hard-float objects together, so it is built a second time with `-mfloat-abi=hard`, platform `tinkerArm7Hard`, and that copy is installed beside each hard-float `libc.a` the Pi 2 can select; a multilib directory that doesn't exist, i.e. a toolchain built before newlib was multilib, is skipped), the API headers and a gcc `specs` file that adds `-ltinker` to the default link, so `arm-eabi-gcc` links a newlib program with no extra flags (the kernel and its tests build with `-nostdlib` and are unaffected). It is the only step to redo when the Tinker API changes.
 
-aarch64-elf is the same: stock newlib (a single `lp64` multilib, `--disable-multilib` throughout), then `installTinkerAArch64` (`libtinker/install-tinker-aarch64.sh`) installs `libtinker.a`, `crt0.o`, the headers and the `specs` file the same way, built from `archAArch64` (it replaces the old `weaveApiAarch64`, which patched the Tinker objects into `libc.a`). The AArch64 port doesn't build yet, so `installTinkerAArch64` can't complete and the Docker image has no Tinker runtime for aarch64-elf.
+aarch64-elf is the same: stock newlib (a single `lp64` multilib, `--disable-multilib` throughout), then `installTinkerAArch64` (`libtinker/install-tinker-aarch64.sh`) installs `libtinker.a`, `crt0.o`, the headers and the `specs` file the same way, built from `archAArch64` (it replaces the old `weaveApiAarch64`, which patched the Tinker objects into `libc.a`). The AArch64 port is a skeleton that builds but doesn't run (see `AARCH64_PLAN.md`): `installTinkerAArch64` completes, but the runtime's system calls stop the process, and the Docker image doesn't run it so it has no Tinker runtime for aarch64-elf.
 
 ## Docker image
 
@@ -287,7 +290,7 @@ The apps and checks (all packaged and booted by `scripts/local-verify.sh` and th
 
 Not done yet:
 
-* AArch64: needs `-mgeneral-regs-only` for the kernel (GCC uses SIMD registers for `memcpy` and struct copies) and the FP/SIMD trap handling; none of this exists
+* AArch64: the kernel is built `-mgeneral-regs-only` (GCC would use SIMD registers for `memcpy` and struct copies); the FP/SIMD trap handling doesn't exist yet (stage 7 of `AARCH64_PLAN.md`)
 * Hard-float ABI: done for the Pi 2 newlib example only. The toolchain image has to be rebuilt and republished from the commit that made newlib multilib before CI can build that app (a PR with it can't go green before then, see `FP_PLAN.md`, "Hard-float notes"). Still softfp: the `elfFp*Test` apps (they don't link libc; the Pi 1 variants would need a hard-float libtinker for `arm/v5te/hard`, which isn't installed). The kernel stays soft-float
 * Only QEMU (`raspi1ap`, `raspi2b`) has run any of this; a real Pi is untested, including whether the secure world leaves CP10/CP11 accessible to the kernel (`NSACR`) on a Pi 2
 * The `FPEXC.EX`/`FP2V` path (saving `FPINST`/`FPINST2`) is untested because QEMU never sets those bits. What is done: `FPEXC` is read (with `FPINST`/`FPINST2`) before any register store and set to `EN` only before every register store or load, so a pending VFP11 exception left by one thread can't bounce a kernel `stc`/`ldc` into a panic; the thread that owns the pending exception is ended at its next VFP instruction instead (no software exception handling). The instruction order is checked in the disassembly only
@@ -302,7 +305,7 @@ These are the things I need to address in a rough order:
 
 * Caching on at startup causes BSP init failures - Device mappings shouldn't be cached
   * Done: device memory is now shared device memory (TEX 0, C 0, B 1) in `archArm/.../mmu/arm_mmu_memory.h`; it was normal non-cacheable memory (TEX 1), so the CPU could merge or reorder register accesses. RAM is unchanged. Only checked in QEMU, which ignores memory types; the caches are still off at startup, so turning them on is still untested
-  * The AArch64 `arm_mmu.c` is a copy of the old code and still needs the same change (device memory attributes) when it is wired up
+  * The AArch64 MMU code doesn't exist yet (stage 5 of `AARCH64_PLAN.md`) and needs the same device memory attributes
 * Timer not firing on a real Pi (it fires on `raspi1ap` and `raspi2b` in QEMU, ~100 ms after it is armed)
   * The compare is set ahead of the counter and re-checked (`bcm2835_timer_set_compare`), so a target that has already passed no longer waits for the counter to wrap; the host tests cover this against fake registers
   * Likely cause on hardware was the registers being mapped as normal memory (above); retest on a Pi
@@ -327,7 +330,7 @@ These are the things I need to address in a rough order:
   * The collections (list, queue, stack, hashed_map) are heap-only; they have no pre-allocation option
   * Threads are dequeued from the scheduler before they are freed (asserted in `thread_exit`). If a thread could ever outlive its scheduler links, the fallback is a kernel-owned `sched_node_t` array indexed by thread slot; it isn't built
 * Arch: Floating point / SIMD is implemented for the Pi 1 and Pi 2 (lazy per-thread switching with `fp_owner`, zeroed on every ownership change, FP block beside `tgt_context_t`; the kernel stays soft-float and `scripts/check-kernel-soft-float.sh` checks it - see "Floating point"). What is left:
-  * AArch64: build the kernel with `-mgeneral-regs-only` and add the FP/SIMD trap handling (GCC uses SIMD/FP registers for `memcpy`/struct copies)
+  * AArch64: the kernel is built `-mgeneral-regs-only`; the FP/SIMD trap handling is still to do (stage 7)
   * Hard-float ABI is only used by the Pi 2 newlib example (multilib newlib, needs the rebuilt and republished toolchain image); the `elfFp*Test` apps stay `softfp`, the Pi 1 has no hard-float libtinker, and the kernel stays soft-float
   * Real hardware is untested (QEMU only): including `NSACR`/secure-world access to CP10/CP11 on a Pi 2, and the `FPEXC.EX`/`FP2V` (`FPINST`/`FPINST2`) path, which QEMU never exercises (the instruction order that keeps a pending exception from panicking the kernel is only checked in the disassembly)
   * Pi 2 multicore: one `fp_owner` isn't enough
@@ -337,7 +340,7 @@ These are the things I need to address in a rough order:
 
 * Arch: Reset and reserved exceptions taken in a privileged mode don't panic - only aborts (`bsp_abort`) and undefined instructions check the mode, so a kernel fault of those kinds is treated like a user one
 * Arch: Every exception mode (FIQ, IRQ, undefined, abort, SVC) uses the same stack (`__ivtse` in `boot.S`/`boot2.S`), so an exception taken while another mode is still on that stack overwrites it. FIQ is masked at boot and the BSPs assert it stays masked, because the kernel isn't re-entrant from FIQ (the pipe and semaphore code assumes only IRQ and syscalls reach it); using FIQ would need that assumption revisited. The FIQ stub in `arm_vec.c` also saves the FIQ-banked r8-r12 rather than the interrupted mode's registers and goes through the IRQ path, so it needs reworking before any FIQ source is enabled
-* Arch: AArch64 vectors are still at address 0 - page 0 is unmapped on 32-bit ARM, the AArch64 port needs the same (`VBAR_EL1` pointing at a kernel-only page)
+* Arch: the AArch64 exception vectors aren't written yet (stage 4); like the 32-bit ones they must be on a kernel-only page (`VBAR_EL1`) with nothing mapped at address 0
 * Kernel: `mem_init_memory_pool` ignores the result of `create_mspace_with_base` and always returns true, so a pool too small for its header is used anyway
 * Kernel: Syscalls cast priorities to 8 bits (`priority_t`) before the ceiling check, so an out-of-range value silently becomes a different priority instead of `PARAMETERS_OUT_OF_RANGE`
 * Kernel: The unwind paths added for allocation failures (`process_create`, `thread_create`, `arm_map_memory`) are mostly untested; only a few host tests force a failure
@@ -369,8 +372,8 @@ These are the things I need to address in a rough order:
 * Kernel: Timeouts on pipe (open/read/write)
 * Kernel: User pointer validation is opt-in per syscall handler (`user_ptr`/`user_str`) - one missed call is a hole; validate centrally from a per-syscall argument description
 * Kernel: Privilege is binary (kernel vs user) - drivers needing `mmap` must be the kernel process, at odds with user-space drivers
-* Arch: AArch64 is a copy of the 32-bit ARM code rather than sharing it; core has 32-bit assumptions (`mem_t` casts, `%x` for pointers)
-* Toolchain: `installTinkerAArch64` (the port of `installTinkerArm` that replaced `weaveApiAarch64`) is written but has never run: it needs `archAArch64` to build first (see the AArch64 item above), then adding it to the Dockerfile's aarch64-elf stage
+* Arch: `archAArch64` is a skeleton of stubs that share nothing with `archArm`; the core still has 32-bit assumptions: the syscall parameters are `uint32_t`, so `api` truncates pointers on AArch64 (the casts only compile now), and `%x` is used for pointers (stage 2)
+* Toolchain: `installTinkerAArch64` (the port of `installTinkerArm` that replaced `weaveApiAarch64`) completes against a copy of the toolchain but the runtime can't run yet (see the AArch64 items above); it still has to be added to the Dockerfile's aarch64-elf stage
 * Toolchain: Upgrade newlib from 2.5.0 (2016) - Tinker no longer patches newlib, so it is mostly a version, URL and SHA-512 change in `newlib/build.gradle`
   * Extend `elfNewlibTest` first so it covers more than printf/malloc (stdio, `exit`/`abort`, time, `errno`), otherwise a libc regression goes unnoticed
   * Drop the `-w -Wno-implicit-*` `CFLAGS_FOR_TARGET` hacks if the new release builds cleanly with gcc 16

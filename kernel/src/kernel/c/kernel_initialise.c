@@ -148,8 +148,8 @@ void kernel_initialise(void)
 	tinker_mempart_t data =
 	{
 		/* data */
-		.real = (uint32_t)data_pos,
-		.virt = (uint32_t)data_pos,
+		.real = (mem_t)data_pos,
+		.virt = (mem_t)data_pos,
 		.size = (uint32_t)(data_end - data_pos),
 		.mem_type = MEM_RANDOM_ACCESS_MEMORY,
 		.priv = MEM_ALL_ACCESS,
@@ -161,8 +161,8 @@ void kernel_initialise(void)
 	tinker_mempart_t code =
 	{
 		/* code */
-		.real = (uint32_t)text_pos,
-		.virt = (uint32_t)text_pos,
+		.real = (mem_t)text_pos,
+		.virt = (mem_t)text_pos,
 		.size = (uint32_t)(text_epos - text_pos),
 		.mem_type = MEM_RANDOM_ACCESS_MEMORY,
 		.priv = MEM_ALL_ACCESS,

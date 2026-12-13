@@ -36,8 +36,14 @@
 #undef _WIN32
 #define DLMALLOC_EXPORT extern
 
+/* dlmalloc's sizes are as wide as an address */
+#if defined(__aarch64__)
+#define size_t uint64_t
+#define ptrdiff_t int64_t
+#else
 #define size_t uint32_t
 #define ptrdiff_t int32_t
+#endif
 
 #undef DEBUG
 #define ABORT_ON_ASSERT_FAILURE 1

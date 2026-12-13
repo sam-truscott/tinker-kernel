@@ -1,6 +1,6 @@
 # Tinker Kernel
 
-Small single-core hybrid/RTOS microkernel in C (gnu23) and assembly. Targets: Raspberry Pi 1 (ARMv6, `armRaspPi`) and Pi 2 (ARMv7, `armRaspPi2`, in development). AArch64 / Pi 4 (`armRaspPi4`, `archAArch64`) is just started and does not build yet (MMU code is an unchanged copy of the 32-bit ARMv7 code, `bsp_pi4.c` doesn't exist). PowerPC and x86 support has been removed. See `README.md` for concepts, packaging and QEMU/GDB instructions.
+Small single-core hybrid/RTOS microkernel in C (gnu23) and assembly. Targets: Raspberry Pi 1 (ARMv6, `armRaspPi`) and Pi 2 (ARMv7, `armRaspPi2`, in development). AArch64 (`archAArch64`, `armRaspPi3` for the Pi 3 and QEMU `raspi3b`, `armRaspPi4`) is a skeleton in progress (`AARCH64_PLAN.md`): the libraries and a placeholder `armRaspPi3` kernel build, every `tgt_*` function is a stub that panics and nothing boots; `armRaspPi4` is declared but not buildable (`bsp_pi4.c` doesn't exist). PowerPC and x86 support has been removed. See `README.md` for concepts, packaging and QEMU/GDB instructions.
 
 ## Instruction
 - You are here to review code (i.e. security, correctness) first, and recommend changes (via edits/commits on a branch). This is my hobby.
@@ -9,11 +9,12 @@ Small single-core hybrid/RTOS microkernel in C (gnu23) and assembly. Targets: Ra
 
 ## Build
 
-Gradle (multi-project, native `c` + `assembler` plugins, wrapper at the repo root). Cross-compilers must be on `PATH`: `arm-eabi-gcc` for 32-bit ARM, `aarch64-elf-gcc` for AArch64. Both can be built into `arm-eabi/` and `aarch64-elf/` via the `binutils`/`gcc`/`newlib`/`gdb` projects (see README; these dirs are gitignored). Development happens in WSL (Debian, `~/git/tinker-kernel`); the toolchain `bin` dirs are added to `PATH` in `~/.profile`, so run builds from a login shell (`wsl -d Debian -- bash -lc './gradlew ...'`). `armRaspPi2DebugExecutable` builds there.
+Gradle (multi-project, native `c` + `assembler` plugins, wrapper at the repo root). Cross-compilers must be on `PATH`: `arm-eabi-gcc` for 32-bit ARM, `aarch64-elf-gcc` for AArch64. Both can be built into `arm-eabi/` and `aarch64-elf/` via the `binutils`/`gcc`/`newlib`/`gdb` projects (see README; these dirs are gitignored). Development happens in WSL (Debian, `~/git/tinker-kernel`); the toolchain `bin` dirs are added to `PATH` in `~/.profile`, so run builds from a login shell (`wsl -d Debian -- bash -lc './gradlew ...'`). The same toolchains are in the `ghcr.io/sam-truscott/tinker-kernel-toolchain` image (`/opt/tinker`, the dev container), which is where to build if they aren't on `PATH`. `armRaspPi2DebugExecutable` builds there.
 
 ```bash
 ./gradlew armRaspPi2DebugExecutable armRaspPi2ReleaseExecutable   # Pi 2 kernel
 ./gradlew armRaspPiDebugExecutable                                # Pi 1 kernel
+./gradlew armRaspPi3DebugExecutable armRaspPi3ReleaseExecutable   # AArch64 placeholder kernel (links, doesn't run)
 ./gradlew hostTestDriverDebugExecutable                           # unit tests on host gcc
 ./gradlew elfLoaderTestTinkerArm6DebugExecutable              # userland hello world (no libc)
 ./gradlew elfNewlibTestDebugExecutable                            # userland hello world (newlib, WIP)
@@ -23,12 +24,12 @@ Output lands in `<project>/build/exe/...`. `utilBuilder` is a separate Gradle bu
 
 ## Layout
 
-- `build.gradle` – shared compiler flags, build types (debug/release), toolchains and platforms: `tinkerArm6` (ARMv6, ARM1176), `tinkerArm7` (ARMv7-a, soft-float), `tinkerArmAArch64` (ARMv8-a, aarch64-elf), and `tinkerLocal` (host gcc, for unit tests). `settings.gradle` lists subprojects.
+- `build.gradle` – shared compiler flags, build types (debug/release), toolchains and platforms: `tinkerArm6` (ARMv6, ARM1176), `tinkerArm7` (ARMv7-a, soft-float), `tinkerArmAArch64` (ARMv8-a, aarch64-elf, `-mgeneral-regs-only -mstrict-align`), and `tinkerLocal` (host gcc, for unit tests). `settings.gradle` lists subprojects.
 - `kernel/` – arch/board-independent core: `process`, `scheduler`, `memory` (dlmalloc mspaces), `objects` (pipes, semaphores, shm, timers, registry), `interrupts`, `syscall`, `loader` (ELF), `shell`, `console`, `time`, `utils`. Also builds the `kernelTests` library (unit tests run at init on target).
 - `api/`, `base/` – userland-facing syscall API and shared base types/headers.
-- `archArm/` – 32-bit ARM support. `archAArch64/` – new AArch64 port, mostly still a copy of the 32-bit code (files named `arm_*`, asm in `.asm` files, headers under `headers/arm8/`). Known wiring gaps: the `tinkerArmAArch64` target in `build.gradle` still includes `archArm` headers and passes `-D__arm__` (breaks libelf's `elfarch.h`) and `-marm`; `archAArch64/build.gradle` doesn't apply the `assembler` plugin so its asm isn't built; `gcc/build.gradle` AArch64 steps reference `archArm`.
-- `bspRaspberryPi/` – Pi boot asm (`boot.S` Pi1, `boot2.S` Pi2/Pi4 for now), `bsp_pi.c`/`bsp_pi2.c`, shared `linker.ld`. The `armRaspPi4` component is declared but `bsp_pi4.c` is missing.
-- `driverSocBcm2835/` – timer, serial, intc drivers (shared by all Pi targets).
+- `archArm/` – 32-bit ARM support. `archAArch64/` – the AArch64 port, so far a skeleton of `aarch64_*` stubs (every `tgt_*` function panics via `aarch64_not_implemented`, bar a few helpers) with a 64-bit `mem_t` and nothing shared with `archArm`; see `AARCH64_PLAN.md`.
+- `bspRaspberryPi/` – Pi boot asm (`boot.S` Pi1, `boot2.S` Pi2), `bsp_pi.c`/`bsp_pi2.c`, shared `linker.ld`. `armRaspPi3` (`bsp_pi3.c`, a placeholder with no boot code, linker script still the 32-bit one) links the AArch64 libraries; `armRaspPi4` is declared but not buildable.
+- `driverSocBcm2835/` – timer, serial, intc drivers (shared by the Pi 1 and Pi 2 targets; the AArch64 BSP doesn't use them yet).
 - `libelf/` (third-party ISC), `elfLoaderTest/`, `elfNewlibTest/` – ELF parsing and test userland programs.
 - `hostTestDriver/` – runs the unit tests on the host.
 - `binutils/`, `gcc/`, `newlib/`, `gdb/` – tasks that download/build the cross toolchains.
@@ -45,7 +46,7 @@ Source convention per subproject: `src/<name>/{c,headers,asm,resources}`.
 - Debug output is gated by `DEBUG_VALUE` bit flags (list at top of `build.gradle`).
 - Don't edit `libelf/` or `kernel/.../memory/dlmalloc` (third-party).
 - Per-library target platforms are declared in each subproject's `build.gradle`; add new platforms there when adding a target.
-- Known open issues (cache on at startup breaks BSP init, Pi 2 multicore) are tracked in the README, which still describes only Pi 1/2 and doesn't yet mention AArch64.
+- Known open issues (cache on at startup breaks BSP init, Pi 2 multicore) are tracked in the README.
 
 ## Code style
 
