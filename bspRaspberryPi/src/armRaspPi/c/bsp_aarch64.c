@@ -16,19 +16,26 @@
 #include "aarch64_mmu.h"
 #include "aarch64_vec.h"
 #include "bsp_aarch64.h"
+#include "bsp_aarch64_el0test.h"
 
 #include "bcm2835_uart.h"
 #include "kernel_assert.h"
 #include "kernel_panic.h"
 #include "kernel_version.h"
 #include "console/print_out.h"
+#include "interrupts/interrupt_manager.h"
 #include "memory/mem_pool.h"
 #include "memory/mem_section_private.h"
+#include "shell/kshell.h"
 
-/* shared by the Pi 3 and 4; what isn't written yet stops the kernel */
+/* shared by the Pi 3 and 4; the interrupt controller, the timers and the clock are stage 8 */
 
 /* RAM up to here is mapped and usable, as on the 32 bit ports; everything past it is unmapped */
 #define BSP_AARCH64_MEMORY_END 0x02000000u
+
+#define UART_DEVICE_NAME "/dev/char/bcm2835_uart"
+/* only kernel processes (e.g. the shell) may read console input */
+#define UART_INPUT_ACCESS OBJECT_ACCESS_PRIVATE
 
 /*
  * The boot page table and the tables below it come from a pool in the image: five tables at most (the Pi 4's UART
@@ -38,6 +45,10 @@
 #define BSP_AARCH64_BOOT_TABLES_SIZE (64 * 1024)
 
 static uint8_t boot_tables[BSP_AARCH64_BOOT_TABLES_SIZE] __attribute__((aligned(MMU_PAGE_SIZE)));
+
+static kernel_device_t uart;
+static mem_t uart_address = 0;
+static interrupt_controller_t * interrupt_controller = NULL;
 
 static void bsp_aarch64_vec_handler(
 		const aarch64_vec_t vector,
@@ -59,6 +70,58 @@ static void bsp_aarch64_map(
 	mem_section_t section;
 	mem_sec_initialise(&section, NULL, real, virt, size, type, privilege, access, name);
 	kernel_assert("Boot memory not mapped", aarch64_map_memory(pool, table, &section) == NO_ERROR);
+}
+
+/* system calls come from user code, and from the boot code in kernel_main, which runs at EL1 */
+static bool_t bsp_aarch64_is_syscall(
+		const aarch64_vec_t vector,
+		const uint32_t exception_class)
+{
+	const uint32_t source = aarch64_vec_get_source(vector);
+	return interrupt_controller != NULL
+		&& exception_class == AARCH64_ESR_CLASS_SVC_A64
+		&& aarch64_vec_get_type(vector) == AARCH64_VEC_TYPE_SYNC
+		&& (source == AARCH64_VEC_SOURCE_LOWER_A64 || source == AARCH64_VEC_SOURCE_CURRENT_SPX);
+}
+
+/* everything else from user code is a fault, unlike one in the kernel */
+static bool_t bsp_aarch64_is_user_sync(const aarch64_vec_t vector)
+{
+	return aarch64_vec_get_source(vector) == AARCH64_VEC_SOURCE_LOWER_A64
+		&& aarch64_vec_get_type(vector) == AARCH64_VEC_TYPE_SYNC;
+}
+
+static void bsp_aarch64_syscall(tgt_context_t * const context)
+{
+	kernel_assert("system call before the interrupt controller", interrupt_controller != NULL);
+#if defined (AARCH64_EXCEPTION_SELFTEST)
+	const mem_t number = tgt_get_syscall_param(context, 0);
+#endif
+	int_syscall_request_interrupt(interrupt_controller, context);
+#if defined (AARCH64_EXCEPTION_SELFTEST)
+	bsp_aarch64_el0test_syscall(interrupt_controller, context, number);
+#endif
+}
+
+/*
+ * A fault in user code ends the thread (and its process, with the last one), as on the 32 bit ports; the first use of
+ * FP/SIMD is where stage 7 will give the thread the registers, until then it is a fault too.
+ */
+static void bsp_aarch64_user_fault(
+		const uint32_t esr,
+		const mem_t fault_address,
+		tgt_context_t * const context)
+{
+	kernel_assert("user fault before the interrupt controller", interrupt_controller != NULL);
+#if defined (AARCH64_EXCEPTION_SELFTEST)
+	bsp_aarch64_el0test_fault(esr, fault_address, context);
+#endif
+	if (aarch64_esr_get_class(esr) == AARCH64_ESR_CLASS_FP_ACCESS && int_fpu_trap_interrupt(interrupt_controller, context))
+	{
+		return;
+	}
+	int_fatal_program_error_interrupt(interrupt_controller, context);
+	(void)fault_address;
 }
 
 #if defined (AARCH64_EXCEPTION_SELFTEST)
@@ -97,6 +160,7 @@ void bsp_aarch64_initialise(
 {
 	tgt_disable_external_interrupts();
 	early_uart_init((const uint8_t *)uart_base);
+	uart_address = uart_base;
 	printp_out("Tinker %s: %s, EL%d\n", KERNEL_VERSION, board, (int)aarch64_get_exception_level());
 	ivt_initialise();
 	bsp_aarch64_enable_mmu(uart_base);
@@ -107,18 +171,31 @@ void bsp_aarch64_initialise(
 	tgt_initialise();
 }
 
+/*
+ * The kernel process's page table has the kernel's RAM, which the boot table maps too, and the UART (mapped by its
+ * device, at an address of its own, where the other processes also get it for the kernel only), so the boot table can
+ * go. Nothing may print between the device taking over the console and the switch.
+ */
 void bsp_setup(
-		interrupt_controller_t * const,
+		interrupt_controller_t * const controller,
 		time_manager_t * const,
 		alarm_manager_t * const,
-		process_t * const)
+		process_t * const kernel_process)
 {
-	aarch64_not_implemented(__func__);
+	interrupt_controller = controller;
+	bcm2835_uart_get_device((const uint8_t *)uart_address, &uart, UART_DEVICE_NAME, UART_INPUT_ACCESS);
+	aarch64_set_translation_table_base(process_get_page_table(kernel_process));
+#if defined(KERNEL_SHELL)
+	kshell_set_input_device(UART_DEVICE_NAME);
+#endif
+#if defined (AARCH64_EXCEPTION_SELFTEST)
+	bsp_aarch64_el0test_start(kernel_process);
+#endif
 }
 
+/* there is no timer yet (stage 8), so nothing pre-empts a thread: they run until they block or end */
 void bsp_enable_schedule_timer(void)
 {
-	aarch64_not_implemented(__func__);
 }
 
 mem_t bsp_get_usable_memory_start(void)
@@ -140,7 +217,14 @@ mem_t bsp_get_kernel_image_start(void)
 
 void bsp_write_debug_char(const char character)
 {
-	early_uart_putc(character);
+	if (uart.user_data)
+	{
+		uart.write_register(uart.user_data, 0, character);
+	}
+	else
+	{
+		early_uart_putc(character);
+	}
 }
 
 void ivt_initialise(void)
@@ -149,17 +233,25 @@ void ivt_initialise(void)
 }
 
 /*
- * Every exception stops the kernel: its own faults are bugs, and there are no user processes or interrupt
- * sources until later stages. FIQ is masked on entry and never wanted. The fault address is only valid for aborts.
+ * System calls (from EL0, and from the boot code at EL1) go to the kernel, and so do the faults of user code, which end
+ * the thread. Every other exception stops the kernel: its own faults are bugs, and there are no interrupt sources until
+ * stage 8. FIQ is masked on entry and never wanted. The fault address is only valid for aborts. ESR_EL1 and FAR_EL1
+ * are read first: everything stays masked while the kernel handles an exception, so nothing can overwrite them.
  */
 static void bsp_aarch64_vec_handler(
 		const aarch64_vec_t vector,
 		tgt_context_t * const context)
 {
 	const uint32_t esr = aarch64_get_esr();
+	const mem_t far = aarch64_get_far();
 	kernel_assert("FIQ not masked on vector entry", (aarch64_get_daif() & AARCH64_DAIF_F) != 0);
 	const uint32_t exception_class = aarch64_esr_get_class(esr);
-	const mem_t fault_address = aarch64_esr_is_abort(exception_class) ? aarch64_get_far() : 0;
+	if (bsp_aarch64_is_syscall(vector, exception_class))
+	{
+		bsp_aarch64_syscall(context);
+		return;
+	}
+	const mem_t fault_address = aarch64_esr_is_abort(exception_class) ? far : 0;
 	error_print("Exception: %s, %s %s (esr %x, far %P, pc %P, lr %P, pstate %P, frame %P)\n",
 			aarch64_esr_class_name(exception_class),
 			aarch64_vec_source_name(vector),
@@ -176,6 +268,11 @@ static void bsp_aarch64_vec_handler(
 		return;
 	}
 #endif
+	if (bsp_aarch64_is_user_sync(vector))
+	{
+		bsp_aarch64_user_fault(esr, fault_address, context);
+		return;
+	}
 	kernel_panic();
 }
 
@@ -209,6 +306,7 @@ static void bsp_aarch64_enable_mmu(const mem_t uart_base)
  * raises an SVC, an undefined instruction and a data abort in turn, and the handler lets it carry on after each.
  * The data abort is a load from an unmapped address, which has to be a translation fault.
  * They come from the kernel itself, so they are taken on the current level's SPx vector, now at its high page.
+ * The self-test of user mode is bsp_aarch64_el0test.c.
  */
 
 static bool_t bsp_aarch64_selftest_handled(
