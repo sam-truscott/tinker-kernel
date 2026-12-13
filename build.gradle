@@ -104,8 +104,6 @@ allprojects {
 	                }
 	                cCompiler.withArguments { args ->
 	                    args << "-I" + projectDir + "/../hostTestDriver/src/hostTestDriver/headers"
-                            /* after the host's own headers, so its tgt_mem.h wins; only the MMU header's pure helpers are used */
-                            args << "-I" + projectDir + "/../archArm/src/archArm/headers"
                             args << "-w"
                             args << "-march=native"
                             args << "-DUNIT_TESTS"

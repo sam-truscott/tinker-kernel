@@ -10,7 +10,8 @@
 #include "driver_tests.h"
 
 #include "kernel_assert.h"
-#include "mmu/arm_mmu_memory.h"
+/* a pure helper, so it is included by path rather than putting the ARM headers on the host's include path */
+#include "../../../../archArm/src/archArm/headers/mmu/arm_mmu_memory.h"
 
 static void test_arm_mmu_memory_ram(void)
 {
