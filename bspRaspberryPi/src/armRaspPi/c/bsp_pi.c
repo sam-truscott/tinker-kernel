@@ -20,6 +20,7 @@
 #include "kernel_assert.h"
 #include "kernel_panic.h"
 #include "memory/mem_pool.h"
+#include "devices/kernel_device.h"
 #include "interrupts/interrupt_manager.h"
 #include "scheduler/scheduler.h"
 #include "process/process_list.h"
@@ -36,6 +37,8 @@
 #include "memory/mem_section_private.h"
 #include "memory/mem_section.h"
 
+#define SYSTEM_TIMER_BASE 0x20003000u
+#define INTERRUPT_CONTROLLER_BASE 0x2000B000u
 #define UART_DEVICE_NAME "/dev/char/bcm2835_uart"
 /* only kernel processes (e.g. the shell) may read console input */
 #define UART_INPUT_ACCESS OBJECT_ACCESS_PRIVATE
@@ -52,6 +55,14 @@ static intc_t * bcm2835_intc = NULL;
 static kernel_device_t uart;
 static interrupt_controller_t * interrupt_controller = NULL;
 static time_manager_t * time_manager = NULL;
+
+static void * bsp_map_registers(const mem_t address)
+{
+	mem_t registers = 0;
+	const return_t result = kernel_device_map_memory(address, MMU_PAGE_SIZE, MMU_DEVICE_MEMORY, &registers);
+	kernel_assert("Device registers not mapped", result == NO_ERROR);
+	return (void*)registers;
+}
 
 /* a fault in the kernel may have left its state half updated, so it mustn't carry on */
 static void bsp_abort(tgt_context_t * const context)
@@ -209,14 +220,21 @@ void bsp_setup(
 	kshell_set_input_device(UART_DEVICE_NAME);
 #endif
 
-	bcm2835_intc = bcm2835_intc_create(mem_get_default_pool(), (void*)0x2000B000);
+	bcm2835_intc = bcm2835_intc_create(mem_get_default_pool(), bsp_map_registers(INTERRUPT_CONTROLLER_BASE));
+	kernel_assert("Interrupt controller not created", bcm2835_intc != NULL);
 	int_install_isr(controller, bcm2835_intc);
 
 	// we use 1 & 3 as 0 & 2 are reserved for the GPU
-	bcm2835_get_timer(mem_get_default_pool(), &bcm2835_scheduler_timer, (void*)0x20003000, 1);
-	bcm2835_get_timer(mem_get_default_pool(), &bcm2835_system_timer, (void*)0x20003000, 3);
+	/* one mapping is shared by both timers and the clock */
+	void * const timer_registers = bsp_map_registers(SYSTEM_TIMER_BASE);
+	const return_t scheduler_timer_result = bcm2835_get_timer(mem_get_default_pool(), &bcm2835_scheduler_timer, timer_registers, 1);
+	const return_t system_timer_result = bcm2835_get_timer(mem_get_default_pool(), &bcm2835_system_timer, timer_registers, 3);
+	kernel_assert("Scheduler timer not created", scheduler_timer_result == NO_ERROR);
+	kernel_assert("System timer not created", system_timer_result == NO_ERROR);
 
-	time_set_system_clock(tm, bcm2835_get_clock((void*)0x20003000, mem_get_default_pool()));
+	clock_device_t * const clock = bcm2835_get_clock(timer_registers, mem_get_default_pool());
+	kernel_assert("System clock not created", clock != NULL);
+	time_set_system_clock(tm, clock);
 
 	alarm_set_timer(am, &bcm2835_system_timer);
 

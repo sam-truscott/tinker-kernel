@@ -101,6 +101,8 @@ and with the target compiler as opposed to the host compiler. However, for debug
     ./gradlew hostTestDriverDebugExecutable
 	
 You'll need a gcc available on the PATH for this to build.
+
+The host driver also runs tests of code the kernel's own tests can't reach (`hostTestDriver/src/hostTestDriver/c/test_*.c`): the ARM memory type attributes (`arm_mmu_memory.h`) and the BCM2835 interrupt controller and timer drivers, the latter two against a block of memory standing in for their registers.
 	
 # Toolchains
 
@@ -299,8 +301,12 @@ These are the things I need to address in a rough order:
 ## Immediate
 
 * Caching on at startup causes BSP init failures - Device mappings shouldn't be cached
-* Timer not firing - cache disabled? Or WORD alignment issue due to caching again - can't be if caching disabled
-  * Target time is too small, even when increased, didn't fire
+  * Done: device memory is now shared device memory (TEX 0, C 0, B 1) in `archArm/.../mmu/arm_mmu_memory.h`; it was normal non-cacheable memory (TEX 1), so the CPU could merge or reorder register accesses. RAM is unchanged. Only checked in QEMU, which ignores memory types; the caches are still off at startup, so turning them on is still untested
+  * The AArch64 `arm_mmu.c` is a copy of the old code and still needs the same change (device memory attributes) when it is wired up
+* Timer not firing on a real Pi (it fires on `raspi1ap` and `raspi2b` in QEMU, ~100 ms after it is armed)
+  * The compare is set ahead of the counter and re-checked (`bcm2835_timer_set_compare`), so a target that has already passed no longer waits for the counter to wrap; the host tests cover this against fake registers
+  * Likely cause on hardware was the registers being mapped as normal memory (above); retest on a Pi
+  * The system timer page is now mapped once by the BSP and shared by both timers and the clock, and a failed mapping is an assert instead of a driver using address 0 (the UART driver still ignores its mapping result)
 * Kernel: The identity map of RAM is read/write/execute in every process, so the kernel can still run a user process's memory through its physical address
   * The kernel's own CODE part is declared read-only (no-execute) and only runs because the RWX RAM map is laid over it
   * Fix: map just what each process needs (kernel text read + execute, kernel data and heaps read/write, no execute) and drop the RWX RAM map in `kernel_initialise`; the kernel process's threads need the kernel text and data accessible at user level

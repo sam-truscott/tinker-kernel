@@ -6,6 +6,7 @@ model {
 	    	targetPlatform "tinkerArm6"
 	    	targetPlatform "tinkerArm7"
                 targetPlatform "tinkerArmAArch64"
+                targetPlatform "tinkerLocal"
                 binaries.withType(SharedLibraryBinarySpec) {
                     buildable = false
                 }
@@ -20,6 +21,7 @@ model {
 	    	targetPlatform "tinkerArm6"
 	    	targetPlatform "tinkerArm7"
                 targetPlatform "tinkerArmAArch64"
+                targetPlatform "tinkerLocal"
                 binaries.withType(SharedLibraryBinarySpec) {
                     buildable = false
                 }

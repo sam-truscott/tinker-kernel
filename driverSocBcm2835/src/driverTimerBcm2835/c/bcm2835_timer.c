@@ -12,7 +12,6 @@
 
 #include "kernel_assert.h"
 #include "console/print_out.h"
-#include "devices/kernel_device.h"
 #include "kernel_panic.h"
 
 #pragma GCC diagnostic ignored "-Wcast-align"
@@ -184,35 +183,39 @@ static return_t bcm2835_timer_isr(tgt_context_t * const context, timer_param_t p
 	return result;
 }
 
-void bcm2835_get_timer(mem_pool_info_t * const pool, timer_t * const timer, void * const base, const uint8_t instance)
+return_t bcm2835_get_timer(
+		mem_pool_info_t * const pool,
+		timer_t * const timer,
+		void * const registers,
+		const uint8_t instance)
 {
-	if (pool && timer)
+	if (!pool || !timer || !registers || instance > BCM2835_TIMER_MAX_INSTANCE)
 	{
-		timer->timer_setup = &bcm2835_timer_setup;
-		timer->timer_cancel = &bcm2835_timer_cancel;
-		timer->timer_isr = &bcm2835_timer_isr;
-		timer->usr_data = (timer_param_t)mem_alloc(pool, sizeof(bcm2835_timer_usr_data_t));
-		if (timer->usr_data)
-		{
-			timer->usr_data_size = sizeof(bcm2835_timer_usr_data_t);
-			((bcm2835_timer_usr_data_t*)timer->usr_data)->instance = instance;
-			uint32_t vbase = 0;
-			kernel_device_map_memory((uint32_t)base, 0x1000, MMU_DEVICE_MEMORY, &vbase);
-			((bcm2835_timer_usr_data_t*)timer->usr_data)->base = (void*)vbase;
-			// get the control for the timer
-			const uint32_t control = in_u32((uint32_t*)(((uint8_t*)vbase + CONTROL_OFFSET)));
-			// if the control is set for this instance; write a 1 and wipe/reset it
-			if (control & (1 << instance))
-			{
-				out_u32((uint32_t*)(((uint8_t*)vbase + CONTROL_OFFSET)), (1 << instance));
-			}
-		}
-		else
-		{
-			timer->usr_data = NO_TIMER_PARAM;
-			timer->usr_data_size = 0;
-		}
+		return PARAMETERS_INVALID;
 	}
+	timer->timer_setup = &bcm2835_timer_setup;
+	timer->timer_cancel = &bcm2835_timer_cancel;
+	timer->timer_isr = &bcm2835_timer_isr;
+	bcm2835_timer_usr_data_t * const data = (bcm2835_timer_usr_data_t*)mem_alloc(pool, sizeof(bcm2835_timer_usr_data_t));
+	if (!data)
+	{
+		timer->usr_data = NO_TIMER_PARAM;
+		timer->usr_data_size = 0;
+		return OUT_OF_MEMORY;
+	}
+	data->callback = NULL;
+	data->param = NULL;
+	data->instance = instance;
+	data->base = registers;
+	timer->usr_data = (timer_param_t)data;
+	timer->usr_data_size = sizeof(bcm2835_timer_usr_data_t);
+	// if the control is set for this instance; write a 1 and wipe/reset it
+	const uint32_t control = in_u32((uint32_t*)(((uint8_t*)registers + CONTROL_OFFSET)));
+	if (control & (1u << instance))
+	{
+		out_u32((uint32_t*)(((uint8_t*)registers + CONTROL_OFFSET)), (1u << instance));
+	}
+	return NO_ERROR;
 }
 
 static uint64_t bcm2835_get_time(void * const user_data)
@@ -221,14 +224,16 @@ static uint64_t bcm2835_get_time(void * const user_data)
 	return bcm2835_read_counter(user_data) * ONE_US_AS_NANOSECONDS;
 }
 
-clock_device_t * bcm2835_get_clock(void * const base_address, mem_pool_info_t * const pool)
+clock_device_t * bcm2835_get_clock(void * const registers, mem_pool_info_t * const pool)
 {
+	if (!registers || !pool)
+	{
+		return NULL;
+	}
 	clock_device_t * const clock = mem_alloc(pool, sizeof(clock_device_t));
 	if (clock)
 	{
-		uint32_t vbase = 0;
-		kernel_device_map_memory((uint32_t)base_address, 0x1000, MMU_DEVICE_MEMORY, &vbase);
-		clock->user_data = (void*)vbase;
+		clock->user_data = registers;
 		clock->get_time = bcm2835_get_time;
 	}
 	return clock;

@@ -94,7 +94,7 @@ static const bcm2835_cause_t CAUSE_TABLE[MAX_IRQ_REGISTERS][MAX_IRQS_PER_REQ] =
 				{1<<28, INTERRUPT_DMA12},
 				{1<<29, INTERRUPT_AUX},
 				{1<<30, INTERRUPT_ARM},
-				{0x8000000u, INTERRUPT_VPUDMA}
+				{1u<<31, INTERRUPT_VPUDMA}
 		},
 		// IRQ 2
 		{
@@ -129,63 +129,84 @@ static const bcm2835_cause_t CAUSE_TABLE[MAX_IRQ_REGISTERS][MAX_IRQS_PER_REQ] =
 				{1<<28, INTERRUPT_CPG},
 				{1<<29, INTERRUPT_RNG},
 				{1<<30, INTERRUPT_VC_ARASANSDIO},
-				{0x8000000u, INTERRUPT_AVSPMON}
+				{1u<<31, INTERRUPT_AVSPMON}
 		}
 };
+
+/* indexed by CAUSE_TABLE row: basic, IRQ 1, IRQ 2 */
+static const uint16_t ENABLE_OFFSETS[MAX_IRQ_REGISTERS] = { ENABLE_IRQ_BASIC, ENABLE_IRQ_1, ENABLE_IRQ_2 };
+static const uint16_t DISABLE_OFFSETS[MAX_IRQ_REGISTERS] = { DISABLE_IRQ_BASIC, DISABLE_IRQ_1, DISABLE_IRQ_2 };
+
+/* causes 0-31 are in IRQ 1, 32-63 in IRQ 2 and 64-95 in the basic register; gives its CAUSE_TABLE row and bit */
+static bool_t bcm2835_cause_register(
+		const uint32_t cause,
+		uint8_t * const row,
+		uint32_t * const bit)
+{
+	const uint32_t bank = cause / MAX_IRQS_PER_REQ;
+	if (bank >= MAX_IRQ_REGISTERS)
+	{
+		return false;
+	}
+	*row = (uint8_t)((bank + 1) % MAX_IRQ_REGISTERS);
+	*bit = CAUSE_TABLE[*row][cause % MAX_IRQS_PER_REQ].bit;
+	return *bit != 0;
+}
 
 static bool_t bcm2835_get(
 		uint32_t * const cause,
 		const void * const user_data)
 {
-	bool_t fired = false;
-	if (cause && user_data)
+	if (!cause || !user_data)
 	{
-		const uint32_t pending_basic = in_u32((uint32_t*)((uint8_t*)user_data + IRQ_PENDING_BASIC));
-		uint8_t irq;
-		if (pending_basic)
+		return false;
+	}
+	bool_t fired = false;
+	const uint32_t pending_basic = in_u32((uint32_t*)((uint8_t*)user_data + IRQ_PENDING_BASIC));
+	uint8_t irq;
+	if (pending_basic)
+	{
+		debug_print(INTC, "BCM2835 Basic %x\n", pending_basic);
+		for (irq = 0 ; irq < MAX_IRQS_BASIC ; irq++)
 		{
-			debug_print(INTC, "BCM2835 Basic %x\n", pending_basic);
-			for (irq = 0 ; irq < MAX_IRQS_BASIC ; irq++)
+			if (pending_basic & CAUSE_TABLE[0][irq].bit)
 			{
-				if (pending_basic & CAUSE_TABLE[0][irq].bit)
+				*cause = CAUSE_TABLE[0][irq].cause;
+				fired = true;
+				break;
+			}
+		}
+	}
+	if (fired && ((*cause) == INTERRUPT_PENDING1))
+	{
+		const uint32_t pending_1 = in_u32((uint32_t*)((uint8_t*)user_data + IRQ_PENDING_1));
+		if (pending_1)
+		{
+			debug_print(INTC, "BCM2835 Pending 1 %x\n", pending_1);
+			for (irq = 0 ; irq < MAX_IRQS_PER_REQ ; irq++)
+			{
+				if (pending_1 & CAUSE_TABLE[1][irq].bit)
 				{
-					*cause = CAUSE_TABLE[0][irq].cause;
+					*cause = CAUSE_TABLE[1][irq].cause;
 					fired = true;
 					break;
 				}
 			}
 		}
-		if (fired && ((*cause) == INTERRUPT_PENDING1))
+	}
+	if (fired && ((*cause) == INTERRUPT_PENDING2))
+	{
+		const uint32_t pending_2 = in_u32((uint32_t*)((uint8_t*)user_data + IRQ_PENDING_2));
+		if (pending_2)
 		{
-			const uint32_t pending_1 = in_u32((uint32_t*)((uint8_t*)user_data + IRQ_PENDING_1));
-			if (pending_1)
+			debug_print(INTC, "BCM2835 Pending 2 %x\n", pending_2);
+			for (irq = 0 ; irq < MAX_IRQS_PER_REQ ; irq++)
 			{
-				debug_print(INTC, "BCM2835 Pending 1 %x\n", pending_1);
-				for (irq = 0 ; irq < MAX_IRQS_PER_REQ ; irq++)
+				if (pending_2 & CAUSE_TABLE[2][irq].bit)
 				{
-					if (pending_1 & CAUSE_TABLE[1][irq].bit)
-					{
-						*cause = CAUSE_TABLE[1][irq].cause;
-						fired = true;
-						break;
-					}
-				}
-			}
-		}
-		if (fired && ((*cause) == INTERRUPT_PENDING2))
-		{
-			const uint32_t pending_2 = in_u32((uint32_t*)((uint8_t*)user_data + IRQ_PENDING_2));
-			if (pending_2)
-			{
-				debug_print(INTC, "BCM2835 Pending 2 %x\n", pending_2);
-				for (irq = 0 ; irq < MAX_IRQS_PER_REQ ; irq++)
-				{
-					if (pending_2 & CAUSE_TABLE[2][irq].bit)
-					{
-						*cause = CAUSE_TABLE[2][irq].cause;
-						fired = true;
-						break;
-					}
+					*cause = CAUSE_TABLE[2][irq].cause;
+					fired = true;
+					break;
 				}
 			}
 		}
@@ -208,34 +229,15 @@ static void bcm2835_mask(
 		const void * const user_data)
 {
 	debug_print(INTC, "BCM2835: disabling %d\n", cause);
-	if (cause && user_data)
+	uint8_t row;
+	uint32_t bit;
+	if (!user_data || !bcm2835_cause_register(cause, &row, &bit))
 	{
-		const uint8_t bank = (uint8_t)(cause/MAX_IRQS_PER_REQ);
-		const uint8_t index = (uint8_t)(cause % MAX_IRQS_PER_REQ);
-		debug_print(INTC, "BCM2835: disabling %d bank %d index %d\n", cause, bank, index);
-		uint32_t disable;
-		switch (bank)
-		{
-		case 2:
-			disable = in_u32((uint32_t*)((uint8_t*)user_data + DISABLE_IRQ_BASIC));
-			disable |= CAUSE_TABLE[0][index].bit;
-			out_u32((uint32_t*)((uint8_t*)user_data + DISABLE_IRQ_BASIC), disable);
-			break;
-		case 0:
-			disable = in_u32((uint32_t*)((uint8_t*)user_data + DISABLE_IRQ_1));
-			disable |= CAUSE_TABLE[1][index].bit;
-			out_u32((uint32_t*)((uint8_t*)user_data + DISABLE_IRQ_1), disable);
-			break;
-		case 1:
-			disable = in_u32((uint32_t*)((uint8_t*)user_data + DISABLE_IRQ_2));
-			disable |= CAUSE_TABLE[2][index].bit;
-			out_u32((uint32_t*)((uint8_t*)user_data + DISABLE_IRQ_2), disable);
-			break;
-		default:
-			kernel_assert("BCM2835 intc mask interrupt for invalid bank", false);
-			break;
-		}
+		kernel_assert("BCM2835 intc mask interrupt for invalid cause", false);
+		return;
 	}
+	/* only the bits written as 1 are disabled; reading the register gives what is enabled, so it mustn't be written back */
+	out_u32((uint32_t*)((uint8_t*)user_data + DISABLE_OFFSETS[row]), bit);
 }
 
 static void bcm2835_enable(
@@ -243,40 +245,15 @@ static void bcm2835_enable(
 		const void * const user_data)
 {
 	debug_print(INTC, "BCM2835: enabling %d\n", cause);
-	if (cause && user_data)
+	uint8_t row;
+	uint32_t bit;
+	if (!user_data || !bcm2835_cause_register(cause, &row, &bit))
 	{
-		const uint8_t bank = (uint8_t)(cause/MAX_IRQS_PER_REQ);
-		const uint8_t index = (uint8_t)(cause % MAX_IRQS_PER_REQ);
-		debug_print(INTC, "BCM2835: enabling %d bank %d index %d\n", cause, bank, index);
-		uint16_t offset;
-		uint32_t bit;
-		switch (bank)
-		{
-		case 2:
-			offset = ENABLE_IRQ_BASIC;
-			bit = CAUSE_TABLE[0][index].bit;
-			break;
-		case 0:
-			offset = ENABLE_IRQ_1;
-			bit = CAUSE_TABLE[1][index].bit;
-			break;
-		case 1:
-			offset = ENABLE_IRQ_2;
-			bit = CAUSE_TABLE[2][index].bit;
-			break;
-		default:
-			kernel_assert("BCM2835 intc enable interrupt for invalid bank", false);
-			offset = -1;
-			bit = -1;
-			break;
-		}
-		const uint32_t enabled = in_u32((uint32_t*)((uint8_t*)user_data + offset));
-		if (is_debug_enabled(INTC))
-		{
-			debug_print(INTC, "BCM2835: enabling base %x, offset %x, enabled %x -> %x\n", user_data, offset, enabled, enabled | bit);
-		}
-		out_u32((uint32_t*)((uint8_t*)user_data + offset), enabled | bit);
+		kernel_assert("BCM2835 intc enable interrupt for invalid cause", false);
+		return;
 	}
+	/* only the bits written as 1 are enabled, so the others stay as they are */
+	out_u32((uint32_t*)((uint8_t*)user_data + ENABLE_OFFSETS[row]), bit);
 }
 
 static void bcm2835_setup(
@@ -296,25 +273,22 @@ static void bcm2835_setup(
 
 intc_t* bcm2835_intc_create(
 		mem_pool_info_t * const pool,
-		const uint8_t * const base_address)
+		void * const registers)
 {
-	intc_t * intc = NULL;
+	if (!pool || !registers)
+	{
+		return NULL;
+	}
 	kernel_intc_t * const intc_device = (kernel_intc_t*)mem_alloc(pool, sizeof(kernel_intc_t));
-	if (intc_device)
+	if (!intc_device)
 	{
-		intc_device->get_cause = bcm2835_get;
-		intc_device->ack_cause = bcm2835_ack;
-		intc_device->enable_cause = bcm2835_enable;
-		intc_device->mask_cause = bcm2835_mask;
-		intc_device->setup_cause = bcm2835_setup;
-		mem_t base = 0;
-		kernel_device_map_memory((mem_t) base_address, 0x1000, MMU_DEVICE_MEMORY, &base);
-		intc_device->user_data = (void*)base;
-		intc = intc_create(pool, intc_device);
+		return NULL;
 	}
-	else
-	{
-		intc = NULL;
-	}
-	return intc;
+	intc_device->get_cause = bcm2835_get;
+	intc_device->ack_cause = bcm2835_ack;
+	intc_device->enable_cause = bcm2835_enable;
+	intc_device->mask_cause = bcm2835_mask;
+	intc_device->setup_cause = bcm2835_setup;
+	intc_device->user_data = registers;
+	return intc_create(pool, intc_device);
 }
