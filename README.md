@@ -9,7 +9,7 @@ Hybrid Kernel written in C and assembly.
 - Raspberry Pi 2
 
 ### AArch64 (in development)
-- Raspberry Pi 3 and 4: `armRaspPi3` and `armRaspPi4` boot to EL1 on QEMU and print a banner, then stop at the first `tgt_*` function that isn't written yet - see `AARCH64_PLAN.md`
+- Raspberry Pi 3 and 4: `armRaspPi3` and `armRaspPi4` boot to EL1 on QEMU, install the exception vectors and print a banner, then stop at the first `tgt_*` function that isn't written yet - see `AARCH64_PLAN.md`
 
 # License
 
@@ -250,7 +250,7 @@ The AArch64 kernels are packaged the same way, with `aarch64-elf` as the archite
 * parks every core but core zero (`wfi`)
 * drops to EL1 from EL3 (QEMU's `raspi3b` and `raspi4b` start there) or from EL2 (where the Pi firmware starts the kernel), with debug, SError, IRQ and FIQ masked, and starts at EL1 if it is already there; the lower level is AArch64 and non-secure
 * writes `SCTLR_EL1` so the MMU and caches are off (all memory is then device memory, where an unaligned access faults: hence `-mstrict-align`), sets the stack and zeroes bss
-* calls `kernel_boot`, whose `bsp_initialise` masks interrupts, starts the PL011 UART as the console and prints the banner, then calls `tgt_initialise`
+* calls `kernel_boot`, whose `bsp_initialise` masks interrupts, starts the PL011 UART as the console, prints the banner and installs the exception vectors (`ivt_initialise`), then calls `tgt_initialise`
 
 Until the later stages of `AARCH64_PLAN.md` that is where it stops: `tgt_initialise` is a stub that prints `AArch64: tgt_initialise is not implemented` and panics. On QEMU:
 
@@ -261,6 +261,27 @@ Until the later stages of `AARCH64_PLAN.md` that is where it stops: `tgt_initial
     KERNEL PANIC
 
 Use `-machine raspi4b` and `armRaspPi4` for the Pi 4. `linker64.ld` keeps the section order of the 32-bit `linker.ld`, with `.text` last so the application table can follow `__text_end`.
+
+# AArch64 exceptions
+
+`aarch64_vectors.S` (in `archAArch64`) is the vector table: 16 entries of 128 bytes (current level on SP0 and on SPx, lower level AArch64 and AArch32, each with sync, IRQ, FIQ and SError) in a page of their own, `.vector_page` in `linker64.ld`. An entry makes room on the stack for a `tgt_context_t` frame (272 bytes: `x0` to `x30`, `SP_EL0`, `ELR_EL1` and `SPSR_EL1`, with its size and offsets checked by `_Static_assert` in `aarch64_context.h`), saves `x0` and `x1`, and branches to common code in the same page, which saves the rest and calls `aarch64_vec_dispatch(context, vector)` with the frame in `x0` and the vector number in `x1`. The page has no absolute references except the literal that holds the address of that C function, so it works wherever it is mapped. When the handler returns the frame is restored (so a handler can change `pc` to skip an instruction) and the stub does `eret`. `aarch64_thread_context_t` is the frame plus the `fp_block_t`, as on 32-bit ARM.
+
+`ivt_initialise` (in `bsp_aarch64.c`) writes `VBAR_EL1` with the page's address and installs the BSP's handler. Until the MMU is on (stage 5) that is a physical address. The handler decodes `ESR_EL1` (`aarch64_esr.h`: the class and the fault address for aborts) and prints one line:
+
+    Exception: data abort, current level SPx sync (esr 96000021, far 80001, pc 8A44C, lr 8A448, pstate 600003C5, frame 81F60)
+
+Then it panics: a fault in the kernel is a bug, and until stage 6 there are no user processes, nothing raises IRQs (stage 8), and FIQ and SError are never wanted. FIQ is masked on entry to every exception (and the handler asserts it); `PSTATE.A` stays masked, so an SError is never taken while the kernel runs. A debug build also runs a self-test before `tgt_initialise`: it raises an SVC, an undefined instruction (`udf`) and a data abort (a load that isn't aligned, which faults because with the MMU off all memory is device memory), and the handler skips each one. A release build has it with `-PexceptionSelfTest` (the build defines `AARCH64_EXCEPTION_SELFTEST`):
+
+    Tinker v0.6dev: Raspberry Pi 3, EL1
+    Self-test: raising SVC
+    Exception: SVC, current level SPx sync (esr 56000000, far 0, pc 8A428, lr 8A424, pstate 600003C5, frame 81F60)
+    Self-test: raising undefined instruction
+    Exception: undefined instruction, current level SPx sync (esr 2000000, far 0, pc 8A434, lr 8A434, pstate 600003C5, frame 81F60)
+    Self-test: raising data abort
+    Exception: data abort, current level SPx sync (esr 96000021, far 80001, pc 8A44C, lr 8A448, pstate 600003C5, frame 81F60)
+    Exception self-test passed
+    AArch64: tgt_initialise is not implemented
+    KERNEL PANIC
 
 # Hello World (no C library)
 
@@ -365,7 +386,8 @@ These are the things I need to address in a rough order:
 
 * Arch: Reset and reserved exceptions taken in a privileged mode don't panic - only aborts (`bsp_abort`) and undefined instructions check the mode, so a kernel fault of those kinds is treated like a user one
 * Arch: Every exception mode (FIQ, IRQ, undefined, abort, SVC) uses the same stack (`__ivtse` in `boot.S`/`boot2.S`), so an exception taken while another mode is still on that stack overwrites it. FIQ is masked at boot and the BSPs assert it stays masked, because the kernel isn't re-entrant from FIQ (the pipe and semaphore code assumes only IRQ and syscalls reach it); using FIQ would need that assumption revisited. The FIQ stub in `arm_vec.c` also saves the FIQ-banked r8-r12 rather than the interrupted mode's registers and goes through the IRQ path, so it needs reworking before any FIQ source is enabled
-* Arch: the AArch64 exception vectors aren't written yet (stage 4); like the 32-bit ones they must be on a kernel-only page (`VBAR_EL1`) with nothing mapped at address 0. Until then `VBAR_EL1` is unset, so an exception in early C code runs from an unknown address and the kernel hangs without a message
+* Arch: the AArch64 vectors are at their physical address (`VBAR_EL1` is set in `ivt_initialise`); stage 5 has to map the page at `TGT_VECTOR_PAGE_ADDRESS`, kernel-only with nothing mapped at address 0, and rewrite `VBAR_EL1`. It must also change the self-test's data abort: once memory is normal memory an unaligned load no longer faults
+* Arch: of the 16 AArch64 vectors the tests only raise the sync one for the current level on SPx (the self-test); a throwaway build also took the SP0 and lower level AArch64 sync vectors (which panic as intended) and checked that every register comes back from a handler, but the IRQ, FIQ and SError vectors and the AArch32 ones have never been taken (the stubs are the same for all 16). The stub doesn't have the speculation barrier after `eret` that Linux adds, and exceptions use `SP_EL1`, which is the 8KB boot stack for now, so a stack overflow in the kernel is reported through the same stack. Exceptions from EL0 (lower level) are reported and panic until user mode exists in stage 6
 * Arch: the AArch64 boot code has only run on QEMU, where the cores start at EL3. Untested on a real Pi 3 or 4: starting at EL2 (it only gets there from EL3 under QEMU), starting at EL1, and the secondary cores being parked by the firmware. The EL2 drop sets only `HCR_EL2`, `CPTR_EL2` and `SPSR_EL2`: `CNTHCTL_EL2`, `CNTVOFF_EL2`, `VPIDR_EL2`, `VMPIDR_EL2` and `CPACR_EL1` keep whatever the firmware left, which matters when the timer, `MPIDR_EL1` and FP/SIMD are used (stages 6 to 8)
 * BSP: the AArch64 console is untested on hardware too. `early_uart_init` sets the PL011 divisor for a 3MHz UART clock, but the Pi 3 and 4 firmware clocks it at 48MHz (so the baud rate is wrong), the Pi 3 wires the PL011 to Bluetooth unless `dtoverlay=disable-bt` is set (the GPIO 14/15 console is the mini UART otherwise), and the Pi 4 pull-up registers are not the BCM2835 `GPPUD` ones. QEMU ignores all of these
 * BSP: the AArch64 boot stack is a fixed 8KB (`__BOOT_STACK_SIZE` in `linker64.ld`) straight after the boot code with no guard, so an overflow corrupts it. `linker64.ld` page aligns every section like the 32-bit script, which pads the raw image with about 23KB of zeros in a release build (stage 5 sets the layout); `bsp_get_usable_memory_end` is a stub until the memory map is decided in stage 5
@@ -401,7 +423,7 @@ These are the things I need to address in a rough order:
 * Kernel: Timeouts on pipe (open/read/write)
 * Kernel: User pointer validation is opt-in per syscall handler (`user_ptr`/`user_str`) - one missed call is a hole; validate centrally from a per-syscall argument description
 * Kernel: Privilege is binary (kernel vs user) - drivers needing `mmap` must be the kernel process, at odds with user-space drivers
-* Arch: `archAArch64` is a skeleton of stubs that share nothing with `archArm`. The core is 64-bit clean (stage 2: syscall parameters, memory parts, sizes and counts are `mem_t`, addresses print with `%p`/`%P`), but the virtual address layout is still 32-bit: `KERNEL_ADDRESS_SPACE`, `USER_ADDRESS_SPACE` and `MAX_VIRTUAL_ADDRESS` in `config.h` are for the MMU work in stage 5
+* Arch: `archAArch64` is mostly a skeleton of stubs (the exception vectors and the ESR decode are real) that share nothing with `archArm`. The core is 64-bit clean (stage 2: syscall parameters, memory parts, sizes and counts are `mem_t`, addresses print with `%p`/`%P`), but the virtual address layout is still 32-bit: `KERNEL_ADDRESS_SPACE`, `USER_ADDRESS_SPACE` and `MAX_VIRTUAL_ADDRESS` in `config.h` are for the MMU work in stage 5
 * Kernel: `tinker_time_t` holds `int32_t` seconds, so the system time wraps after 68 years of uptime on every target; the app table `utilBuilder` writes has 32-bit words on every target, so `kernel_initialise` reads it with `uint32_t`, not `mem_t`
 * Toolchain: `installTinkerAArch64` (the port of `installTinkerArm` that replaced `weaveApiAarch64`) completes against a copy of the toolchain but the runtime can't run yet (see the AArch64 items above); it still has to be added to the Dockerfile's aarch64-elf stage
 * Toolchain: Upgrade newlib from 2.5.0 (2016) - Tinker no longer patches newlib, so it is mostly a version, URL and SHA-512 change in `newlib/build.gradle`
