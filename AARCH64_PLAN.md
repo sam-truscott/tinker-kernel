@@ -1,6 +1,6 @@
 # AArch64 port plan
 
-Status: stage 1 is done on `feature/aarch64-stage1`: `archAArch64` is a skeleton whose `tgt_*` functions are stubs that panic, and the AArch64 libraries and a placeholder `armRaspPi3` kernel build. Nothing boots or runs, and AArch64 system calls do not work (see the stage 1 notes). `armRaspPi4` is declared but not buildable.
+Status: stage 1 is merged: `archAArch64` is a skeleton whose `tgt_*` functions are stubs that panic, and the AArch64 libraries and a placeholder `armRaspPi3` kernel build. Stage 2 is done on `feature/aarch64-stage2`: the shared code is 64-bit clean and the syscall parameters are `mem_t`. Nothing boots or runs, and AArch64 system calls still trap until stage 6. `armRaspPi4` is declared but not buildable.
 
 ## Where things stand (reviewed 2026-12-13)
 
@@ -31,7 +31,7 @@ Agreed 2026-12-13 unless marked open.
 2. Exception levels: kernel at EL1, every process at EL0 with its own `TTBR0` and a kernel-only `TTBR1`; the boot stub drops from EL2 to EL1. On 32-bit ARM the kernel process runs at user level with privilege decided by the kernel, so keep that model rather than running kernel threads at EL1.
 3. Word size: `mem_t` is set per arch, so it is `uint64_t` for AArch64 and unchanged for the 32-bit ports. Code that casts to or uses `uint32_t`/`int32_t` for addresses or sizes is fixed (to `mem_t` or `size_t`), not worked around.
 4. MMU geometry: 4 KB granule, 39-bit VA (3 levels), 2 MB blocks plus 4 KB pages, `MAIR_EL1` with one device and one normal attribute.
-5. Syscall ABI: `svc #0`, number in `x8`, arguments `x0`-`x5`, result in `x0` (libtinker, `api` and the kernel agree on it).
+5. Syscall ABI: `svc #0`, number in `x8`, arguments `x0`-`x5`, result in `x0` (libtinker, `api` and the kernel agree on it). `SYSCALL_TEST` and `TINKER_API_CALL_7` have seven parameters, so this needs `x0`-`x6` or fewer parameters; decide in stage 6.
 6. FP/SIMD: same policy as 32-bit. Kernel built `-mgeneral-regs-only`; user FP/SIMD trapped through `CPACR_EL1.FPEN` and switched lazily with `fp_owner`.
 7. Timer: keep the BCM2835 system timer for now. The driver and its host tests already exist and are shared with Pi 1/2, it is memory mapped (no new system register code), and it is emulated by QEMU `raspi3b`. The ARM generic timer (`CNTP_*_EL0`) is per core and its interrupts route through the Pi 3's ARM local peripherals, so it adds a second interrupt path for no gain until multicore. Revisit the generic timer with multicore or if the Pi 4 needs it.
 8. Naming: the AArch64 implementation uses `aarch64_*` for files, functions, types and macros, and `AARCH64_*` for include guards and defines (for example `aarch64_mmu.c`, `aarch64_vec.h`, `aarch64_thread_context_t`). The kernel-facing `tgt_*` interface is unchanged. The BSP includes the `aarch64_*` headers directly.
@@ -50,13 +50,20 @@ Each stage is one small PR and builds on master; the 32-bit targets and host tes
 - Fix the CLAUDE.md and README statements about the wiring that are out of date.
 - As shipped: `gcc/build.gradle` already had no `archArm` references for AArch64 (nothing to change), and there are no asm files yet (the skeleton needs none), so the `assembler` plugin is applied but no `.S` exists until stage 3.
 - Done when `archAArch64` and the kernel compile for `tinkerArmAArch64` warning-free in debug and release, Pi 1, Pi 2 and host builds are unchanged, and nothing runs yet.
-- Known and accepted: the syscall parameters (`TINKER_API_CALL_7`, `tgt_get_syscall_param`) are still `uint32_t`, so the `(mem_t)` pointer casts that stage 1 added to `api` and `kernel` compile on AArch64 but truncate pointers to 32 bits. This is only acceptable because stage 2 widens the parameter types and the AArch64 `TINKER_API_CALL_7` traps, so no system call can run. AArch64 system calls do not work until stages 2 and 6.
+- Known and accepted (fixed in stage 2): the syscall parameters (`TINKER_API_CALL_7`, `tgt_get_syscall_param`) were still `uint32_t`, so the `(mem_t)` pointer casts that stage 1 added to `api` and `kernel` compiled on AArch64 but truncated pointers to 32 bits. The AArch64 `TINKER_API_CALL_7` still traps, so AArch64 system calls do not work until stage 6.
 - Also deferred: the BCM2835 serial driver isn't built for AArch64 until it is 64-bit clean (stage 3); `armRaspPi3` links with `-Wl,--undefined=kernel_boot` until there is a boot stub (stage 3); `scripts/check-kernel-soft-float.sh` is extended for AArch64 in stage 7.
 
 ### Stage 2 - 64-bit core audit
 - Make the syscall parameters (`TINKER_API_CALL_7`, `tgt_get_syscall_param`, `tgt_set_syscall_return`) 64-bit first: stage 1 left them `uint32_t`, so pointers truncate on AArch64 until then. Make `mem_t`, `tgt_mem.h` and the context types 64-bit for AArch64; walk `kernel`, `api`, `base`, loader and `libelf` use for 32-bit assumptions and fix them (`uint32_t`/`int32_t` used for addresses, sizes or syscall parameters, pointer casts, `%x`, ELF class handling for AArch64 executables). Each fix must leave the Pi 1/Pi 2 behaviour unchanged.
 - Use the host test driver (already 64-bit) to cover each fix; add tests for the ones it doesn't.
 - Done when the kernel and libelf build for AArch64 with no 32-bit pointer truncation, the loader accepts a 64-bit ELF, and host plus Pi 1/Pi 2 results are unchanged.
+- As shipped (`feature/aarch64-stage2`):
+  - Syscall parameters (`TINKER_API_CALL_7`, `tgt_get_syscall_param`, `tgt_set_syscall_return`) are `mem_t`; the syscall return stays a `uint32_t` `return_t`. `tinker_mempart_t.real/.virt/.size`, `tinker_map_mempry`'s size and `tinker_load_elf`'s length are `mem_t`. Quantities that are counts or object sizes (pipe messages, shared memory, stacks, flags) stay 32-bit in the API.
+  - `memcpy`/`memset` sizes, `mem_pages` counts (`count * MMU_PAGE_SIZE` overflowed 32 bits for a region of 4GB or more) and `thread_get_virt_stack_base` are `mem_t`. The app table words are fixed 32-bit (`utilBuilder` writes 4 byte words; the kernel read them as `mem_t`).
+  - `print_out` has `%p`/`%P` (a `mem_t`, as wide as `%x` on the 32-bit ports) and every address or size printed with `%x`/`%d` uses it, so Pi 1/2 debug lines that printed a size in decimal print it in hex. `-Wformat` with the `printf` attribute on `debug_print`, `printp_out` and `error_print` found them (not enabled in the build).
+  - libelf needed no change: it already selects the ELF class from `__LP64__`, so an AArch64 build accepts ELF64 and refuses ELF32. The loader's 32-bit sentinel is named and a host test loads a hand-built ELF64 and checks the rejections.
+  - Host tests: syscall pointers must match in full, ELF64 load and rejection, `util_i_to_h` with a 64-bit value.
+  - Left for later stages: the 32-bit virtual address layout (`KERNEL_ADDRESS_SPACE`, `USER_ADDRESS_SPACE`, `MAX_VIRTUAL_ADDRESS` in `config.h`, stage 5), and the AArch64 syscall ABI: `TINKER_API_CALL_7` takes the number and 7 parameters, so decision 5 (`x0`-`x5`) needs `x0`-`x6` unless a parameter is dropped (stage 6).
 
 ### Stage 3 - Boot stub, linker script and a console
 - Boot asm (park secondary cores, EL2 to EL1 drop, stacks, zero `.bss`), a linker script for 64-bit, `bsp_pi3.c`/`bsp_pi4.c` with the early UART, and `kernel.img` packaging.
