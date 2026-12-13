@@ -31,7 +31,11 @@ SECTIONS{
         __bootse = .;
     } > RAM
 
-    /* the exception vectors get their own page in stage 4 */
+    /* the exception vectors have a page to themselves: they are mapped on their own with the MMU in stage 5 */
+    .vector_page ALIGN (0x1000) : {
+        *(.vector_page)
+        . = ALIGN(0x1000);
+    } > RAM
 
     /* the boot code zeroes this a pair of words at a time, so both ends are 16 byte aligned */
     .bss ALIGN (0x1000) : {
