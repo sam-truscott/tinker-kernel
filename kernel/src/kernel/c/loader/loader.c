@@ -23,6 +23,9 @@
 /* no PT_LOAD segment found: every segment the loader accepts is below the kernel address space */
 #define LOADER_NO_ADDRESS (~(mem_t)0)
 
+/* the alignment goes to the allocator, which loops for ever on some huge values */
+#define LOADER_MAX_ALIGN (1024 * 1024)
+
 #pragma GCC diagnostic ignored "-Wunused-variable"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 
@@ -160,7 +163,8 @@ return_t load_elf(
 	}
 	if (min_vaddr == LOADER_NO_ADDRESS
 			|| ctx.ehdr.e_entry < min_vaddr
-			|| ctx.ehdr.e_entry >= ctx.memsz)
+			|| ctx.ehdr.e_entry >= ctx.memsz
+			|| ctx.align > LOADER_MAX_ALIGN)
 	{
 		return INVALID_ELF;
 	}

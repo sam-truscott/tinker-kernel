@@ -31,6 +31,14 @@ static mem_t page_round_up(const mem_t address)
 	return (address + (MMU_PAGE_SIZE - 1)) & ~(MMU_PAGE_SIZE - 1);
 }
 
+static bool_t process_vmem_wraps(
+		const mem_t start,
+		const mem_t size)
+{
+	const uint64_t first = start;
+	return first > MAX_VIRTUAL_ADDRESS || (uint64_t)size > MAX_VIRTUAL_ADDRESS - first;
+}
+
 static mem_t process_user_size(const tinker_meminfo_t * const meminfo)
 {
 	return page_round_up(meminfo->heap_size) + page_round_up(meminfo->stack_size) + PROCESS_EXTRA_MEMORY;
@@ -955,7 +963,7 @@ return_t process_allocate_vmem(
 		while (current)
 		{
 			const mem_t svt = mem_sec_get_virt_addr(current);
-			if (svt > VIRTUAL_ADDRESS_SPACE(process->kernel_process) && svt > ((uint64_t)vmem_start + size))
+			if (svt > VIRTUAL_ADDRESS_SPACE(process->kernel_process) && svt > vmem_start && (svt - vmem_start) > size)
 			{
 				// there's room
 				mem_section_t * const new_section =
@@ -989,7 +997,7 @@ return_t process_allocate_vmem(
 		}
 		if (!current && prev && !(*virt_address))
 		{
-			if (((uint64_t)vmem_start + size) > MAX_VIRTUAL_ADDRESS)
+			if (process_vmem_wraps(vmem_start, size))
 			{
 				result = OUT_OF_MEMORY;
 			}

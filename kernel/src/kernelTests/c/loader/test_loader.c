@@ -236,6 +236,11 @@ static void test_loader_64(
 			0x100000000ull + TEST_ELF_VADDR, TEST_ELF_SEGMENT_SIZE);
 	test_loader_refused(loader, creator, "a segment that wraps the address space should be refused",
 			0x7FFFF000ull, 0xFFFFFFFFFFFFF000ull);
+	uint8_t aligned[TEST_ELF_BUFFER_SIZE];
+	test_loader_image(aligned, TEST_ELF_CLASS_64, TEST_ELF_MACHINE, TEST_ELF_VADDR, TEST_ELF_SEGMENT_SIZE);
+	test_loader_put(aligned, 112, 0x8000000000000001ull, 8);
+	kernel_assert("a huge alignment should be refused",
+			load_elf(loader, creator, aligned, sizeof(aligned), "aligned", TEST_ELF_PRIORITY, 0) == INVALID_ELF);
 	host_usable_memory_end = 0;
 }
 
