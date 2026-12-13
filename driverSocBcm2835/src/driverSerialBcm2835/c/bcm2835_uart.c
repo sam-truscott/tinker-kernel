@@ -50,7 +50,7 @@
 
 typedef struct bcm2835_user_data
 {
-	uint32_t base;
+	mem_t base;
 	object_pipe_t * input_pipe;
 } bcm2835_user_data_t;
 
@@ -76,7 +76,7 @@ static inline void delay(const uint32_t count)
 static bool_t early_available = false;
 static uint8_t * early_base = NULL;
 
-static void bcm2835_uart_putc(const uint32_t base, uint8_t byte)
+static void bcm2835_uart_putc(const mem_t base, uint8_t byte)
 {
 	while (1)
 	{
@@ -153,7 +153,7 @@ void early_uart_init(const uint8_t * const base_address)
 	early_available = true;
 }
 
-static uint8_t bcm2835_uart_getc(const uint32_t base)
+static uint8_t bcm2835_uart_getc(const mem_t base)
 {
     while(true)
     {
@@ -198,7 +198,7 @@ void early_uart_putc(const char c)
 {
 	if (early_available)
 	{
-		bcm2835_uart_putc((uint32_t)(early_base), c);
+		bcm2835_uart_putc((mem_t)(early_base), c);
 	}
 }
 
@@ -222,7 +222,7 @@ static return_t bcm2835_uart_write(
 	bcm2835_user_data_t * const user_data = (bcm2835_user_data_t*)usr_data;
 	if (usr_data == NULL)
 	{
-		bcm2835_uart_putc((uint32_t)(early_base), val);
+		bcm2835_uart_putc((mem_t)(early_base), val);
 	}
 	else
 	{
@@ -246,7 +246,7 @@ void bcm2835_uart_get_device(
 		device->write_buffer = NULL;
 		device->read_register = NULL;
 		device->write_register = bcm2835_uart_write;
-		uint32_t base = 0;
+		mem_t base = 0;
 		kernel_device_map_memory((mem_t)(base_address), 0x1000, MMU_DEVICE_MEMORY, &base);
 		device->user_data = kernel_device_malloc(sizeof(bcm2835_user_data_t));
 		util_memset(device->user_data, 0, sizeof(bcm2835_user_data_t));
