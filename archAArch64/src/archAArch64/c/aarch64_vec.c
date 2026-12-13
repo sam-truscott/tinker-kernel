@@ -14,9 +14,6 @@
 #include "kernel_assert.h"
 #include "tgt.h"
 
-/* the vector table, and the page it is in, are in aarch64_vectors.S */
-extern const uint8_t aarch64_vector_page[];
-
 static aarch64_vec_handler_t * installed_handler = NULL;
 
 static const char * const source_names[AARCH64_VEC_SOURCE_COUNT] =

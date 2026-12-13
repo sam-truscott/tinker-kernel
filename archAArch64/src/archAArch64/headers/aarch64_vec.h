@@ -15,7 +15,6 @@
  * The 16 vectors are four sources of four types. A vector is its index in the table: source * 4 + type.
  * The kernel runs at EL1 on SP_EL1 (SPx), so SP0 vectors and 32 bit lower levels are never expected.
  */
-#define AARCH64_VEC_COUNT 16u
 #define AARCH64_VEC_SOURCE_COUNT 4u
 #define AARCH64_VEC_TYPE_COUNT 4u
 
@@ -49,7 +48,10 @@ const char * aarch64_vec_source_name(const aarch64_vec_t vector);
 
 const char * aarch64_vec_type_name(const aarch64_vec_t vector);
 
-/* called by every vector stub once it has saved the context on the stack, so C never calls it */
+/* the vector table, and the page it is in, are in aarch64_vectors.S */
+extern const uint8_t aarch64_vector_page[];
+
+/* only called by the vector stubs in aarch64_vectors.S, once they have saved the context on the stack */
 void aarch64_vec_dispatch(
 		tgt_context_t * const context,
 		const aarch64_vec_t vector);

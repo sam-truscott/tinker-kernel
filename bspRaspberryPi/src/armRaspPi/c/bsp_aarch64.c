@@ -29,6 +29,27 @@ static void bsp_aarch64_vec_handler(
 		tgt_context_t * const context);
 
 #if defined (AARCH64_EXCEPTION_SELFTEST)
+
+#define BSP_AARCH64_SELFTEST_NOTHING_EXPECTED 0xFFFFFFFFu
+#define BSP_AARCH64_SELFTEST_INSTRUCTION_SIZE 4u
+
+static volatile uint32_t selftest_expected_class = BSP_AARCH64_SELFTEST_NOTHING_EXPECTED;
+
+static void bsp_aarch64_selftest_expect(const uint32_t exception_class)
+{
+	printp_out("Self-test: raising %s\n", aarch64_esr_class_name(exception_class));
+	selftest_expected_class = exception_class;
+}
+
+static void bsp_aarch64_selftest_check(void)
+{
+	if (selftest_expected_class != BSP_AARCH64_SELFTEST_NOTHING_EXPECTED)
+	{
+		error_print("Self-test: %s was not raised\n", aarch64_esr_class_name(selftest_expected_class));
+		kernel_panic();
+	}
+}
+
 static bool_t bsp_aarch64_selftest_handled(
 		const aarch64_vec_t vector,
 		const uint32_t exception_class,
@@ -100,8 +121,8 @@ static void bsp_aarch64_vec_handler(
 		const aarch64_vec_t vector,
 		tgt_context_t * const context)
 {
-	kernel_assert("FIQ not masked on vector entry", (aarch64_get_daif() & AARCH64_DAIF_F) != 0);
 	const uint32_t esr = aarch64_get_esr();
+	kernel_assert("FIQ not masked on vector entry", (aarch64_get_daif() & AARCH64_DAIF_F) != 0);
 	const uint32_t exception_class = aarch64_esr_get_class(esr);
 	const mem_t fault_address = aarch64_esr_is_abort(exception_class) ? aarch64_get_far() : 0;
 	error_print("Exception: %s, %s %s (esr %x, far %P, pc %P, lr %P, pstate %P, frame %P)\n",
@@ -131,26 +152,6 @@ static void bsp_aarch64_vec_handler(
  * They come from the kernel itself, so they are taken on the current level's SPx vector.
  */
 
-#define SELFTEST_NOTHING_EXPECTED 0xFFFFFFFFu
-#define SELFTEST_INSTRUCTION_SIZE 4u
-
-static uint32_t selftest_expected_class = SELFTEST_NOTHING_EXPECTED;
-
-static void bsp_aarch64_selftest_expect(const uint32_t exception_class)
-{
-	printp_out("Self-test: raising %s\n", aarch64_esr_class_name(exception_class));
-	selftest_expected_class = exception_class;
-}
-
-static void bsp_aarch64_selftest_check(void)
-{
-	if (selftest_expected_class != SELFTEST_NOTHING_EXPECTED)
-	{
-		error_print("Self-test: %s was not raised\n", aarch64_esr_class_name(selftest_expected_class));
-		kernel_panic();
-	}
-}
-
 static bool_t bsp_aarch64_selftest_handled(
 		const aarch64_vec_t vector,
 		const uint32_t exception_class,
@@ -162,11 +163,11 @@ static bool_t bsp_aarch64_selftest_handled(
 	{
 		return false;
 	}
-	selftest_expected_class = SELFTEST_NOTHING_EXPECTED;
+	selftest_expected_class = BSP_AARCH64_SELFTEST_NOTHING_EXPECTED;
 	/* an SVC returns to the instruction after it, the others to the one that faulted */
 	if (exception_class != AARCH64_ESR_CLASS_SVC_A64)
 	{
-		context->pc += SELFTEST_INSTRUCTION_SIZE;
+		context->pc += BSP_AARCH64_SELFTEST_INSTRUCTION_SIZE;
 	}
 	return true;
 }
@@ -174,11 +175,11 @@ static bool_t bsp_aarch64_selftest_handled(
 static void bsp_aarch64_selftest(void)
 {
 	bsp_aarch64_selftest_expect(AARCH64_ESR_CLASS_SVC_A64);
-	asm volatile("svc #0");
+	asm volatile("svc #0" : : : "memory");
 	bsp_aarch64_selftest_check();
 
 	bsp_aarch64_selftest_expect(AARCH64_ESR_CLASS_UNKNOWN);
-	asm volatile("udf #0");
+	asm volatile("udf #0" : : : "memory");
 	bsp_aarch64_selftest_check();
 
 	/* the MMU is off, so memory is device memory and a load that isn't aligned faults */

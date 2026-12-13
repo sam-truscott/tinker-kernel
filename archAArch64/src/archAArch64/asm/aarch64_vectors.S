@@ -7,7 +7,7 @@
  *  All Rights Reserved.
  */
 
-/* the size of the context frame (tgt_context_internal_t), and where its sp, pc and pstate are: aarch64_context.h checks these */
+/* the size of the context frame (tgt_context_internal_t), and where its sp and pc are (pstate follows pc): aarch64_context.h checks these */
 .equ CONTEXT_SIZE, 272
 .equ CONTEXT_SP, 248
 .equ CONTEXT_PC, 256

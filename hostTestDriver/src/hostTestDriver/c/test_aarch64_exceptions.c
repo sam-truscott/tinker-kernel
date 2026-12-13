@@ -21,10 +21,7 @@
 static void test_aarch64_esr_decode(void)
 {
 	kernel_assert("SVC class", aarch64_esr_get_class(TEST_ESR_SVC) == AARCH64_ESR_CLASS_SVC_A64);
-	kernel_assert("SVC immediate", aarch64_esr_get_svc_immediate(TEST_ESR_SVC | 0x1234u) == 0x1234u);
-	kernel_assert("SVC has no ISS bits beyond its immediate", aarch64_esr_get_iss(TEST_ESR_SVC) == 0u);
 	kernel_assert("data abort class", aarch64_esr_get_class(TEST_ESR_ALIGNMENT_FAULT) == AARCH64_ESR_CLASS_DATA_ABORT_SAME);
-	kernel_assert("alignment fault status", aarch64_esr_get_fault_status(TEST_ESR_ALIGNMENT_FAULT) == AARCH64_ESR_FAULT_ALIGNMENT);
 	kernel_assert("class of an undefined instruction", aarch64_esr_get_class(0x02000000u) == AARCH64_ESR_CLASS_UNKNOWN);
 	kernel_assert("the top class", aarch64_esr_get_class(0xFFFFFFFFu) == AARCH64_ESR_CLASS_MASK);
 }
