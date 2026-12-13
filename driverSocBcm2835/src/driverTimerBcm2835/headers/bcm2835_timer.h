@@ -13,8 +13,17 @@
 #include "process/process.h"
 #include "time/alarm_manager.h"
 
-void bcm2835_get_timer(mem_pool_info_t * const pool, timer_t * const timer, void * const base, const uint8_t instance);
+#define BCM2835_TIMER_MAX_INSTANCE 3
 
-clock_device_t * bcm2835_get_clock(void * const base_address, mem_pool_info_t * const pool);
+/* the registers are the already mapped (virtual) base of the system timer, shared by the timers and the clock */
+return_t bcm2835_get_timer(
+		mem_pool_info_t * const pool,
+		timer_t * const timer,
+		void * const registers,
+		const uint8_t instance);
+
+clock_device_t * bcm2835_get_clock(
+		void * const registers,
+		mem_pool_info_t * const pool);
 
 #endif /* BCM2835_TIMER_H_ */

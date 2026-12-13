@@ -103,8 +103,9 @@
 #define INTERRUPT_UART                 (ARM_IRQ0_BASE + 19)
 #define INTERRUPT_ARASANSDIO           (ARM_IRQ0_BASE + 20)
 
+/* the registers are the already mapped (virtual) base of the interrupt controller */
 intc_t* bcm2835_intc_create(
 		mem_pool_info_t * const pool,
-		const uint8_t * const base_address);
+		void * const registers);
 
 #endif /* BCM2835_INTC_H_ */

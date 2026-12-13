@@ -8,6 +8,7 @@
  */
 
 #include "unit_tests.h"
+#include "driver_tests.h"
 #include "board_support.h"
 #include <stdio.h>
 
@@ -20,6 +21,9 @@ int main(int argc, char * argv[])
 	(void)argv; // UNUSED
 	printf("starting\n");
 	run_unit_tests();
+	test_arm_mmu_memory();
+	test_bcm2835_intc();
+	test_bcm2835_timer();
 	printf("done\n");
 	return 0;
 }

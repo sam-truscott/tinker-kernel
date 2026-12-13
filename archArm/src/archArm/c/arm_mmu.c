@@ -7,6 +7,7 @@
  *  All Rights Reserved.
  */
 #include "arm_mmu.h"
+#include "mmu/arm_mmu_memory.h"
 #include "tgt_types.h"
 #include "utils/util_memset.h"
 #include "console/print_out.h"
@@ -18,7 +19,6 @@
 
 #define DEFAULT_DOMAIN 0
 #define ECC_OFF 0
-#define DEFAULT_TEX 1
 
 #define ARM_MMU_SECTION_SIZE (1 * 1024 * 1024)
 #define ARM_MMU_SECTION_PAGES ((ARM_MMU_SECTION_SIZE / MMU_PAGE_SIZE) - 1)
@@ -382,7 +382,8 @@ static return_t arm_map_section(
 		const uint32_t real,
 		tgt_pg_tbl_t* const table)
 {
-	const mmu_memory_t mem_type = mem_sec_get_mem_type(section);
+	arm_mmu_memory_attr_t attr;
+	arm_mmu_memory_attr(mem_sec_get_mem_type(section), &attr);
 	const mmu_privilege_t priv = mem_sec_get_priv(section);
 	const mmu_access_t acc = mem_sec_get_access(section);
 	const uint32_t entry = arm_generate_lvl1_section(
@@ -390,14 +391,14 @@ static return_t arm_map_section(
 			arm_pg_tbl_process_specific,
 			arm_pg_tbl_not_shared,
 			arm_is_read_only(acc),
-			DEFAULT_TEX,
+			attr.tex,
 			arm_get_ap(priv, acc),
 			ECC_OFF,
 			DEFAULT_DOMAIN,
 			arm_is_executable(acc) ? arm_pg_tbl_execute : arm_pg_tbl_never_execute,
 			arm_wants_pxn(priv, acc),
-			(mem_type == MMU_RANDOM_ACCESS_MEMORY),
-			(mem_type == MMU_RANDOM_ACCESS_MEMORY));
+			attr.cached,
+			attr.buffered);
 	const uint32_t previous = table->lvl1_entry[ARM_GET_LVL1_SECTION_INDEX(virt)];
 	/* replacing a megabyte would silently drop what is mapped in it */
 	if (previous != entry && arm_lvl1_in_use(previous))
@@ -437,17 +438,18 @@ static return_t arm_map_page(
 		return OUT_OF_MEMORY;
 	}
 	uint32_t * const lvl2_entry = ARM_GET_LVL2_ENTRY(virt, lvl2_tbl);
-	const mmu_memory_t mem_type = mem_sec_get_mem_type(section);
+	arm_mmu_memory_attr_t attr;
+	arm_mmu_memory_attr(mem_sec_get_mem_type(section), &attr);
 	*lvl2_entry = arm_generate_lvl2(
 			real,
 			arm_pg_tbl_process_specific,
 			arm_pg_tbl_not_shared,
 			arm_is_read_only(acc),
-			DEFAULT_TEX,
+			attr.tex,
 			arm_get_ap(priv, acc),
 			arm_is_executable(acc) ? arm_pg_tbl_execute : arm_pg_tbl_never_execute,
-			(mem_type == MMU_RANDOM_ACCESS_MEMORY),
-			(mem_type == MMU_RANDOM_ACCESS_MEMORY));
+			attr.cached,
+			attr.buffered);
 	if (arm_wants_pxn(priv, acc))
 	{
 		/* PXN covers the whole megabyte the coarse table is for */
