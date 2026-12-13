@@ -16,6 +16,12 @@
 
 #define AARCH64_CONTEXT_GPR 31u
 
+/* where aarch64_thread.S finds the entry point and exit function of a thread that has not run yet (callee-saved, so they survive the entry point) */
+#define AARCH64_CONTEXT_ENTRY_REGISTER 19u
+#define AARCH64_CONTEXT_EXIT_REGISTER 20u
+#define AARCH64_CONTEXT_FRAME_POINTER_REGISTER 29u
+#define AARCH64_STACK_ALIGNMENT 16u
+
 /* the exception stubs in aarch64_vectors.S build this on the stack, so changing it means changing them too */
 typedef struct tgt_context_t
 {

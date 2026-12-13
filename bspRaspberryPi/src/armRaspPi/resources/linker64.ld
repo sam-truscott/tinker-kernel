@@ -69,6 +69,8 @@ SECTIONS{
     /* last, so the application table can follow it at __text_end */
     .text ALIGN (0x1000) : {
         __text = .;
+        /* the boot code's own section: left out it was an orphan placed after __text_end, where the application table goes */
+        *(.boot)
         . = ALIGN(4);
         *(.text .text.*)
         __text_end = .;

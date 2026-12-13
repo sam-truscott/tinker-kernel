@@ -48,6 +48,14 @@ static inline bool_t aarch64_esr_is_translation_fault(const uint32_t esr)
 	return (esr & AARCH64_ESR_FAULT_STATUS_MASK) == AARCH64_ESR_FAULT_TRANSLATION;
 }
 
+/* 0b0011xx is a permission fault: the page is mapped but its AP, UXN or PXN bits forbid the access */
+#define AARCH64_ESR_FAULT_PERMISSION 0x0Cu
+
+static inline bool_t aarch64_esr_is_permission_fault(const uint32_t esr)
+{
+	return (esr & AARCH64_ESR_FAULT_STATUS_MASK) == AARCH64_ESR_FAULT_PERMISSION;
+}
+
 /* a class the kernel doesn't decode gets a generic name: it is still reported with its number */
 const char * aarch64_esr_class_name(const uint32_t exception_class);
 

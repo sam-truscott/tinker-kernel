@@ -83,6 +83,7 @@ model {
 		                srcDirs "src/armRaspPi/c"
 		                include "**/bsp_pi3.c"
 		                include "**/bsp_aarch64.c"
+		                include "**/bsp_aarch64_el0test.c"
 		            }
 		        }
 		        asm {
@@ -112,6 +113,7 @@ model {
 		                srcDirs "src/armRaspPi/c"
 		                include "**/bsp_pi4.c"
 		                include "**/bsp_aarch64.c"
+		                include "**/bsp_aarch64_el0test.c"
 		            }
 		        }
 		        asm {
