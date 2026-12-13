@@ -62,7 +62,7 @@ void util_i_to_a(const int32_t i, char buffer[], const uint32_t buffer_length)
 	}
 }
 
-void util_i_to_h(const uint32_t i, char buffer[], const uint32_t buffer_length)
+void util_i_to_h(const mem_t i, char buffer[], const uint32_t buffer_length)
 {
 	if (buffer)
 	{
@@ -75,11 +75,11 @@ void util_i_to_h(const uint32_t i, char buffer[], const uint32_t buffer_length)
 		{
 			uint32_t rem[buffer_length], length = 0;
 			int32_t t = 0;
-			uint32_t in = i;
+			mem_t in = i;
 
 			while (in>0)
 			{
-				rem[t]=in%16;
+				rem[t]=(uint32_t)(in%16);
 				in=in/16;
 				t++;
 				length++;

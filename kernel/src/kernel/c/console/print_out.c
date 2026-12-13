@@ -16,7 +16,7 @@
 #include "time/time_manager.h"
 
 #define MAX_INTEGER_LENGTH 10
-#define MAX_HEX_INTEGER_LENGTH 8
+#define MAX_HEX_INTEGER_LENGTH (sizeof(mem_t) * 2)
 
 static time_manager_t * time_manager = NULL;
 
@@ -30,7 +30,7 @@ static void print_out_print_signed(const uint32_t padding, const int32_t);
 
 static void print_out_print_hex(
 		const uint32_t padding,
-		const uint32_t,
+		const mem_t,
 		const bool_t upper_case);
 
 void print_set_time_manager(time_manager_t * const tm)
@@ -191,6 +191,13 @@ start:
 		case 'X':
 			print_out_print_hex(util_a_to_i(pad, padp), __builtin_va_arg(*list, unsigned int), true);
 			break;
+		/* an address or size: as wide as mem_t, which %x isn't on a 64-bit target */
+		case 'p':
+			print_out_print_hex(util_a_to_i(pad, padp), __builtin_va_arg(*list, mem_t), false);
+			break;
+		case 'P':
+			print_out_print_hex(util_a_to_i(pad, padp), __builtin_va_arg(*list, mem_t), true);
+			break;
 		default:
 			pad[padp++] = *(rptr);
 			(*ptr)++;
@@ -237,10 +244,11 @@ void print_out_print_signed(const uint32_t padding, const int32_t i)
 
 void print_out_print_hex(
 		const uint32_t padding,
-		const uint32_t i,
+		const mem_t i,
 		const bool_t upper_case)
 {
-	char hex_number[MAX_HEX_INTEGER_LENGTH + 1] = {0,0,0,0,0,0,0,0,0};
+	char hex_number[MAX_HEX_INTEGER_LENGTH + 1];
+	util_memset(hex_number, 0, sizeof(hex_number));
 	util_i_to_h(i, hex_number,MAX_HEX_INTEGER_LENGTH);
 
 	if (upper_case)
