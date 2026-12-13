@@ -37,6 +37,21 @@ static void test_aarch64_esr_abort(void)
 	kernel_assert("SError isn't an abort", !aarch64_esr_is_abort(AARCH64_ESR_CLASS_SERROR));
 }
 
+/* the data abort the self-test takes on an unmapped address (a translation fault at level 3), and other fault statuses */
+#define TEST_ESR_TRANSLATION_FAULT 0x96000007u
+#define TEST_ESR_PERMISSION_FAULT 0x9600004Fu
+#define TEST_ESR_ACCESS_FLAG_FAULT 0x9600000Bu
+
+static void test_aarch64_esr_translation_fault(void)
+{
+	kernel_assert("translation fault at level 3", aarch64_esr_is_translation_fault(TEST_ESR_TRANSLATION_FAULT));
+	kernel_assert("translation fault at level 0", aarch64_esr_is_translation_fault(0x96000004u));
+	kernel_assert("a permission fault isn't a translation fault", !aarch64_esr_is_translation_fault(TEST_ESR_PERMISSION_FAULT));
+	kernel_assert("an access flag fault isn't a translation fault", !aarch64_esr_is_translation_fault(TEST_ESR_ACCESS_FLAG_FAULT));
+	kernel_assert("an alignment fault isn't a translation fault", !aarch64_esr_is_translation_fault(TEST_ESR_ALIGNMENT_FAULT));
+	kernel_assert("an address size fault isn't a translation fault", !aarch64_esr_is_translation_fault(0x96000003u));
+}
+
 /* the vectors are in the architecture's order: each source has sync, IRQ, FIQ then SError */
 static void test_aarch64_vec_index(void)
 {
@@ -55,5 +70,6 @@ void test_aarch64_exceptions(void)
 {
 	test_aarch64_esr_decode();
 	test_aarch64_esr_abort();
+	test_aarch64_esr_translation_fault();
 	test_aarch64_vec_index();
 }

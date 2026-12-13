@@ -23,6 +23,7 @@ int main(int argc, char * argv[])
 	run_unit_tests();
 	test_arm_mmu_memory();
 	test_aarch64_exceptions();
+	test_aarch64_mmu_memory();
 	test_bcm2835_intc();
 	test_bcm2835_timer();
 	printf("done\n");
