@@ -1,6 +1,6 @@
 # AArch64 port plan
 
-Status: stage 1 is merged: `archAArch64` is a skeleton whose `tgt_*` functions are stubs that panic, and the AArch64 libraries and a placeholder `armRaspPi3` kernel build. Stage 2 is done on `feature/aarch64-stage2`: the shared code is 64-bit clean and the syscall parameters are `mem_t`. Nothing boots or runs, and AArch64 system calls still trap until stage 6. `armRaspPi4` is declared but not buildable.
+Status: stages 1 and 2 are merged: `archAArch64` is a skeleton whose `tgt_*` functions are stubs that panic, and the shared code is 64-bit clean with `mem_t` syscall parameters. Stage 3 is done on `feature/aarch64-stage3`: `armRaspPi3` and `armRaspPi4` boot to EL1 on QEMU, print a banner and stop at `tgt_initialise`, the first stub. AArch64 system calls still trap until stage 6.
 
 ## Where things stand (reviewed 2026-12-13)
 
@@ -69,6 +69,12 @@ Each stage is one small PR and builds on master; the 32-bit targets and host tes
 - Boot asm (park secondary cores, EL2 to EL1 drop, stacks, zero `.bss`), a linker script for 64-bit, `bsp_pi3.c`/`bsp_pi4.c` with the early UART, and `kernel.img` packaging.
 - Interrupts masked, MMU and caches off, `-mstrict-align` on.
 - Done when the kernel prints a banner on QEMU `raspi3b` and stops at the first missing `tgt_*` function.
+- As shipped (`feature/aarch64-stage3`):
+  - `boot_aarch64.S` (shared by the Pi 3 and 4): parks the cores but core zero, drops to EL1 from EL3 or EL2 (QEMU's `raspi3b` and `raspi4b` start at EL3, the Pi firmware at EL2; the plan only had EL2), masks DAIF, writes `SCTLR_EL1` with the MMU and caches off, sets the stack, zeroes bss and calls `kernel_boot`. `linker64.ld` loads at `0x80000` with the same section order as the 32-bit script, and the boot stack is 8KB.
+  - `bsp_pi3.c` and `bsp_pi4.c` only give the PL011 base (`0x3F201000`, `0xFE201000`); `bsp_aarch64.c` (new, not in the plan) holds the rest so the two boards don't duplicate the stubs. `bsp_initialise` starts the console with the existing BCM2835 UART driver (64-bit clean now, built for AArch64), prints `Tinker <version>: <board>, EL<n>` and calls `tgt_initialise`, which panics: that is where it stops. `armRaspPi4` is buildable, and the `--undefined=kernel_boot` link workaround is gone.
+  - `bsp_get_usable_memory_start` and `bsp_get_kernel_image_start` are real (linker symbols); `bsp_get_usable_memory_end`, `bsp_setup`, `bsp_enable_schedule_timer` and `ivt_initialise` stay stubs for the stages that need them.
+  - Packaging: utilBuilder needed no change (`aarch64-elf` as the architecture, `kernel8.img` as the name; QEMU loads it with `-kernel`, not `-bios`). It has no applications until stage 9.
+  - Checked on QEMU `raspi3b` and `raspi4b`, debug and release, from the ELF and from the packaged image. Not checked: real hardware, starting at EL2 or EL1 directly (QEMU only starts at EL3), and a QEMU boot check in CI (the kernel panics by design, which `scripts/qemu-boot-test.sh` treats as a failure; add it once there is a pass line, stage 4 or later).
 
 ### Stage 4 - Exceptions and vectors
 - 16-entry vector table (sync, IRQ, FIQ, SError for each of current EL SP0/SPx, lower EL A64/A32), `VBAR_EL1`, exception class decode from `ESR_EL1` (SVC, instruction and data abort, FP trap), `FAR_EL1`.
