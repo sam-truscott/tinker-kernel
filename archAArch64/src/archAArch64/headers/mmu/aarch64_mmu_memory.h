@@ -244,4 +244,28 @@ static inline bool_t aarch64_mmu_is_block_mappable(
 			&& (end - virt) >= AARCH64_MMU_BLOCK_SIZE;
 }
 
+/*
+ * EL1 can't execute a page that EL0 can write, so a section that is open to both and executable (RAM in the kernel
+ * process, whose threads run at EL0) is mapped executable only where it overlaps the kernel's code, which is read-only.
+ */
+static inline bool_t aarch64_mmu_is_user_write_kernel_exec(
+		const mmu_privilege_t priv,
+		const mmu_access_t acc)
+{
+	return priv == MMU_ALL_ACCESS && acc == MMU_READ_WRITE_EXECUTE;
+}
+
+/* how much of [start, start + size) is before the boundary */
+static inline mem_t aarch64_mmu_size_before(
+		const mem_t start,
+		const mem_t size,
+		const mem_t boundary)
+{
+	if (boundary <= start)
+	{
+		return 0;
+	}
+	return (boundary - start) < size ? boundary - start : size;
+}
+
 #endif /* ARCH_AARCH64_MMU_AARCH64_MMU_MEMORY_H_ */

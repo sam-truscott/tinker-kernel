@@ -37,6 +37,15 @@ return_t aarch64_map_memory(
 		const mem_section_t * const section);
 
 /*
+ * Maps a section that is open to user and kernel and executable (aarch64_mmu_is_user_write_kernel_exec) as above:
+ * the kernel's code and the system call API are read-execute, the rest read-write and not executable.
+ */
+return_t aarch64_map_user_ram(
+		mem_pool_info_t * const pool,
+		tgt_pg_tbl_t * const table,
+		const mem_section_t * const section);
+
+/*
  * Unmaps whatever is in the section's range, whether the section mapped it or not (so cleaning up after a map that was
  * refused unmaps the mapping in the way). Splitting a block that is only partly in the range needs memory from the pool,
  * so this can leave part of it mapped.

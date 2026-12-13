@@ -174,6 +174,23 @@ static void test_aarch64_mmu_blocks(void)
 	kernel_assert("the kernel image start isn't aligned", !aarch64_mmu_is_block_mappable(0x80000ull, 0x80000ull, 4 * block));
 }
 
+static void test_aarch64_mmu_user_ram(void)
+{
+	kernel_assert("the kernel process's RAM is split", aarch64_mmu_is_user_write_kernel_exec(MMU_ALL_ACCESS, MMU_READ_WRITE_EXECUTE));
+	kernel_assert("kernel RWX isn't split", !aarch64_mmu_is_user_write_kernel_exec(MMU_KERNEL_ACCESS, MMU_READ_WRITE_EXECUTE));
+	kernel_assert("user read-write isn't split", !aarch64_mmu_is_user_write_kernel_exec(MMU_ALL_ACCESS, MMU_READ_WRITE));
+	kernel_assert("user read-execute isn't split", !aarch64_mmu_is_user_write_kernel_exec(MMU_ALL_ACCESS, MMU_READ_EXECUTE));
+}
+
+static void test_aarch64_mmu_size_before(void)
+{
+	kernel_assert("all of it is before", aarch64_mmu_size_before(0x1000, 0x1000, 0x3000) == 0x1000);
+	kernel_assert("part of it is before", aarch64_mmu_size_before(0x1000, 0x4000, 0x3000) == 0x2000);
+	kernel_assert("none of it is before", aarch64_mmu_size_before(0x3000, 0x1000, 0x3000) == 0);
+	kernel_assert("the boundary is below the start", aarch64_mmu_size_before(0x3000, 0x1000, 0x1000) == 0);
+	kernel_assert("it ends on the boundary", aarch64_mmu_size_before(0x2000, 0x1000, 0x3000) == 0x1000);
+}
+
 void test_aarch64_mmu_memory(void)
 {
 	test_aarch64_mmu_memory_attr();
@@ -186,4 +203,6 @@ void test_aarch64_mmu_memory(void)
 	test_aarch64_mmu_indexes();
 	test_aarch64_mmu_ranges();
 	test_aarch64_mmu_blocks();
+	test_aarch64_mmu_user_ram();
+	test_aarch64_mmu_size_before();
 }

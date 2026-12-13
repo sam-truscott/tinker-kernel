@@ -249,7 +249,13 @@ return_t tgt_map_memory(
 	{
 		return PARAMETERS_INVALID;
 	}
-	return aarch64_map_memory(process_get_mem_pool(process), process_get_page_table(process), section);
+	mem_pool_info_t * const pool = process_get_mem_pool(process);
+	tgt_pg_tbl_t * const table = process_get_page_table(process);
+	if (aarch64_mmu_is_user_write_kernel_exec(mem_sec_get_priv(section), mem_sec_get_access(section)))
+	{
+		return aarch64_map_user_ram(pool, table, section);
+	}
+	return aarch64_map_memory(pool, table, section);
 }
 
 void tgt_unmap_memory(
