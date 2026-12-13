@@ -202,7 +202,7 @@ void test_pipe(void)
 	object_number_t big_oid = INVALID_OBJECT_ID;
 	kernel_assert("sender pipe should be created",
 			obj_create_pipe(reg, sender, &tx_oid, "tx", PIPE_SEND, 4, 1, OBJECT_ACCESS_PUBLIC) == NO_ERROR);
-	const uint32_t pages_before = mem_pages_used(rx_pages);
+	const mem_t pages_before = mem_pages_used(rx_pages);
 	kernel_assert("receiver should open",
 			obj_open_pipe(reg, receiver, rx_thread, &big_oid, "tx", PIPE_RECEIVE, 4, 1024) == NO_ERROR);
 	kernel_assert("ring should include the size words", mem_pages_used(rx_pages) == pages_before + 2);
@@ -378,7 +378,7 @@ static void test_peer_limit(
 	mem_pool_info_t * const pool = process_get_mem_pool(receiver);
 	mem_pages_t * const pages = process_get_kernel_pages(receiver);
 	const mem_t pool_before = mem_get_allocd_size(pool);
-	const uint32_t pages_before = mem_pages_used(pages);
+	const mem_t pages_before = mem_pages_used(pages);
 	const object_number_t invalid_oid = INVALID_OBJECT_ID;
 	object_number_t extra_oid = invalid_oid;
 	kernel_assert("one reader too many should be refused",
@@ -526,7 +526,7 @@ static void test_send_receive_peers(
 	mem_pool_info_t * const pool = process_get_mem_pool(receiver);
 	mem_pages_t * const pages = process_get_kernel_pages(receiver);
 	const mem_t pool_before = mem_get_allocd_size(pool);
-	const uint32_t pages_before = mem_pages_used(pages);
+	const mem_t pages_before = mem_pages_used(pages);
 	const uint32_t objects_before = object_count(receiver);
 	object_number_t extra_oid = INVALID_OBJECT_ID;
 	kernel_assert("a send-receive open should be refused when it can't send both ways",
@@ -556,7 +556,7 @@ static void test_send_receive_peers(
 	kernel_assert("the full hub should receive from every peer", obj_pipe_get_sender_count(full_hub) == MAX_PIPE_PEERS);
 	kernel_assert("the full hub should have no readers", obj_pipe_get_reader_count(full_hub) == 0);
 	const mem_t full_pool_before = mem_get_allocd_size(pool);
-	const uint32_t full_pages_before = mem_pages_used(pages);
+	const mem_t full_pages_before = mem_pages_used(pages);
 	const uint32_t full_objects_before = object_count(receiver);
 	extra_oid = INVALID_OBJECT_ID;
 	kernel_assert("a send-receive open should be refused when the hub's senders are full",

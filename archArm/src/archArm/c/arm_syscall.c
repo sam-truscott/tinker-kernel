@@ -13,13 +13,13 @@
 #pragma GCC optimize ("-O0")
 uint32_t TINKER_API_CALL_7(
 		const syscall_function_t api,
-		uint32_t param_1,
-		uint32_t param_2,
-		uint32_t param_3,
-		uint32_t param_4,
-		uint32_t param_5,
-		uint32_t param_6,
-		uint32_t param_7)
+		mem_t param_1,
+		mem_t param_2,
+		mem_t param_3,
+		mem_t param_4,
+		mem_t param_5,
+		mem_t param_6,
+		mem_t param_7)
 {
 	register long _r0 __asm__("r0")=(long)(api);
 	register long _r7 __asm__("r7")=(long)(param_7);

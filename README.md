@@ -372,7 +372,8 @@ These are the things I need to address in a rough order:
 * Kernel: Timeouts on pipe (open/read/write)
 * Kernel: User pointer validation is opt-in per syscall handler (`user_ptr`/`user_str`) - one missed call is a hole; validate centrally from a per-syscall argument description
 * Kernel: Privilege is binary (kernel vs user) - drivers needing `mmap` must be the kernel process, at odds with user-space drivers
-* Arch: `archAArch64` is a skeleton of stubs that share nothing with `archArm`; the core still has 32-bit assumptions: the syscall parameters are `uint32_t`, so `api` truncates pointers on AArch64 (the casts only compile now), and `%x` is used for pointers (stage 2)
+* Arch: `archAArch64` is a skeleton of stubs that share nothing with `archArm`. The core is 64-bit clean (stage 2: syscall parameters, memory parts, sizes and counts are `mem_t`, addresses print with `%p`/`%P`), but the virtual address layout is still 32-bit: `KERNEL_ADDRESS_SPACE`, `USER_ADDRESS_SPACE` and `MAX_VIRTUAL_ADDRESS` in `config.h` are for the MMU work in stage 5
+* Kernel: `tinker_time_t` holds `int32_t` seconds, so the system time wraps after 68 years of uptime on every target; the app table `utilBuilder` writes has 32-bit words on every target, so `kernel_initialise` reads it with `uint32_t`, not `mem_t`
 * Toolchain: `installTinkerAArch64` (the port of `installTinkerArm` that replaced `weaveApiAarch64`) completes against a copy of the toolchain but the runtime can't run yet (see the AArch64 items above); it still has to be added to the Dockerfile's aarch64-elf stage
 * Toolchain: Upgrade newlib from 2.5.0 (2016) - Tinker no longer patches newlib, so it is mostly a version, URL and SHA-512 change in `newlib/build.gradle`
   * Extend `elfNewlibTest` first so it covers more than printf/malloc (stdio, `exit`/`abort`, time, `errno`), otherwise a libc regression goes unnoticed

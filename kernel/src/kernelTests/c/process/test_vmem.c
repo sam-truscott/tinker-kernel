@@ -165,6 +165,13 @@ static void test_vmem_access(process_t * const process)
 	kernel_assert("no access should not be readable", process_user_range(process, virt, 1, false) == 0);
 	kernel_assert("no access should not be writable", process_user_range(process, virt, 1, true) == 0);
 	process_free_vmem(process, virt);
+
+	virt = 0;
+	mem_t huge = 0;
+	kernel_assert("a mapping that wraps the address space should be refused",
+			process_allocate_vmem(process, real, (mem_t)0 - MMU_PAGE_SIZE, MMU_RANDOM_ACCESS_MEMORY,
+					MMU_USER_ACCESS, MMU_READ_ONLY, &huge, "TEST") == OUT_OF_MEMORY);
+	kernel_assert("a refused mapping should not return an address", huge == 0);
 }
 
 /* process 'other' failing to map a device must not change the address the driver's process got */

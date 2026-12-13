@@ -32,6 +32,11 @@
 	(K ? KERNEL_ADDRESS_SPACE : USER_ADDRESS_SPACE)
 
 /**
+ * The highest virtual address a process can map. The AArch64 address space layout is set with its MMU.
+ */
+#define MAX_VIRTUAL_ADDRESS 0xFFFFFFFFu
+
+/**
  * Maximum number of stack frames to print on a fatal thread exception
  */
 #define ISR_PRINT_STACKTRACE_LIMIT 6

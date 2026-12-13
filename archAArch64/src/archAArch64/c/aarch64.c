@@ -109,7 +109,7 @@ void tgt_save_context(
 	aarch64_not_implemented(__func__);
 }
 
-uint32_t tgt_get_syscall_param(
+mem_t tgt_get_syscall_param(
 		tgt_context_t * const,
 		const uint8_t)
 {

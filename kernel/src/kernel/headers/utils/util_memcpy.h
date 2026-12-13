@@ -11,6 +11,9 @@
 
 #include "tinker_api.h"
 
-void util_memcpy(void * dst, const void * src, uint32_t size);
+void util_memcpy(
+		void * dst,
+		const void * src,
+		mem_t size);
 
 #endif /* I_MEMCPY_H_ */

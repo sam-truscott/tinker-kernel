@@ -324,7 +324,7 @@ static void alarm_fire_callback(alarm_manager_t * const am)
 	const uint32_t id = alarm->id;
 	alarm_call_back * const call_back = alarm->call_back;
 	void * const usr_data = alarm->usr_data;
-	debug_print(ALARM, "Alarms: Alarm Id %d calling %x\n", id, call_back);
+	debug_print(ALARM, "Alarms: Alarm Id %d calling %p\n", id, call_back);
 	am->next_alarm = NULL;
 	alarm_free(am, alarm);
 	call_back(am, id, usr_data);

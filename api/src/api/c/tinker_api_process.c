@@ -99,7 +99,7 @@ void tinker_wait_for_interrupt(void)
 
 return_t tinker_map_mempry(
 		void * real,
-		uint32_t size,
+		mem_t size,
 		tinker_memory_t type,
 		tinker_privilege_t access,
 		void ** virtual)
@@ -119,7 +119,7 @@ void * tinker_sbrk(int32_t increment)
 
 return_t tinker_load_elf(
 		void * elf_data,
-		uint32_t elf_length,
+		mem_t elf_length,
 		char * const image,
 		uint8_t priority,
 		uint32_t flags)

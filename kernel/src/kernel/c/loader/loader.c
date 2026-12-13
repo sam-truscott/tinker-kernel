@@ -20,6 +20,12 @@
 #include "config.h"
 #include "board_support.h"
 
+/* no PT_LOAD segment found: every segment the loader accepts is below the kernel address space */
+#define LOADER_NO_ADDRESS (~(mem_t)0)
+
+/* the alignment goes to the allocator, which loops for ever on some huge values */
+#define LOADER_MAX_ALIGN (1024 * 1024)
+
 #pragma GCC diagnostic ignored "-Wunused-variable"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 
@@ -37,7 +43,7 @@ typedef struct loader_t
 static bool fpread(el_ctx *ctx, void *dest, size_t nb, size_t offset)
 {
 	const loader_t * const loader = (const loader_t*)ctx->user_param;
-	debug_print(ELF_LOADER, "Loader: Reading %d bytes to %d with offset %x\n", nb, dest, offset);
+	debug_print(ELF_LOADER, "Loader: Reading %p bytes to %p with offset %p\n", nb, dest, offset);
 	if (offset > loader->current_length || nb > loader->current_length - offset)
 	{
 		return false;
@@ -87,7 +93,7 @@ static void *alloccb(
     Elf_Addr virt,
     Elf_Addr size)
 {
-	debug_print(ELF_LOADER, "Loader: alloccb p=%x, v=%x, size=%x\n", phys, virt, size);
+	debug_print(ELF_LOADER, "Loader: alloccb p=%p, v=%p, size=%p\n", phys, virt, size);
 	(void) ctx;
     return (void*) virt;
 }
@@ -135,7 +141,7 @@ return_t load_elf(
 	}
 
 	/* segments must sit between the kernel's identity mapped RAM and the kernel address space */
-	mem_t min_vaddr = 0xFFFFFFFFu;
+	mem_t min_vaddr = LOADER_NO_ADDRESS;
 	{
 		Elf_Phdr ph;
 		unsigned i = 0;
@@ -145,7 +151,7 @@ return_t load_elf(
 					|| ph.p_filesz > ph.p_memsz
 					|| loader_segment_overlaps(&ctx, &ph, i))
 			{
-				debug_print(ELF_LOADER, "Loader: Rejecting segment at %x size %x\n", ph.p_vaddr, ph.p_memsz);
+				debug_print(ELF_LOADER, "Loader: Rejecting segment at %p size %p\n", ph.p_vaddr, ph.p_memsz);
 				return INVALID_ELF;
 			}
 			if (ph.p_vaddr < min_vaddr)
@@ -155,9 +161,10 @@ return_t load_elf(
 			i++;
 		}
 	}
-	if (min_vaddr == 0xFFFFFFFFu
+	if (min_vaddr == LOADER_NO_ADDRESS
 			|| ctx.ehdr.e_entry < min_vaddr
-			|| ctx.ehdr.e_entry >= ctx.memsz)
+			|| ctx.ehdr.e_entry >= ctx.memsz
+			|| ctx.align > LOADER_MAX_ALIGN)
 	{
 		return INVALID_ELF;
 	}
@@ -176,7 +183,7 @@ return_t load_elf(
 	util_memset(buffer, 0, load_size);
 	/* libelf loads each segment at base + p_vaddr */
 	ctx.base_load_vaddr = ctx.base_load_paddr = (uintptr_t) buffer - min_vaddr;
-	debug_print(ELF_LOADER, "Loader: Allocating %d bytes with %x alignment: %x\n", ctx.memsz, ctx.align, buffer);
+	debug_print(ELF_LOADER, "Loader: Allocating %p bytes with %p alignment: %p\n", ctx.memsz, ctx.align, buffer);
 	status = el_load(&ctx, alloccb);
 	if (EL_OK != status)
 	{
@@ -208,7 +215,7 @@ return_t load_elf(
 				if (is_debug_enabled(ELF_LOADER))
 				{
 					util_strcat(name, " ", 32);
-					debug_print(ELF_LOADER, "Loader: PT_LOAD: %d: type %d, offset 0x%8X, virt 0x%8X, phy 0x%8X sz %d align %d flags %d\n",
+					debug_print(ELF_LOADER, "Loader: PT_LOAD: %d: type %d, offset 0x%8P, virt 0x%8P, phy 0x%8P sz %p align %p flags %d\n",
 							ctr,
 							addr.p_type,
 							addr.p_offset,
@@ -259,7 +266,7 @@ return_t load_elf(
 				.heap_size = 4096 * 4,
 				.first_part = first_part
 		};
-		debug_print(ELF_LOADER, "Loader: Start address of app is: %x (0x%x)\n", ctx.ehdr.e_entry, ctx.ehdr.e_entry + (mem_t)buffer);
+		debug_print(ELF_LOADER, "Loader: Start address of app is: %p (0x%p)\n", ctx.ehdr.e_entry, ctx.ehdr.e_entry + (mem_t)buffer);
 		ret = proc_create_process(
 				loader->list,
 				image,

@@ -258,7 +258,9 @@ mem_t tgt_get_syscall_param(
 	return context->gpr[param];
 }
 
-void tgt_set_syscall_return(tgt_context_t * const context, const uint32_t value)
+void tgt_set_syscall_return(
+        tgt_context_t * const context,
+        const mem_t value)
 {
     context->gpr[0] = value;
 }

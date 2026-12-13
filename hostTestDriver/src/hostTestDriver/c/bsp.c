@@ -59,9 +59,11 @@ mem_t bsp_get_usable_memory_start()
 	return (mem_t)memory;
 }
 
-mem_t bsp_get_usable_memory_end()
+mem_t host_usable_memory_end = 0;
+
+mem_t bsp_get_usable_memory_end(void)
 {
-	return ((mem_t)memory) + HOST_MEMORY_SIZE;
+	return host_usable_memory_end ? host_usable_memory_end : ((mem_t)memory) + HOST_MEMORY_SIZE;
 }
 
 mem_t bsp_get_kernel_image_start()
@@ -79,16 +81,16 @@ void bsp_enable_schedule_timer() {}
 /* a host syscall context is the syscall number then its 7 parameters; the return replaces the number */
 #define HOST_SYSCALL_WORDS 8
 
-unsigned int tgt_get_syscall_param(
-		const unsigned int * const context,
-		const unsigned char param)
+mem_t tgt_get_syscall_param(
+		const mem_t * const context,
+		const uint8_t param)
 {
 	return (context && param < HOST_SYSCALL_WORDS) ? context[param] : 0;
 }
 
 void tgt_set_syscall_return(
-		unsigned int * const context,
-		const unsigned int ret)
+		mem_t * const context,
+		const mem_t ret)
 {
 	if (context)
 	{

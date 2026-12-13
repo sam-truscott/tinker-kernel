@@ -11,6 +11,9 @@
 
 #include "tinker_api.h"
 
-void * util_memset(void * address, uint32_t value, uint32_t size);
+void * util_memset(
+		void * address,
+		uint32_t value,
+		mem_t size);
 
 #endif /* I_MEMSET_H_ */

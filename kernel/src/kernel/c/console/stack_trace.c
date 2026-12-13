@@ -23,7 +23,7 @@ void print_stack_trace(process_t * const proc, const mem_t frame_pointer)
 		{
 			mem_t * real_fp;
 			real_fp = (mem_t*)process_virt_to_real(proc, (mem_t)fp);
-			error_print("0x%X -> 0x%X: ", fp, real_fp);
+			error_print("0x%P -> 0x%P: ", fp, real_fp);
 			fp = real_fp;
 		}
 		// FIXME - PPC only, not ARM
@@ -31,7 +31,7 @@ void print_stack_trace(process_t * const proc, const mem_t frame_pointer)
 
 		/* TODO can we interrogate the symbol table?
 		 * not without having a separate file or embedded ourself in */
-		error_print("0x%X\n", pc);
+		error_print("0x%P\n", pc);
 	}
 }
 

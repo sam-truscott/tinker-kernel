@@ -28,6 +28,7 @@
 #include "objects/test_registry_wait.h"
 #include "time/test_alarm_limit.h"
 #include "loader/test_loader_access.h"
+#include "loader/test_loader.h"
 #include "objects/test_object_table.h"
 
 #if defined(UNIT_TESTS)
@@ -53,6 +54,7 @@ void run_unit_tests(void)
 	test_registry_wait();
 	test_alarm_limit();
 	test_loader_access();
+	test_loader();
 	test_object_table();
 }
 #endif

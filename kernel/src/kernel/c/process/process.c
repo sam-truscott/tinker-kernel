@@ -31,6 +31,14 @@ static mem_t page_round_up(const mem_t address)
 	return (address + (MMU_PAGE_SIZE - 1)) & ~(MMU_PAGE_SIZE - 1);
 }
 
+static bool_t process_vmem_wraps(
+		const mem_t start,
+		const mem_t size)
+{
+	const uint64_t first = start;
+	return first > MAX_VIRTUAL_ADDRESS || (uint64_t)size > MAX_VIRTUAL_ADDRESS - first;
+}
+
 static mem_t process_user_size(const tinker_meminfo_t * const meminfo)
 {
 	return page_round_up(meminfo->heap_size) + page_round_up(meminfo->stack_size) + PROCESS_EXTRA_MEMORY;
@@ -180,7 +188,7 @@ static bool_t process_add_mem_sec(
 	{
 		if (is_debug_enabled(PROCESS))
 		{
-			debug_print(PROCESS, "Process: Adding new section V:%8x:%8x -> R:%8x:%8x (%x) [%s]\n",
+			debug_print(PROCESS, "Process: Adding new section V:%8p:%8p -> R:%8p:%8p (%p) [%s]\n",
 					mem_sec_get_virt_addr(section),
 					mem_sec_get_virt_addr(section) + mem_sec_get_size(section),
 					mem_sec_get_real_addr(section),
@@ -205,14 +213,14 @@ static bool_t process_add_mem_sec(
 				{
 					if (is_debug_enabled(PROCESS))
 					{
-						debug_print(MEMORY, "Process: Inserting before %x -> %x\n", mem_sec_get_virt_addr(s), mem_sec_get_real_addr(s));
+						debug_print(MEMORY, "Process: Inserting before %p -> %p\n", mem_sec_get_virt_addr(s), mem_sec_get_real_addr(s));
 					}
 					mem_sec_set_next(section, s);
 					if (p != NULL)
 					{
 						if (is_debug_enabled(PROCESS))
 						{
-							debug_print(MEMORY, "Process: Inserting after %x -> %x\n", mem_sec_get_virt_addr(p), mem_sec_get_real_addr(p));
+							debug_print(MEMORY, "Process: Inserting after %p -> %p\n", mem_sec_get_virt_addr(p), mem_sec_get_real_addr(p));
 						}
 						mem_sec_set_next(p, section);
 					}
@@ -230,7 +238,7 @@ static bool_t process_add_mem_sec(
 			{
 				if (is_debug_enabled(PROCESS))
 				{
-					debug_print(MEMORY, "Process: Inserting at end %x -> %x\n", mem_sec_get_virt_addr(section), mem_sec_get_real_addr(section));
+					debug_print(MEMORY, "Process: Inserting at end %p -> %p\n", mem_sec_get_virt_addr(section), mem_sec_get_real_addr(section));
 				}
 				mem_sec_set_next(p, section);
 			}
@@ -247,7 +255,7 @@ static bool_t process_add_mem_sec(
 					const mem_t sz = mem_sec_get_size(s);
 					const mem_t virt = mem_sec_get_virt_addr(s);
 					const mem_t real = mem_sec_get_real_addr(s);
-					debug_print(PROCESS_TRACE, "%x:%x->%x:%x\n", virt, virt + sz, real, real + sz);
+					debug_print(PROCESS_TRACE, "%p:%p->%p:%p\n", virt, virt + sz, real, real + sz);
 				}
 #endif
 				s = mem_sec_get_next(s);
@@ -306,12 +314,12 @@ return_t process_create(
 		new_proc->heap_end = new_proc->heap_start ? new_proc->heap_start + heap_size : 0;
 		if (is_debug_enabled(PROCESS))
 		{
-			debug_print(PROCESS, "Private pool allocated space is %d before page table\n", mem_get_allocd_size(new_proc->private_pool));
+			debug_print(PROCESS, "Private pool allocated space is %p before page table\n", mem_get_allocd_size(new_proc->private_pool));
 		}
 		new_proc->page_table = tgt_initialise_page_table(new_proc->private_pool);
 		if (is_debug_enabled(PROCESS))
 		{
-			debug_print(PROCESS, "Private pool allocated space is %d after page table\n", mem_get_allocd_size(new_proc->private_pool));
+			debug_print(PROCESS, "Private pool allocated space is %p after page table\n", mem_get_allocd_size(new_proc->private_pool));
 		}
 		new_proc->object_table = obj_table_create(new_proc->private_pool);
 		new_proc->exit_iterator = new_proc->object_table ? obj_iterator(new_proc->object_table) : NULL;
@@ -823,19 +831,19 @@ mem_t process_virt_to_real(
 	{
 		bool_t found = false;
 		mem_section_t * current = process->first_section;
-		debug_print(PROCESS, "Process: First section at %x\n", current);
+		debug_print(PROCESS, "Process: First section at %p\n", current);
 		while (current && !found)
 		{
 			const mem_t vstart = mem_sec_get_virt_addr(current);
 			const mem_t vsize = mem_sec_get_size(current);
 			const mem_t vend = vstart + vsize;
-			debug_print(PROCESS, "Process: Checking for %x between %x and %x\n", virt, vstart, vend);
+			debug_print(PROCESS, "Process: Checking for %p between %p and %p\n", virt, vstart, vend);
 			if (virt >= vstart && virt < vend)
 			{
 				const mem_t offset = virt - vstart;
 				const mem_t vreal = mem_sec_get_real_addr(current);
 				real = vreal + offset;
-				debug_print(PROCESS, "Process: Found %x in v=%x -> r=%x with offset %x (%x)\n", virt, vstart, vreal, offset, real);
+				debug_print(PROCESS, "Process: Found %p in v=%p -> r=%p with offset %p (%p)\n", virt, vstart, vreal, offset, real);
 				found = true;
 			}
 			current = mem_sec_get_next(current);
@@ -902,7 +910,7 @@ mem_t process_user_string(
 	const mem_t available = process ? process_user_bytes(process, virt, false, &real) : 0;
 	/* callers never read more than max_length, otherwise the string must end in the section */
 	if (available == 0
-			|| (max_length > available && util_strlen((const char*)real, available) == available))
+			|| (max_length > available && util_strlen((const char*)real, (uint32_t)available) == available))
 	{
 		real = 0;
 	}
@@ -955,7 +963,7 @@ return_t process_allocate_vmem(
 		while (current)
 		{
 			const mem_t svt = mem_sec_get_virt_addr(current);
-			if (svt > VIRTUAL_ADDRESS_SPACE(process->kernel_process) && svt > ((uint64_t)vmem_start + size))
+			if (svt > VIRTUAL_ADDRESS_SPACE(process->kernel_process) && svt > vmem_start && (svt - vmem_start) > size)
 			{
 				// there's room
 				mem_section_t * const new_section =
@@ -989,7 +997,7 @@ return_t process_allocate_vmem(
 		}
 		if (!current && prev && !(*virt_address))
 		{
-			if (((uint64_t)vmem_start + size) > 0xFFFFFFFFu)
+			if (process_vmem_wraps(vmem_start, size))
 			{
 				result = OUT_OF_MEMORY;
 			}

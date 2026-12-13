@@ -224,7 +224,7 @@ static void pipe_receive_message(
 	}
 	if (is_debug_enabled(PIPE))
 	{
-		debug_print(PIPE, "PipeW: Writing size (%d) to %x and data to %x\n",
+		debug_print(PIPE, "PipeW: Writing size (%d) to %p and data to %p\n",
 				message_size,
 				receiver->rx_data.write_msg_ptr,
 				receiver->rx_data.write_msg_ptr+sizeof(uint32_t));
@@ -251,7 +251,7 @@ static void pipe_receive_message(
 	if (is_debug_enabled(PIPE_TRACE))
 	{
 		debug_print(PIPE_TRACE, "PipeW: Receiver has %d -> %d free messages\n", old_free, receiver->rx_data.free_messages);
-		debug_print(PIPE_TRACE, "PipeW: Receiver has thread %x blocking on %x\n",
+		debug_print(PIPE_TRACE, "PipeW: Receiver has thread %p blocking on %p\n",
 			(receiver->rx_data.blocked_info.blocked_owner),
 			receiver);
 	}
@@ -334,7 +334,7 @@ return_t obj_create_pipe(
 	return_t result = pipe_create_object(reg, process, name, direction, message_size, messages, &no);
 	if (result == NO_ERROR)
 	{
-		debug_print(PIPE_TRACE, "PipeC: Created pipe at %x\n", no);
+		debug_print(PIPE_TRACE, "PipeC: Created pipe at %p\n", no);
 		result = regsitery_add(reg, name, process, no->object.object_number, access);
 		if (result == NO_ERROR)
 		{
@@ -379,7 +379,7 @@ return_t obj_open_pipe(
 			// check that the named object actually is a pipe
 			if (other_pipe)
 			{
-				debug_print(PIPE_TRACE, "PipeO: Opening pipe %s other pipe at %x direction is %d\n", name, other_pipe, other_pipe->direction);
+				debug_print(PIPE_TRACE, "PipeO: Opening pipe %s other pipe at %p direction is %d\n", name, other_pipe, other_pipe->direction);
 				// we have a pipe! check that the direction is correct
 				switch (direction)
 				{
@@ -499,7 +499,7 @@ return_t obj_pipe_send_message(
 {
 	return_t result = NO_ERROR;
 
-	debug_print(PIPE_TRACE, "PipeW: Sending %d bytes to pipe %x\n", message_size, pipe);
+	debug_print(PIPE_TRACE, "PipeW: Sending %d bytes to pipe %p\n", message_size, pipe);
 	if (pipe)
 	{
 		debug_print(PIPE_TRACE, "PipeW: Direction %d\n", pipe->direction);
@@ -516,7 +516,7 @@ return_t obj_pipe_send_message(
 				if (block)
 				{
 					pipe->tx_data.sending_thread = thread;
-					debug_print(PIPE_TRACE, "PipeW: Thread %x blocking on pipe %x\n", thread, pipe);
+					debug_print(PIPE_TRACE, "PipeW: Thread %p blocking on pipe %p\n", thread, pipe);
 					obj_set_thread_waiting(thread, (object_t*)pipe);
 					result = BLOCKED_RETRY;
 					// TODO need to block in kernel mode
@@ -588,7 +588,7 @@ return_t obj_pipe_receive_message(
 	{
 		return PIPE_EMPTY;
 	}
-	debug_print(PIPE_TRACE, "PipeR: Thread %x blocking on pipe %x\n", thread, pipe);
+	debug_print(PIPE_TRACE, "PipeR: Thread %p blocking on pipe %p\n", thread, pipe);
 	obj_set_thread_waiting(thread, (object_t*)pipe);
 	const rx_blocked_t blocked = {
 			.blocked_owner = thread,
@@ -841,7 +841,7 @@ static return_t pipe_alloc_parts(
 		return NO_ERROR;
 	}
 	const return_t result = pipe_alloc_buffer(process, message_size, messages, &pipe->memory);
-	debug_print(PIPE_TRACE, "Pipe: Memory at %x\n", pipe->memory);
+	debug_print(PIPE_TRACE, "Pipe: Memory at %p\n", pipe->memory);
 	return result;
 }
 

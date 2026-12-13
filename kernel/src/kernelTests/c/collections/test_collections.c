@@ -103,7 +103,7 @@ static void test_list(mem_pool_info_t * const pool)
 	kernel_assert("should return true", list_insert(list, 2, (void*)4));
 	kernel_assert("should return true", list_insert(list, 2, (void*)3));
 	kernel_assert("size should be 4", list_size(list) == 4);
-	for (mem_t position = 0 ; position < 4 ; position++)
+	for (uint32_t position = 0 ; position < 4 ; position++)
 	{
 		kernel_assert("should return true", list_get(list, position, (void*)&value));
 		kernel_assert("value should follow the position", value == position + 1);
@@ -364,17 +364,17 @@ void test_collections(void)
 	mem_init_memory_pool((mem_t)test_base, TEST_POOL_SIZE, &test_pool);
 
 	const mem_t collection_start_size = mem_get_allocd_size(test_pool);
-	debug_print(COLLECTIONS, "Start allocated memory %x\n", collection_start_size);
+	debug_print(COLLECTIONS, "Start allocated memory %p\n", collection_start_size);
 	test_list(test_pool);
-	debug_print(COLLECTIONS, "Linked List allocated memory %x\n", mem_get_allocd_size(test_pool));
+	debug_print(COLLECTIONS, "Linked List allocated memory %p\n", mem_get_allocd_size(test_pool));
 	test_hashmap(test_pool);
 	test_hashmap_remove_while_iterating(test_pool);
 	test_hashmap_alloc_failure(test_pool);
-	debug_print(COLLECTIONS, "Hash Map allocated memory %x\n", mem_get_allocd_size(test_pool));
+	debug_print(COLLECTIONS, "Hash Map allocated memory %p\n", mem_get_allocd_size(test_pool));
 	test_stack(test_pool);
-	debug_print(COLLECTIONS, "Stack allocated memory %x\n", mem_get_allocd_size(test_pool));
+	debug_print(COLLECTIONS, "Stack allocated memory %p\n", mem_get_allocd_size(test_pool));
 	test_queue(test_pool);
-	debug_print(COLLECTIONS, "Queue allocated memory %x\n", mem_get_allocd_size(test_pool));
+	debug_print(COLLECTIONS, "Queue allocated memory %p\n", mem_get_allocd_size(test_pool));
 
 	const mem_t collection_allocated = mem_get_allocd_size(test_pool);
 	mem_free(pool, test_base);
@@ -382,7 +382,7 @@ void test_collections(void)
 
 	debug_print(
 			COLLECTIONS,
-			"Collection memory still allocated %x, Main allocated was %x now %x\n",
+			"Collection memory still allocated %p, Main allocated was %p now %p\n",
 			collection_allocated,
 			allocated,
 			main_allocated);

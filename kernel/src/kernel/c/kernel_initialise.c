@@ -27,7 +27,8 @@
 #include "loader/loader.h"
 
 /*
- * utilBuilder appends an app table at the word aligned end of the kernel image:
+ * utilBuilder appends an app table at the 4 byte aligned end of the kernel image. Its words
+ * are 32 bits whatever the size of mem_t:
  *   word 0:      bytes from the table start to the end of the last app (0 if none)
  *   per app:     a word with the offset of the app ELF from the table start,
  *                then its name (APP_NAME_LENGTH bytes, zero terminated)
@@ -38,13 +39,13 @@
 
 typedef struct app_entry_t
 {
-	mem_t offset;
+	uint32_t offset;
 	char name[APP_NAME_LENGTH];
 } app_entry_t;
 
 static mem_t app_table_start(void)
 {
-	return (bsp_get_usable_memory_start() + (sizeof(mem_t) - 1)) & ~(mem_t)(sizeof(mem_t) - 1);
+	return (bsp_get_usable_memory_start() + (sizeof(uint32_t) - 1)) & ~(mem_t)(sizeof(uint32_t) - 1);
 }
 
 static void load_processes(
@@ -52,16 +53,16 @@ static void load_processes(
 		loader_t * const loader,
 		const process_t * const kernel_process)
 {
-	const mem_t payload_size = *(const mem_t*)app_table;
-	const app_entry_t * entry = (const app_entry_t*)(app_table + sizeof(mem_t));
+	const uint32_t payload_size = *(const uint32_t*)app_table;
+	const app_entry_t * entry = (const app_entry_t*)(app_table + sizeof(uint32_t));
 	while (entry->offset)
 	{
-		const mem_t app_end = entry[1].offset ? entry[1].offset : payload_size;
+		const uint32_t app_end = entry[1].offset ? entry[1].offset : payload_size;
 		kernel_assert("App outside of the payload", entry->offset < app_end && app_end <= payload_size);
 		char name[APP_NAME_LENGTH];
 		util_memset(name, 0, APP_NAME_LENGTH);
 		util_strcpy(name, entry->name, APP_NAME_LENGTH - 1);
-		debug_print(ELF_LOADER, "Loader: Loading %s at %8x\n", name, app_table + entry->offset);
+		debug_print(ELF_LOADER, "Loader: Loading %s at %8p\n", name, app_table + entry->offset);
 		const return_t elf_error = load_elf(loader, kernel_process, (void*) (app_table + entry->offset), app_end - entry->offset, name, BOOT_APP_PRIORITY, 0);
 		debug_print(ELF_LOADER, "Loader: Loading result: %d\n", elf_error);
 		kernel_assert("Failed to load ELF", elf_error == NO_ERROR);
@@ -72,10 +73,10 @@ static void load_processes(
 void kernel_initialise(void)
 {
 	const mem_t app_table = app_table_start();
-	const mem_t memory_start = app_table + *(const mem_t*)app_table;
+	const mem_t memory_start = app_table + *(const uint32_t*)app_table;
 	const mem_t memory_end = bsp_get_usable_memory_end() - (MMU_PAGE_SIZE);
 
-	debug_print(INITIALISATION, "Loader: Apps start at %x, mem at %x. Size of %x\n", app_table, memory_start, memory_start - app_table);
+	debug_print(INITIALISATION, "Loader: Apps start at %p, mem at %p. Size of %p\n", app_table, memory_start, memory_start - app_table);
 
 	kernel_assert("App payload past the end of memory", memory_start >= app_table && memory_start < memory_end);
 
@@ -85,12 +86,12 @@ void kernel_initialise(void)
 		aligned_start++;
 	}
 
-	debug_print(INITIALISATION, "Memory: Initialising Pool, start %X (%x), end %x\n", memory_start, aligned_start, memory_end);
+	debug_print(INITIALISATION, "Memory: Initialising Pool, start %P (%p), end %p\n", memory_start, aligned_start, memory_end);
 
 	kernel_assert("Memory End > 0", memory_end > 0);
 	kernel_assert("Memory Size > 0", memory_end > aligned_start);
 
-	debug_print(INITIALISATION, "Memory: Zeroing %d bytes\n", (memory_end - aligned_start));
+	debug_print(INITIALISATION, "Memory: Zeroing %p bytes\n", (memory_end - aligned_start));
 	util_memset((void*)aligned_start, 0, memory_end - aligned_start);
 
 	const bool_t mem_init_ok = mem_initialise(aligned_start, memory_end);
@@ -101,19 +102,19 @@ void kernel_initialise(void)
 	debug_prints(INITIALISATION, "Time: Initialising services...\n");
 	time_manager_t * const time_manager = time_initialise(pool);
 	alarm_manager_t * const alarm_manager = alarm_initialse(pool, time_manager);
-	debug_print(INITIALISATION, "Time: Time Manager at %x, Alarm Manager at %x\n", time_manager, alarm_manager);
+	debug_print(INITIALISATION, "Time: Time Manager at %p, Alarm Manager at %p\n", time_manager, alarm_manager);
 
 	debug_prints(INITIALISATION, "Registry: Initialising the Registry...\n");
 	registry_t * const registry = registry_create(pool);
-	debug_print(INITIALISATION, "Registry: Registry at %x\n", registry);
+	debug_print(INITIALISATION, "Registry: Registry at %p\n", registry);
 
 	debug_prints(INITIALISATION, "Scheduler: Initialising Scheduler...\n");
 	scheduler_t * const scheduler = sch_create_scheduler(pool);
-	debug_print(INITIALISATION, "Scheduler: Scheduler at %x\n", scheduler);
+	debug_print(INITIALISATION, "Scheduler: Scheduler at %p\n", scheduler);
 
 	debug_prints(INITIALISATION, "Process: Initialising Management...\n");
 	proc_list_t * const proc_list = proc_create(pool, scheduler, alarm_manager);
-	debug_print(INITIALISATION, "Process: Process list at %x\n", proc_list);
+	debug_print(INITIALISATION, "Process: Process list at %p\n", proc_list);
 
 	debug_prints(INITIALISATION, "Loader: Initialising Loader...\n");
 	loader_t * const loader = loader_create(pool, proc_list);
@@ -127,11 +128,11 @@ void kernel_initialise(void)
 			time_manager,
 			alarm_manager,
 			loader);
-	debug_print(INITIALISATION, "Syscall: Syscall Handler at %x\n", syscall_handler);
+	debug_print(INITIALISATION, "Syscall: Syscall Handler at %p\n", syscall_handler);
 
 	debug_prints(INITIALISATION, "Intc: Initialising Interrupt Controller...\n");
 	interrupt_controller_t * const interrupt_controller = int_create(pool, syscall_handler, scheduler);
-	debug_print(INITIALISATION, "Intc: Initialising Interrupt Controller at %x\n", interrupt_controller);
+	debug_print(INITIALISATION, "Intc: Initialising Interrupt Controller at %p\n", interrupt_controller);
 
 	debug_prints(INITIALISATION, "Kernel: Initialising Kernel Process...\n");
 
@@ -150,7 +151,7 @@ void kernel_initialise(void)
 		/* data */
 		.real = (mem_t)data_pos,
 		.virt = (mem_t)data_pos,
-		.size = (uint32_t)(data_end - data_pos),
+		.size = data_end - data_pos,
 		.mem_type = MEM_RANDOM_ACCESS_MEMORY,
 		.priv = MEM_ALL_ACCESS,
 		.access = MEM_READ_WRITE,
@@ -163,7 +164,7 @@ void kernel_initialise(void)
 		/* code */
 		.real = (mem_t)text_pos,
 		.virt = (mem_t)text_pos,
-		.size = (uint32_t)(text_epos - text_pos),
+		.size = text_epos - text_pos,
 		.mem_type = MEM_RANDOM_ACCESS_MEMORY,
 		.priv = MEM_ALL_ACCESS,
 		.access = MEM_READ_ONLY,
@@ -181,7 +182,7 @@ void kernel_initialise(void)
 		.first_part = &code
 	};
 
-	debug_print(INITIALISATION, "Kernel: Process list %x\n", proc_list);
+	debug_print(INITIALISATION, "Kernel: Process list %p\n", proc_list);
 	process_t * kernel_process = NULL;
 	proc_create_process(
 			proc_list,

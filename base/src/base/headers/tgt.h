@@ -93,7 +93,7 @@ void tgt_save_context(
 		tgt_context_t * const thread,
 		const tgt_context_t * const context);
 
-uint32_t tgt_get_syscall_param(
+mem_t tgt_get_syscall_param(
 		tgt_context_t * const context,
 		const uint8_t param);
 

@@ -16,9 +16,9 @@
 #if defined(MEMCPY)
 #include <string.h>
 #else
-void memcpy(void * dst, const void * src, uint32_t size)
+void memcpy(void * dst, const void * src, mem_t size)
 {
-	uint32_t eight = size;
+	mem_t eight = size;
 	const uint8_t * real_src = (const uint8_t*)src;
 	uint8_t * real_dst = (uint8_t*)dst;
 	while ( eight-- )
@@ -30,7 +30,10 @@ void memcpy(void * dst, const void * src, uint32_t size)
 }
 #endif
 
-void util_memcpy(void * dst, const void * src, uint32_t size)
+void util_memcpy(
+		void * dst,
+		const void * src,
+		mem_t size)
 {
 	memcpy(dst, src, size);
 }
