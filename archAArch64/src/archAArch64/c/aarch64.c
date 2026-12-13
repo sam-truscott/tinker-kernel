@@ -12,6 +12,7 @@
 #include "tgt.h"
 #include "kernel_panic.h"
 #include "console/print_out.h"
+#include "memory/mem_section.h"
 
 void aarch64_not_implemented(const char * const function)
 {
@@ -20,8 +21,6 @@ void aarch64_not_implemented(const char * const function)
 	/* kernel_panic doesn't return, but isn't declared that way */
 	__builtin_trap();
 }
-
-/* real, not stubs: kernel_panic needs the interrupt mask and wfi, the stack pointer reads are plain register moves and the exception registers are plain reads and writes */
 
 uint8_t aarch64_get_exception_level(void)
 {
@@ -81,86 +80,45 @@ mem_t tgt_get_stack_pointer(void)
 	return stack_pointer;
 }
 
+/* FP/SIMD traps, for the kernel too, until stage 7: the kernel is soft-float and no thread owns the registers */
 void tgt_initialise(void)
 {
-	aarch64_not_implemented(__func__);
+	tgt_fpu_disable();
 }
 
+/*
+ * The boot code runs at EL1 on the boot stack, and a thread goes to EL0 when the load thread system call returns into
+ * its context, so there is nothing to do here. A thread's context has the interrupts unmasked.
+ */
 void tgt_enter_usermode(void)
 {
-	aarch64_not_implemented(__func__);
+	debug_print(TARGET, "AArch64: EL%d, the first thread starts as the load thread system call returns\n", (int)aarch64_get_exception_level());
 }
 
-return_t tgt_initialise_process(process_t * const)
+/*
+ * A section that is mapped at its own address (the system call API) goes over the kernel-only identity map of RAM that
+ * process_create made first, as on the 32-bit port, where mapping overwrites what is there. Others mustn't clash.
+ */
+return_t tgt_initialise_process(process_t * const process)
 {
-	aarch64_not_implemented(__func__);
-}
-
-return_t tgt_initialise_context(
-		const thread_t * const,
-		tgt_context_t ** const,
-		const mem_t)
-{
-	aarch64_not_implemented(__func__);
-}
-
-void tgt_destroy_context(
-		mem_pool_info_t * const,
-		tgt_context_t * const)
-{
-	aarch64_not_implemented(__func__);
-}
-
-void tgt_prepare_context(
-		tgt_context_t * const,
-		const thread_t * const,
-		const process_t * const)
-{
-	aarch64_not_implemented(__func__);
-}
-
-mem_t tgt_get_context_stack_pointer(const tgt_context_t * const)
-{
-	aarch64_not_implemented(__func__);
-}
-
-mem_t tgt_get_pc(const tgt_context_t * const)
-{
-	aarch64_not_implemented(__func__);
-}
-
-void tgt_load_context(
-		const tgt_context_t * const,
-		tgt_context_t * const)
-{
-	aarch64_not_implemented(__func__);
-}
-
-void tgt_save_context(
-		tgt_context_t * const,
-		const tgt_context_t * const)
-{
-	aarch64_not_implemented(__func__);
-}
-
-mem_t tgt_get_syscall_param(
-		tgt_context_t * const,
-		const uint8_t)
-{
-	aarch64_not_implemented(__func__);
-}
-
-void tgt_set_context_param(
-		tgt_context_t * const,
-		const uint8_t,
-		const mem_t)
-{
-	aarch64_not_implemented(__func__);
-}
-
-void tgt_set_syscall_return(
-		tgt_context_t * const,
-		const mem_t)
-{
-	aarch64_not_implemented(__func__);
+	if (process_is_kernel(process))
+	{
+		return NO_ERROR;
+	}
+	tgt_mem_t segment_info;
+	segment_info.unused = 0;
+	process_set_mem_info(process, &segment_info);
+	return_t result = NO_ERROR;
+	const mem_section_t * section = process_get_first_section(process);
+	while (section && result == NO_ERROR)
+	{
+		if (mem_sec_get_virt_addr(section) == mem_sec_get_real_addr(section))
+		{
+			tgt_unmap_memory(process, section);
+		}
+		debug_print(TARGET, "AArch64: mapping %P to %P\n", mem_sec_get_virt_addr(section), mem_sec_get_real_addr(section));
+		result = tgt_map_memory(process, section);
+		section = mem_sec_get_next(section);
+	}
+	return result;
 }

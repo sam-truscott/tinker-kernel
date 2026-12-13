@@ -11,6 +11,7 @@
 
 #include "kernel_assert.h"
 /* pure helpers, so they are included by path rather than putting the AArch64 headers on the host's include path */
+#include "../../../../archAArch64/src/archAArch64/headers/aarch64_abi.h"
 #include "../../../../archAArch64/src/archAArch64/headers/aarch64_esr.h"
 #include "../../../../archAArch64/src/archAArch64/headers/aarch64_vec.h"
 
@@ -52,6 +53,34 @@ static void test_aarch64_esr_translation_fault(void)
 	kernel_assert("an address size fault isn't a translation fault", !aarch64_esr_is_translation_fault(0x96000003u));
 }
 
+static void test_aarch64_esr_permission_fault(void)
+{
+	kernel_assert("permission fault at level 3", aarch64_esr_is_permission_fault(TEST_ESR_PERMISSION_FAULT));
+	kernel_assert("permission fault at level 1", aarch64_esr_is_permission_fault(0x9200000Du));
+	kernel_assert("a translation fault isn't a permission fault", !aarch64_esr_is_permission_fault(TEST_ESR_TRANSLATION_FAULT));
+	kernel_assert("an access flag fault isn't a permission fault", !aarch64_esr_is_permission_fault(TEST_ESR_ACCESS_FLAG_FAULT));
+	kernel_assert("an alignment fault isn't a permission fault", !aarch64_esr_is_permission_fault(TEST_ESR_ALIGNMENT_FAULT));
+}
+
+static void test_aarch64_syscall_registers(void)
+{
+	kernel_assert("the number is in x8", aarch64_syscall_param_register(0) == 8);
+	kernel_assert("parameter 1 is in x0", aarch64_syscall_param_register(1) == 0);
+	kernel_assert("parameter 7 is in x6", aarch64_syscall_param_register(7) == 6);
+	kernel_assert("no parameter 8", aarch64_syscall_param_register(8) == AARCH64_NO_REGISTER);
+	kernel_assert("no parameter 255", aarch64_syscall_param_register(255) == AARCH64_NO_REGISTER);
+}
+
+static void test_aarch64_user_pstate(void)
+{
+	kernel_assert("a clean state is EL0t", aarch64_pstate_for_user(0) == 0);
+	kernel_assert("the condition flags are kept", aarch64_pstate_for_user(0xF0000000ull) == 0xF0000000ull);
+	kernel_assert("EL1h is refused", aarch64_pstate_for_user(0x5ull) == 0);
+	kernel_assert("masked interrupts are refused", aarch64_pstate_for_user(0x3C0ull) == 0);
+	kernel_assert("AArch32 is refused", aarch64_pstate_for_user(0x10ull) == 0);
+	kernel_assert("only the flags survive a mixed state", aarch64_pstate_for_user(0x600003C5ull) == 0x60000000ull);
+}
+
 /* the vectors are in the architecture's order: each source has sync, IRQ, FIQ then SError */
 static void test_aarch64_vec_index(void)
 {
@@ -71,5 +100,8 @@ void test_aarch64_exceptions(void)
 	test_aarch64_esr_decode();
 	test_aarch64_esr_abort();
 	test_aarch64_esr_translation_fault();
+	test_aarch64_esr_permission_fault();
+	test_aarch64_syscall_registers();
+	test_aarch64_user_pstate();
 	test_aarch64_vec_index();
 }
