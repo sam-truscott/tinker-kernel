@@ -64,18 +64,17 @@ model {
 		        }
 	        }
 	    }
-	    armRaspPi4(NativeExecutableSpec) {
+	    armRaspPi3(NativeExecutableSpec) {
 	    	targetPlatform "tinkerArmAArch64"
 	        binaries.all {
+	            /* there is no boot stub yet (stage 3) so nothing references the kernel: pull it in to check that it links */
 	            linker.args "-lgcc",
+	                 "-Wl,--undefined=kernel_boot",
 	                 "-T",
 	                 projectDir.path + "/src/armRaspPi/resources/linker.ld"
 	        }
 	        sources {
 		        c {
-		            lib project: ':driverSocBcm2835', library: 'driverTimerBcm2835', linkage: 'static'
-		            lib project: ':driverSocBcm2835', library: 'driverSerialBcm2835', linkage: 'static'
-		            lib project: ':driverSocBcm2835', library: 'driverIntcBcm2835', linkage: 'static'
 		            lib project: ':kernel', library: 'kernel', linkage: 'static'
 		            lib project: ':libelf', library: 'libelf', linkage: 'static'
 		            lib project: ':archAArch64', library: 'archAArch64', linkage: 'static'
@@ -83,15 +82,16 @@ model {
 		            lib project: ':base', library: 'base', linkage: 'static'
 		            source {
 		                srcDirs "src/armRaspPi/c"
-		                include "**/bsp_pi4.c"
+		                include "**/bsp_pi3.c"
 		            }
 		        }
-		        asm {
-		        	source {
-		        		srcDirs "src/armRaspPi/asm"
-		        		include "**/boot2.S"
-		        	}
-		        }
+	        }
+	    }
+	    /* not built until it has board support (bsp_pi4.c) and boot code (stage 3) */
+	    armRaspPi4(NativeExecutableSpec) {
+	    	targetPlatform "tinkerArmAArch64"
+	        binaries.all {
+	            buildable = false
 	        }
 	    }
 	}

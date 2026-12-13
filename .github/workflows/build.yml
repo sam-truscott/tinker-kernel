@@ -59,6 +59,12 @@ jobs:
           armRaspPiDebugExecutable armRaspPiReleaseExecutable
           armRaspPi2DebugExecutable armRaspPi2ReleaseExecutable
 
+      # Build only: the AArch64 port doesn't boot yet (the QEMU boot test comes with its boot stub)
+      - name: Build AArch64 kernel (Pi 3, debug and release)
+        run: >-
+          ./gradlew --no-daemon
+          armRaspPi3DebugExecutable armRaspPi3ReleaseExecutable
+
       # The kernel stays soft-float and relies on lazy FPU switching, so only arm_fpu_* may use VFP/NEON
       - name: Kernels are soft-float
         run: scripts/check-kernel-soft-float.sh
