@@ -11,8 +11,6 @@
 
 #include "tgt.h"
 
-/* stage 7: floating point and SIMD */
-
 fp_block_t * tgt_get_fp_block(tgt_context_t * const)
 {
 	aarch64_not_implemented(__func__);

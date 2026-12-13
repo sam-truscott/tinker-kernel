@@ -11,7 +11,7 @@
 
 #include "aarch64.h"
 
-/* Placeholder until the boot stub and console (stage 3) and the devices (stage 8): nothing runs yet. */
+/* Placeholder until there is a boot stub and console (stage 3): nothing runs yet, and a panic here is silent. */
 
 void bsp_initialise(void)
 {

@@ -238,7 +238,7 @@ allprojects {
 	                cCompiler.withArguments { args ->
 	                    args << "-I" + projectDir + "/../archAArch64/src/archAArch64/headers"
 		            args << "-march=armv8-a"
-	                    /* the kernel is soft-float like the 32-bit ones: only arch code may touch the FP/SIMD registers */
+	                    /* soft-float like the 32-bit kernel: only arch code may touch the FP/SIMD registers. Applies to every AArch64 project for now; userland (stage 9) has to opt out */
 	                    args << "-mgeneral-regs-only"
 	                    /* no MMU yet, so unaligned accesses fault */
 	                    args << "-mstrict-align"

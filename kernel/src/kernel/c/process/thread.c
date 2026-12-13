@@ -181,7 +181,7 @@ void thread_save_context(
 void thread_set_context_param(
 		thread_t * const thread,
 		const uint8_t index,
-		const uint32_t parameter)
+		const mem_t parameter)
 {
 	kernel_assert("thread is null", thread != NULL);
 	tgt_set_context_param(thread->context, index, parameter);

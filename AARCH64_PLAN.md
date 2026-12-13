@@ -1,6 +1,6 @@
 # AArch64 port plan
 
-Branch for the plan: `docs/aarch64-plan`. Status: planning only, no AArch64 code written yet. `armRaspPi2DebugExecutable` builds; AArch64 / `armRaspPi4` does not.
+Status: stage 1 is done on `feature/aarch64-stage1`: `archAArch64` is a skeleton whose `tgt_*` functions are stubs that panic, and the AArch64 libraries and a placeholder `armRaspPi3` kernel build. Nothing boots or runs, and AArch64 system calls do not work (see the stage 1 notes). `armRaspPi4` is declared but not buildable.
 
 ## Where things stand (reviewed 2026-12-13)
 
@@ -48,10 +48,13 @@ Each stage is one small PR and builds on master; the 32-bit targets and host tes
 - Delete the stale sources, then create the `aarch64_*` files from the current `archArm` ones as a skeleton that is allowed to be incomplete (renamed files, types, macros and guards); stub the `tgt_*` contract so the library links.
 - Finish the wiring: `assembler` plugin and asm source set (asm files renamed to `.S` for the preprocessor), kernel compile flags (`-mgeneral-regs-only`, `-mstrict-align`), `gcc/build.gradle` AArch64 steps pointing at `archAArch64`, `bspRaspberryPi` `armRaspPi4`/`armRaspPi3` component declared.
 - Fix the CLAUDE.md and README statements about the wiring that are out of date.
+- As shipped: `gcc/build.gradle` already had no `archArm` references for AArch64 (nothing to change), and there are no asm files yet (the skeleton needs none), so the `assembler` plugin is applied but no `.S` exists until stage 3.
 - Done when `archAArch64` and the kernel compile for `tinkerArmAArch64` warning-free in debug and release, Pi 1, Pi 2 and host builds are unchanged, and nothing runs yet.
+- Known and accepted: the syscall parameters (`TINKER_API_CALL_7`, `tgt_get_syscall_param`) are still `uint32_t`, so the `(mem_t)` pointer casts that stage 1 added to `api` and `kernel` compile on AArch64 but truncate pointers to 32 bits. This is only acceptable because stage 2 widens the parameter types and the AArch64 `TINKER_API_CALL_7` traps, so no system call can run. AArch64 system calls do not work until stages 2 and 6.
+- Also deferred: the BCM2835 serial driver isn't built for AArch64 until it is 64-bit clean (stage 3); `armRaspPi3` links with `-Wl,--undefined=kernel_boot` until there is a boot stub (stage 3); `scripts/check-kernel-soft-float.sh` is extended for AArch64 in stage 7.
 
 ### Stage 2 - 64-bit core audit
-- Make `mem_t`, `tgt_mem.h` and the context types 64-bit for AArch64; walk `kernel`, `api`, `base`, loader and `libelf` use for 32-bit assumptions and fix them (`uint32_t`/`int32_t` used for addresses, sizes or syscall parameters, pointer casts, `%x`, ELF class handling for AArch64 executables). Each fix must leave the Pi 1/Pi 2 behaviour unchanged.
+- Make the syscall parameters (`TINKER_API_CALL_7`, `tgt_get_syscall_param`, `tgt_set_syscall_return`) 64-bit first: stage 1 left them `uint32_t`, so pointers truncate on AArch64 until then. Make `mem_t`, `tgt_mem.h` and the context types 64-bit for AArch64; walk `kernel`, `api`, `base`, loader and `libelf` use for 32-bit assumptions and fix them (`uint32_t`/`int32_t` used for addresses, sizes or syscall parameters, pointer casts, `%x`, ELF class handling for AArch64 executables). Each fix must leave the Pi 1/Pi 2 behaviour unchanged.
 - Use the host test driver (already 64-bit) to cover each fix; add tests for the ones it doesn't.
 - Done when the kernel and libelf build for AArch64 with no 32-bit pointer truncation, the loader accepts a 64-bit ELF, and host plus Pi 1/Pi 2 results are unchanged.
 

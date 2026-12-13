@@ -11,8 +11,6 @@
 
 #include "tgt.h"
 
-/* stage 5: the MMU */
-
 tgt_pg_tbl_t * tgt_initialise_page_table(mem_pool_info_t * const)
 {
 	aarch64_not_implemented(__func__);

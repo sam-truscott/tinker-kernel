@@ -110,7 +110,7 @@ return_t tinker_map_mempry(
 void * tinker_sbrk(int32_t increment)
 {
 	void * previous = (void*)-1;
-	if (TINKER_API_CALL_2(SYSCALL_SBRK, (mem_t)increment, (mem_t)&previous) != NO_ERROR)
+	if (TINKER_API_CALL_2(SYSCALL_SBRK, (uint32_t)increment, (mem_t)&previous) != NO_ERROR)
 	{
 		previous = (void*)-1;
 	}

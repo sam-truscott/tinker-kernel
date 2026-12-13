@@ -57,8 +57,8 @@ task installTinkerArm (type:Exec, dependsOn: [
         rootProject.ext.toolchainRoot
 }
 
-/* The same for the aarch64-elf toolchain (one platform, no multilibs). The AArch64 port doesn't
-   build yet, so this can't complete until it does. */
+/* The same for the aarch64-elf toolchain (one platform, no multilibs). It completes, but the AArch64
+   port is a skeleton, so the runtime it installs can't run yet. */
 task installTinkerAArch64 (type:Exec, dependsOn: [
     ':api:apiTinkerArmAArch64DebugStaticLibrary',
     ':archAArch64:archAArch64DebugStaticLibrary',

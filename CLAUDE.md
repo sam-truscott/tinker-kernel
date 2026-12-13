@@ -27,9 +27,9 @@ Output lands in `<project>/build/exe/...`. `utilBuilder` is a separate Gradle bu
 - `build.gradle` – shared compiler flags, build types (debug/release), toolchains and platforms: `tinkerArm6` (ARMv6, ARM1176), `tinkerArm7` (ARMv7-a, soft-float), `tinkerArmAArch64` (ARMv8-a, aarch64-elf, `-mgeneral-regs-only -mstrict-align`), and `tinkerLocal` (host gcc, for unit tests). `settings.gradle` lists subprojects.
 - `kernel/` – arch/board-independent core: `process`, `scheduler`, `memory` (dlmalloc mspaces), `objects` (pipes, semaphores, shm, timers, registry), `interrupts`, `syscall`, `loader` (ELF), `shell`, `console`, `time`, `utils`. Also builds the `kernelTests` library (unit tests run at init on target).
 - `api/`, `base/` – userland-facing syscall API and shared base types/headers.
-- `archArm/` – 32-bit ARM support. `archAArch64/` – the AArch64 port, so far a skeleton: `aarch64_*` files (and the `tgt_mem.h`/`tgt_io.h` the kernel includes) where every `tgt_*` function in `tgt.h` is a stub that panics through `aarch64_not_implemented`, bar the interrupt mask, `wfi` and stack/frame pointer helpers; `mem_t` is 64-bit. It shares no code with `archArm`. See `AARCH64_PLAN.md` for the stages.
+- `archArm/` – 32-bit ARM support. `archAArch64/` – the AArch64 port, so far a skeleton of `aarch64_*` stubs (every `tgt_*` function panics via `aarch64_not_implemented`, bar a few helpers) with a 64-bit `mem_t` and nothing shared with `archArm`; see `AARCH64_PLAN.md`.
 - `bspRaspberryPi/` – Pi boot asm (`boot.S` Pi1, `boot2.S` Pi2), `bsp_pi.c`/`bsp_pi2.c`, shared `linker.ld`. `armRaspPi3` (`bsp_pi3.c`, a placeholder with no boot code, linker script still the 32-bit one) links the AArch64 libraries; `armRaspPi4` is declared but not buildable.
-- `driverSocBcm2835/` – timer, serial, intc drivers (shared by all Pi targets).
+- `driverSocBcm2835/` – timer, serial, intc drivers (shared by the Pi 1 and Pi 2 targets; the AArch64 BSP doesn't use them yet).
 - `libelf/` (third-party ISC), `elfLoaderTest/`, `elfNewlibTest/` – ELF parsing and test userland programs.
 - `hostTestDriver/` – runs the unit tests on the host.
 - `binutils/`, `gcc/`, `newlib/`, `gdb/` – tasks that download/build the cross toolchains.

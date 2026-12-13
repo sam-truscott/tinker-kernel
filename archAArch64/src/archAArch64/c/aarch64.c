@@ -21,7 +21,7 @@ void aarch64_not_implemented(const char * const function)
 	__builtin_trap();
 }
 
-/* kernel_panic needs these two to work, so they are real */
+/* real, not stubs: kernel_panic needs the interrupt mask and wfi, and the stack pointer reads are plain register moves */
 
 void tgt_disable_external_interrupts(void)
 {
@@ -47,8 +47,6 @@ mem_t tgt_get_stack_pointer(void)
 	return stack_pointer;
 }
 
-/* stage 3 and 6: initialisation, processes and threads */
-
 void tgt_initialise(void)
 {
 	aarch64_not_implemented(__func__);
@@ -65,7 +63,7 @@ return_t tgt_initialise_process(process_t * const)
 }
 
 return_t tgt_initialise_context(
-		const thread_t *,
+		const thread_t * const,
 		tgt_context_t ** const,
 		const mem_t)
 {

@@ -11,8 +11,6 @@
 
 #include "tgt.h"
 
-/* stage 4: the exception vectors */
-
 mem_t tgt_get_vector_page(void)
 {
 	aarch64_not_implemented(__func__);
