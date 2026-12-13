@@ -21,13 +21,40 @@ void aarch64_not_implemented(const char * const function)
 	__builtin_trap();
 }
 
-/* real, not stubs: kernel_panic needs the interrupt mask and wfi, and the stack pointer reads are plain register moves */
+/* real, not stubs: kernel_panic needs the interrupt mask and wfi, the stack pointer reads are plain register moves and the exception registers are plain reads and writes */
 
 uint8_t aarch64_get_exception_level(void)
 {
 	mem_t current_el;
 	asm volatile("mrs %[el], CurrentEL" : [el]"=r" (current_el));
 	return (uint8_t)(current_el >> 2);
+}
+
+uint32_t aarch64_get_daif(void)
+{
+	mem_t daif;
+	asm volatile("mrs %[daif], daif" : [daif]"=r" (daif));
+	return (uint32_t)daif;
+}
+
+uint32_t aarch64_get_esr(void)
+{
+	mem_t esr;
+	asm volatile("mrs %[esr], esr_el1" : [esr]"=r" (esr));
+	return (uint32_t)esr;
+}
+
+mem_t aarch64_get_far(void)
+{
+	mem_t far;
+	asm volatile("mrs %[far], far_el1" : [far]"=r" (far));
+	return far;
+}
+
+/* the isb makes sure the next exception uses the new table */
+void aarch64_set_vector_base(const mem_t vector_base)
+{
+	asm volatile("msr vbar_el1, %[base]\n\tisb" : : [base]"r" (vector_base) : "memory");
 }
 
 void tgt_disable_external_interrupts(void)

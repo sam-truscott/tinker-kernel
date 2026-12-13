@@ -69,6 +69,10 @@ allprojects {
                         "-DDEBUG_VALUE=0x0"
                         //"-DDEBUG_VALUE=0xFFFFFFFFu"
 		    linker.args  "-static"        /* always static - no linking */
+		    /* the AArch64 exception self-test (bsp_aarch64.c) is on in debug builds, and in release builds given -PexceptionSelfTest */
+		    if (targetPlatform.name == "tinkerArmAArch64" && (buildType == buildTypes.debug || (project.hasProperty("exceptionSelfTest") && project.findProperty("exceptionSelfTest") != "false"))) {
+		        cCompiler.args "-DAARCH64_EXCEPTION_SELFTEST"
+		    }
 		    if (buildType == buildTypes.debug) {
 		        cCompiler.args "-O0",     /* no optimisation */
 		            "-g",
