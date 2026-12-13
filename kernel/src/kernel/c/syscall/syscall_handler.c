@@ -155,7 +155,7 @@ static return_t syscall_create_process(
 			handler->process_list,
 			image,
 			MAIN_THREAD_NAME,
-			(thread_entry_point*) tgt_get_syscall_param(context, 2),
+			(thread_entry_point*)(mem_t)tgt_get_syscall_param(context, 2),
 			(const uint8_t) tgt_get_syscall_param(context, 3),
 			meminfo,
 			(uint32_t) tgt_get_syscall_param(context, 5),
@@ -182,7 +182,7 @@ static return_t syscall_create_thread(
 	const return_t ret = proc_create_thread(
 			process,
 			name,
-			(thread_entry_point*) tgt_get_syscall_param(context, 2),
+			(thread_entry_point*)(mem_t)tgt_get_syscall_param(context, 2),
 			(const uint8_t) tgt_get_syscall_param(context, 3),
 			(const uint32_t) tgt_get_syscall_param(context, 4),
 			(uint32_t) tgt_get_syscall_param(context, 5),
@@ -565,8 +565,8 @@ static return_t syscall_create_timer(
 			(const priority_t) tgt_get_syscall_param(context, 2),
 			(const uint32_t) tgt_get_syscall_param(context, 3),
 			(const uint32_t) tgt_get_syscall_param(context, 4),
-			(tinker_timer_callback_t*) tgt_get_syscall_param(context, 5),
-			(void*) tgt_get_syscall_param(context, 6));
+			(tinker_timer_callback_t*)(mem_t)tgt_get_syscall_param(context, 5),
+			(void*)(mem_t)tgt_get_syscall_param(context, 6));
 }
 
 static return_t syscall_destroy_shm(

@@ -92,8 +92,8 @@ static void obj_timer_timeout(
 			debug_print(TIMER, "Timer: Resuming waiting thread\n", timer->alarm_id, alarm_id);
 		}
 		sch_notify_resume_thread(timer->scheduler, timer->callback_thread);
-		thread_set_context_param(timer->callback_thread, 0, (uint32_t)timer->callback);
-		thread_set_context_param(timer->callback_thread, 1, (uint32_t)timer->parameter);
+		thread_set_context_param(timer->callback_thread, 0, (mem_t)timer->callback);
+		thread_set_context_param(timer->callback_thread, 1, (mem_t)timer->parameter);
 		/* the alarm manager has already removed the alarm */
 		timer->callback = NULL;
 	}

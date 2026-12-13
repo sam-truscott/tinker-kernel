@@ -18,10 +18,10 @@ return_t tinker_shm_create(
 {
 	return TINKER_API_CALL_5(
 			SYSCALL_CREATE_SHM,
-			(uint32_t)shm,
-			(uint32_t)name,
+			(mem_t)shm,
+			(mem_t)name,
 			(uint32_t)size,
-			(uint32_t)addr,
+			(mem_t)addr,
 			(uint32_t)access);
 }
 
@@ -29,10 +29,10 @@ return_t tinker_shm_open(tinker_shm_t * shm, char * name, uint32_t size, void** 
 {
 	return TINKER_API_CALL_4(
 			SYSCALL_OPEN_SHM,
-			(uint32_t)shm,
-			(uint32_t)name,
+			(mem_t)shm,
+			(mem_t)name,
 			(uint32_t)size,
-			(uint32_t)addr);
+			(mem_t)addr);
 }
 
 return_t tinker_shm_destroy(tinker_shm_t shm)

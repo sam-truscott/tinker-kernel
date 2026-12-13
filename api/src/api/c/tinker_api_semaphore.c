@@ -17,8 +17,8 @@ return_t tinker_sem_create(
 {
 	return TINKER_API_CALL_4(
 			SYSCALL_CREATE_SEMAPHORE,
-			(uint32_t)semaphore,
-			(uint32_t)name,
+			(mem_t)semaphore,
+			(mem_t)name,
 			(uint32_t) initial_count,
 			(uint32_t)access);
 }
@@ -27,8 +27,8 @@ return_t tinker_sem_open(tinker_sem_t * semaphore, char * name)
 {
 	return TINKER_API_CALL_2(
 			SYSCALL_OPEN_SEMAPHORE,
-			(uint32_t)semaphore,
-			(uint32_t)name);
+			(mem_t)semaphore,
+			(mem_t)name);
 }
 
 return_t tinker_sem_get(tinker_sem_t semaphore)

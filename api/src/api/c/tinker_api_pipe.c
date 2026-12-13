@@ -21,8 +21,8 @@ return_t tinker_create_pipe(
 {
 	return TINKER_API_CALL_6(
 			SYSCALL_CREATE_PIPE,
-			(uint32_t)pipe,
-			(uint32_t)name,
+			(mem_t)pipe,
+			(mem_t)name,
 			direction,
 			message_size,
 			messages,
@@ -41,8 +41,8 @@ return_t tinker_open_pipe(
 	{
 		result = TINKER_API_CALL_5(
 			SYSCALL_OPEN_PIPE,
-			(uint32_t)pipe,
-			(uint32_t)name,
+			(mem_t)pipe,
+			(mem_t)name,
 			direction,
 			message_size,
 			messages);
@@ -78,7 +78,7 @@ return_t tinker_send_message(
 				SYSCALL_SEND_MESSAGE,
 				(uint32_t)pipe,
 				send_kend,
-				(uint32_t)message,
+				(mem_t)message,
 				(uint32_t)message_size,
 				block);
 	}
@@ -95,8 +95,8 @@ return_t tinker_receive_message(
 	return TINKER_API_CALL_5(
 			SYSCALL_RECEIVE_MESSAGE,
 			(uint32_t)pipe,
-			(uint32_t)message,
-			(uint32_t)message_size,
+			(mem_t)message,
+			(mem_t)message_size,
 			max_size,
 			block);
 }

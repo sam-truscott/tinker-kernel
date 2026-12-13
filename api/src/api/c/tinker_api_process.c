@@ -34,12 +34,12 @@ return_t tinker_create_process(
 {
 	return TINKER_API_CALL_6(
 			SYSCALL_CREATE_PROCESS,
-			(uint32_t)image_name,
-			(uint32_t)entry,
+			(mem_t)image_name,
+			(mem_t)entry,
 			(uint32_t)priority,
-			(uint32_t)meminfo,
+			(mem_t)meminfo,
 			flags,
-			(uint32_t)process);
+			(mem_t)process);
 }
 
 return_t tinker_create_thread(
@@ -52,19 +52,19 @@ return_t tinker_create_thread(
 {
 	return TINKER_API_CALL_6(
 			SYSCALL_CREATE_THREAD,
-			(uint32_t)thread_name,
-			(uint32_t)entry,
+			(mem_t)thread_name,
+			(mem_t)entry,
 			(uint32_t)priority,
 			stack,
 			flags,
-			(uint32_t)thread);
+			(mem_t)thread);
 }
 
 return_t tinker_get_thread_object(tinker_thread_t * thread)
 {
 	return TINKER_API_CALL_1(
 			SYSCALL_THREAD_OBJECT,
-			(uint32_t)thread);
+			(mem_t)thread);
 }
 
 return_t tinker_get_thread_priority(
@@ -74,7 +74,7 @@ return_t tinker_get_thread_priority(
 	return TINKER_API_CALL_2(
 			SYSCALL_THREAD_PRIORITY,
 			(uint32_t)thread,
-			(uint32_t)priority);
+			(mem_t)priority);
 }
 
 void tinker_thread_wait(void)
@@ -89,7 +89,7 @@ return_t tinker_exit_thread(void)
 
 void tinker_debug(const char * const str, int len)
 {
-	TINKER_API_CALL_2(SYSCALL_DEBUG, (uint32_t)str, len);
+	TINKER_API_CALL_2(SYSCALL_DEBUG, (mem_t)str, len);
 }
 
 void tinker_wait_for_interrupt(void)
@@ -104,13 +104,13 @@ return_t tinker_map_mempry(
 		tinker_privilege_t access,
 		void ** virtual)
 {
-	return TINKER_API_CALL_5(SYSCALL_MMAP, (uint32_t)real, size, type, access, (uint32_t)virtual);
+	return TINKER_API_CALL_5(SYSCALL_MMAP, (mem_t)real, size, type, access, (mem_t)virtual);
 }
 
 void * tinker_sbrk(int32_t increment)
 {
 	void * previous = (void*)-1;
-	if (TINKER_API_CALL_2(SYSCALL_SBRK, (uint32_t)increment, (uint32_t)&previous) != NO_ERROR)
+	if (TINKER_API_CALL_2(SYSCALL_SBRK, (mem_t)increment, (mem_t)&previous) != NO_ERROR)
 	{
 		previous = (void*)-1;
 	}
@@ -124,12 +124,12 @@ return_t tinker_load_elf(
 		uint8_t priority,
 		uint32_t flags)
 {
-	return TINKER_API_CALL_5(SYSCALL_LOAD_ELF, (uint32_t)elf_data, elf_length, (uint32_t)image, priority, flags);
+	return TINKER_API_CALL_5(SYSCALL_LOAD_ELF, (mem_t)elf_data, elf_length, (mem_t)image, priority, flags);
 }
 
 int32_t tinker_get_pid(void)
 {
 	int32_t pid = -1;
-	TINKER_API_CALL_1(SYSCALL_GET_PID, (uint32_t)&pid);
+	TINKER_API_CALL_1(SYSCALL_GET_PID, (mem_t)&pid);
 	return pid;
 }

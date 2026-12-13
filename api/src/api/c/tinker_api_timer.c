@@ -18,12 +18,12 @@ return_t tinker_timer_create(
 {
 	return TINKER_API_CALL_6(
 			SYSCALL_CREATE_TIMER,
-			(uint32_t)timer,
+			(mem_t)timer,
 			(uint32_t)priority,
 			(uint32_t)timeout->seconds,
 			(uint32_t)timeout->nanoseconds,
-			(uint32_t)callback,
-			(uint32_t)data);
+			(mem_t)callback,
+			(mem_t)data);
 }
 
 return_t tinker_timer_cancel(tinker_timer_t timer)

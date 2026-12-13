@@ -427,8 +427,8 @@ return_t process_create(
 			new_proc,
 			mem_sec_create(
 				new_proc->private_pool,
-				(const uint32_t)api,
-				(const uint32_t)api,
+				(const mem_t)api,
+				(const mem_t)api,
 				(const uint32_t)(eapi - api),
 				MMU_RANDOM_ACCESS_MEMORY,
 				MMU_ALL_ACCESS,
