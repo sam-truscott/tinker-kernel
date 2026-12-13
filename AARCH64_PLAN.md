@@ -1,0 +1,107 @@
+# AArch64 port plan
+
+Branch for the plan: `docs/aarch64-plan`. Status: planning only, no AArch64 code written yet. `armRaspPi2DebugExecutable` builds; AArch64 / `armRaspPi4` does not.
+
+## Where things stand (reviewed 2026-12-13)
+
+`archAArch64/` is a copy of `archArm/` taken on 2026-12-02 (last touched 2026-12-04 for the platform rename). Since then `archArm` has had 8+ commits and the copy has none of them:
+
+- Memory permissions work: exception vectors moved to a kernel-only page at `0xFFFF0000`, nothing mapped below the kernel, XN/PXN on user and data pages, and `tgt_get_vector_page`.
+- Device memory attributes (`headers/mmu/arm_mmu_memory.h`), the BCM2835 timer/intc hardening and their host tests.
+- Floating point / SIMD: `arm_fpu.c`, `arm_context.h` (`arm_thread_context_t` = frame + `fp_block_t`), the `tgt_fpu_*` and `tgt_get_fp_block` interface, lazy switching and the soft-float kernel check.
+- FIQ is kept masked while the kernel runs.
+- Allocation failures in `arm_map_memory` and friends unwind cleanly.
+
+The kernel-facing contract (`base/.../tgt.h`) therefore has more functions than the AArch64 copy implements. `arm_syscall.c` and `arm.h` are the only files still byte-identical to `archArm`, and the rest of the copy is stale or 32-bit-only code that was never compiled.
+
+Decision: do not patch the copy. Delete the sources in `archAArch64` and rebuild each file from the current `archArm` equivalent, rewriting it for AArch64 under `aarch64_*` names (see decision 8). Sharing code between the two arch libraries is a later question, not part of this port.
+
+### Corrections to the earlier plan
+
+- Build wiring is mostly done already: the platform is `tinkerArmAArch64` with `architecture "aarch64"`, its include paths point at `archAArch64` and `headers/arm8`, and there is no `-D__arm__` or `-marm` on that target (CLAUDE.md still says there is, fix it in stage 1). Still missing: the `assembler` plugin and an asm source set in `archAArch64/build.gradle`, `-mgeneral-regs-only` (and `-mstrict-align` until the MMU is on), the `gcc/build.gradle` AArch64 steps (still reference `archArm`), and `bsp_pi4.c`.
+- `mem_t` is already 64-bit in `hostTestDriver` (host tests run the kernel with `uint64_t` `mem_t`), so the core is not wholly 32-bit. The audit is for the remaining `(uint32_t)` and `(mem_t)` casts (about 70 and 45 in `kernel/src`, rough count), `%x` formats and the 32-bit syscall parameter passing.
+- "Reuse `driverSocBcm2835` with a different base" is too simple for the Pi 4: the BCM2711 base is `0xFE000000`, and interrupts normally go through a GIC-400 rather than the BCM2835 interrupt controller (verify against the datasheet before relying on it). The Pi 3 (BCM2837) keeps the Pi 2 peripherals at `0x3F000000`, so QEMU `raspi3b` is a cheaper first boot target (see decisions).
+- The old plan's vector and context findings stand, but the vector design must now match the high, kernel-only vector page and the `arm_thread_context_t` layout (frame plus FP block).
+
+## Decisions
+
+Agreed 2026-12-13 unless marked open.
+
+1. First boot target: QEMU `raspi3b` (AArch64, Pi 2 peripherals) before the Pi 4 proper, because it can be tested in place. Check `raspi4b` in QEMU 10.0 too, since its peripheral coverage is thinner.
+2. Exception levels: kernel at EL1, every process at EL0 with its own `TTBR0` and a kernel-only `TTBR1`; the boot stub drops from EL2 to EL1. On 32-bit ARM the kernel process runs at user level with privilege decided by the kernel, so keep that model rather than running kernel threads at EL1.
+3. Word size: `mem_t` is set per arch, so it is `uint64_t` for AArch64 and unchanged for the 32-bit ports. Code that casts to or uses `uint32_t`/`int32_t` for addresses or sizes is fixed (to `mem_t` or `size_t`), not worked around.
+4. MMU geometry: 4 KB granule, 39-bit VA (3 levels), 2 MB blocks plus 4 KB pages, `MAIR_EL1` with one device and one normal attribute.
+5. Syscall ABI: `svc #0`, number in `x8`, arguments `x0`-`x5`, result in `x0` (libtinker, `api` and the kernel agree on it).
+6. FP/SIMD: same policy as 32-bit. Kernel built `-mgeneral-regs-only`; user FP/SIMD trapped through `CPACR_EL1.FPEN` and switched lazily with `fp_owner`.
+7. Timer: keep the BCM2835 system timer for now. The driver and its host tests already exist and are shared with Pi 1/2, it is memory mapped (no new system register code), and it is emulated by QEMU `raspi3b`. The ARM generic timer (`CNTP_*_EL0`) is per core and its interrupts route through the Pi 3's ARM local peripherals, so it adds a second interrupt path for no gain until multicore. Revisit the generic timer with multicore or if the Pi 4 needs it.
+8. Naming: the AArch64 implementation uses `aarch64_*` for files, functions, types and macros, and `AARCH64_*` for include guards and defines (for example `aarch64_mmu.c`, `aarch64_vec.h`, `aarch64_thread_context_t`). The kernel-facing `tgt_*` interface is unchanged. The BSP includes the `aarch64_*` headers directly.
+
+## Stages
+
+Each stage is one small PR and builds on master; the 32-bit targets and host tests must stay green in every stage.
+
+### Stage 0 - Agree the decisions
+- Settle the list above and record the answers in this file.
+- Done: all eight decisions are agreed. No code.
+
+### Stage 1 - Reset `archAArch64` and finish the build wiring
+- Delete the stale sources, then create the `aarch64_*` files from the current `archArm` ones as a skeleton that is allowed to be incomplete (renamed files, types, macros and guards); stub the `tgt_*` contract so the library links.
+- Finish the wiring: `assembler` plugin and asm source set (asm files renamed to `.S` for the preprocessor), kernel compile flags (`-mgeneral-regs-only`, `-mstrict-align`), `gcc/build.gradle` AArch64 steps pointing at `archAArch64`, `bspRaspberryPi` `armRaspPi4`/`armRaspPi3` component declared.
+- Fix the CLAUDE.md and README statements about the wiring that are out of date.
+- Done when `archAArch64` and the kernel compile for `tinkerArmAArch64` warning-free in debug and release, Pi 1, Pi 2 and host builds are unchanged, and nothing runs yet.
+
+### Stage 2 - 64-bit core audit
+- Make `mem_t`, `tgt_mem.h` and the context types 64-bit for AArch64; walk `kernel`, `api`, `base`, loader and `libelf` use for 32-bit assumptions and fix them (`uint32_t`/`int32_t` used for addresses, sizes or syscall parameters, pointer casts, `%x`, ELF class handling for AArch64 executables). Each fix must leave the Pi 1/Pi 2 behaviour unchanged.
+- Use the host test driver (already 64-bit) to cover each fix; add tests for the ones it doesn't.
+- Done when the kernel and libelf build for AArch64 with no 32-bit pointer truncation, the loader accepts a 64-bit ELF, and host plus Pi 1/Pi 2 results are unchanged.
+
+### Stage 3 - Boot stub, linker script and a console
+- Boot asm (park secondary cores, EL2 to EL1 drop, stacks, zero `.bss`), a linker script for 64-bit, `bsp_pi3.c`/`bsp_pi4.c` with the early UART, and `kernel.img` packaging.
+- Interrupts masked, MMU and caches off, `-mstrict-align` on.
+- Done when the kernel prints a banner on QEMU `raspi3b` and stops at the first missing `tgt_*` function.
+
+### Stage 4 - Exceptions and vectors
+- 16-entry vector table (sync, IRQ, FIQ, SError for each of current EL SP0/SPx, lower EL A64/A32), `VBAR_EL1`, exception class decode from `ESR_EL1` (SVC, instruction and data abort, FP trap), `FAR_EL1`.
+- Context frame: `x0`-`x30`, `SP_EL0`, `ELR_EL1`, `SPSR_EL1`, wrapped in an `aarch64_thread_context_t` (the equivalent of `arm_thread_context_t`) that carries the `fp_block_t`; context pointer passed in `x0` from the asm stub.
+- FIQ masked and asserted, SError handling decided, and unhandled kernel exceptions panic rather than being treated as user faults.
+- Done when a deliberate SVC, undefined instruction and data abort are each caught and reported on QEMU.
+
+### Stage 5 - MMU rewrite
+- Long-descriptor tables with the existing `mem_section`/`tgt_map_memory` interface: attribute mapping modelled on `arm_mmu_memory.h` as `aarch64_mmu_memory.h` (device and normal), AP/UXN/PXN permissions matching the 32-bit permission model, `TTBR0` per process, `TTBR1` for the kernel and vector page, `TCR_EL1`, `MAIR_EL1`, TLB invalidation (`TLBI`, `DSB`, `ISB`).
+- Table allocation from the kernel pools with the same unwind-on-failure behaviour as `arm_map_memory` (`aarch64_map_memory`); no 4 GB wraparound check equivalent needed, but check the range against the VA size.
+- Pure helpers (attribute and descriptor building) get host tests like `test_arm_mmu_memory.c` (`test_aarch64_mmu_memory.c`).
+- Done when the kernel runs from mapped memory with the MMU on, caches still off, vectors at the kernel-only high page and low memory unmapped, on QEMU.
+
+### Stage 6 - Threads, syscalls and user mode
+- The remaining `tgt_*` functions: context init/prepare/load/save/destroy, `tgt_enter_usermode` (`eret` to EL0), syscall parameter and return handling, stack pointer/PC/frame pointer helpers, `tgt_wait_for_interrupt`, `tgt_get_vector_page`.
+- Done when the kernel schedules its own threads and takes timer interrupts on QEMU with the unit tests that run at init passing.
+
+### Stage 7 - FP/SIMD
+- `CPACR_EL1.FPEN` trap and enable, lazy per-thread switching with `fp_owner`, `fp_block_t` for `v0`-`v31` plus `FPCR`/`FPSR`, zeroing on ownership change as on 32-bit.
+- Extend `scripts/check-kernel-soft-float.sh` to AArch64 (no vector registers in the kernel).
+- Done when an FP test app switches correctly between two threads on QEMU and the kernel check passes. Until this stage, FP use in user code aborts the process rather than being silently wrong.
+
+### Stage 8 - Interrupt controller and timer
+- Wire the BCM2835 timer, UART and interrupt controller (Pi 3 / QEMU first); for the Pi 4 decide GIC-400 versus the legacy controller and add a driver (new `driverSoc...` project or a `bcm2711` variant), plus the `0xFE000000` base.
+- Peripherals mapped as device memory through stage 5; mapping failures are asserts.
+- Done when scheduling with timer alarms works on QEMU `raspi3b`, and `raspi4b` boots if QEMU supports it.
+
+### Stage 9 - Userland for AArch64
+- `crt0`/libtinker for AArch64, get `installTinkerAArch64` to run (and add it to the Dockerfile's aarch64-elf stage), build `elfLoaderTest` and the newlib hello world for `tinkerArmAArch64`.
+- Done when the userland hello world runs on QEMU from `kernel.img`.
+
+### Stage 10 - CI, docs and real hardware
+- `scripts/qemu-boot-test.sh` and `.github/workflows/build.yml`: add `qemu-system-aarch64` boot and exit tests (debug and release), and build the AArch64 kernel as a required check.
+- README: AArch64 section and the tracked issues (device memory attributes, vectors at 0, `-mgeneral-regs-only`, `Pi 4` status); remove the "does not build" notes; update CLAUDE.md.
+- Real Pi 3/4 tests are the user's; list what is untested (caches, EL2 drop on real firmware, GIC) rather than claiming it.
+
+## Order and dependencies
+
+- 1 and 2 are the gate for everything else; stage 0 comes first.
+- 3 needs 1; 4 needs 3; 5 needs 4; 6 needs 5; 7 and 8 need 6; 9 needs 6 and 8; 10 trails each stage (add the CI boot check as soon as stage 3 boots).
+- Stage 2 (audit) can run alongside stage 3 if kept to separate files.
+- Release builds get checked in every stage; optimisation-sensitive failures have happened on the Pi before.
+
+## Environment notes
+- Work in WSL (Debian, `~/git/tinker-kernel`); toolchain `bin` dirs are on `PATH` via `~/.profile`; use `wsl -d Debian -- bash -lc './gradlew ...'`.
+- QEMU in the Debian environment is 10.0.13 and `qemu-system-aarch64` is installed.
