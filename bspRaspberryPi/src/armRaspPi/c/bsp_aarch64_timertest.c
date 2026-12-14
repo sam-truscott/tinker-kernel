@@ -11,6 +11,7 @@
 #if defined (AARCH64_EXCEPTION_SELFTEST)
 
 #include "aarch64_fpu.h"
+#include "bsp_aarch64.h"
 #include "config.h"
 #include "kernel_assert.h"
 #include "console/print_out.h"
@@ -31,8 +32,8 @@
  * It reports on the console and stops the workers.
  */
 
-#define TIMERTEST_MONITOR_PRIORITY 4
-#define TIMERTEST_WORKER_PRIORITY 2
+#define TIMERTEST_MONITOR_PRIORITY (BSP_AARCH64_SELFTEST_PRIORITY + 4)
+#define TIMERTEST_WORKER_PRIORITY (BSP_AARCH64_SELFTEST_PRIORITY + 2)
 #define TIMERTEST_STACK 0x2000
 
 #define TIMERTEST_WORKERS 2u

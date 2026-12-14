@@ -5,15 +5,17 @@ model {
         elfLoaderTest(NativeExecutableSpec) {
             targetPlatform "tinkerArm6"
             targetPlatform "tinkerArm7"
+            targetPlatform "tinkerArmAArch64"
             binaries.all {
                 linker.args "-lgcc",
                      "-T",
                      projectDir.path + "/src/elfLoaderTest/resources/linker.ld"
-            }
-            sources {
-                c {
-                    lib project: ':api', library: 'api', linkage: 'static'
-                    lib project: ':base', library: 'base', linkage: 'static'
+                /* the arch library of the target's architecture, after the API that calls into it (link order) */
+                lib project: ':api', library: 'api', linkage: 'static'
+                lib project: ':base', library: 'base', linkage: 'static'
+                if (targetPlatform.name == "tinkerArmAArch64") {
+                    lib project: ':archAArch64', library: 'archAArch64', linkage: 'static'
+                } else {
                     lib project: ':archArm', library: 'archArm', linkage: 'static'
                 }
             }

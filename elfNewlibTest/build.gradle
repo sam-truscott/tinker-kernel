@@ -40,5 +40,27 @@ model {
                 }
             }
         }
+        /* The AArch64 build of the same source: hardware floating point, the only kind aarch64-elf has (its single lp64
+           multilib of newlib, libgcc and libtinker, which installTinkerAArch64 installs). The -march with +fp+simd is
+           what lets this app, unlike the kernel and its libraries, use the FP/SIMD registers (see the root build.gradle).
+           4KB pages in the ELF: ld's AArch64 default is 64KB, which would pad every segment out to it. */
+        elfNewlibAArch64Test(NativeExecutableSpec) {
+            targetPlatform "tinkerArmAArch64"
+            binaries.all {
+                cCompiler.args "-march=armv8-a+fp+simd", "-DNEWLIB_FP_HARDWARE"
+                linker.args "-Wl,-z,max-page-size=4096",
+                     "-l:crt0.o",
+                     "-Wl,--start-group", "-lc", "-ltinker", "-lgcc", "-Wl,--end-group",
+                     "-T",
+                     projectDir.path + "/src/elfNewlibTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    source {
+                        srcDir "src/elfNewlibTest/c"
+                    }
+                }
+            }
+        }
     }
 }

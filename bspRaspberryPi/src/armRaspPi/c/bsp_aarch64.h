@@ -9,11 +9,18 @@
 #ifndef BSP_AARCH64_H_
 #define BSP_AARCH64_H_
 
+#include "config.h"
 #include "tgt_types.h"
 #include "devices/kernel_device.h"
 #include "interrupts/interrupt_manager.h"
 #include "time/alarm_manager.h"
 #include "time/time_manager.h"
+
+/*
+ * The self-tests run above the boot applications, so each one is over before an application can run (a self-test counts
+ * the exits and faults it sees as its own) and the applications then run as they do without the self-tests.
+ */
+#define BSP_AARCH64_SELFTEST_PRIORITY (BOOT_APP_PRIORITY + 64)
 
 /* starts the console on the PL011 UART at uart_base, prints the banner, then initialises the target */
 void bsp_aarch64_initialise(

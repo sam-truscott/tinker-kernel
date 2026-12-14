@@ -52,5 +52,64 @@ model {
                 }
             }
         }
+        /* The same three apps for the AArch64 kernels (the sources have the AArch64 instruction word where it matters).
+           4KB pages in the ELF: ld's AArch64 default is 64KB, which would pad every segment out to it. */
+        elfWriteCodeAArch64Test(NativeExecutableSpec) {
+            targetPlatform "tinkerArmAArch64"
+            binaries.all {
+                linker.args "-lgcc",
+                     "-Wl,-z,max-page-size=4096",
+                     "-T",
+                     projectDir.path + "/src/elfNxTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    source {
+                        srcDir "src/elfWriteCodeTest/c"
+                    }
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archAArch64', library: 'archAArch64', linkage: 'static'
+                }
+            }
+        }
+        elfExecHeapAArch64Test(NativeExecutableSpec) {
+            targetPlatform "tinkerArmAArch64"
+            binaries.all {
+                linker.args "-lgcc",
+                     "-Wl,-z,max-page-size=4096",
+                     "-T",
+                     projectDir.path + "/src/elfNxTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    source {
+                        srcDir "src/elfExecHeapTest/c"
+                    }
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archAArch64', library: 'archAArch64', linkage: 'static'
+                }
+            }
+        }
+        elfSharedPageAArch64Test(NativeExecutableSpec) {
+            targetPlatform "tinkerArmAArch64"
+            binaries.all {
+                linker.args "-lgcc",
+                     "-Wl,-z,max-page-size=4096",
+                     "-T",
+                     projectDir.path + "/src/elfNxTest/resources/linker_shared_page.ld"
+            }
+            sources {
+                c {
+                    source {
+                        srcDir "src/elfSharedPageTest/c"
+                    }
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archAArch64', library: 'archAArch64', linkage: 'static'
+                }
+            }
+        }
     }
 }

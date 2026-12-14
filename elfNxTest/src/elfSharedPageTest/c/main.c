@@ -11,7 +11,11 @@
 #include "tinker_api_process.h"
 
 #define SAY(message) tinker_debug(message, sizeof(message) - 1)
-#define ARM_BX_LR 0xE12FFF1Eu
+#if defined(__aarch64__)
+#define RETURN_INSTRUCTION 0xD65F03C0u /* ret */
+#else
+#define RETURN_INSTRUCTION 0xE12FFF1Eu /* bx lr */
+#endif
 
 typedef void (data_code_t)(void);
 
@@ -24,7 +28,7 @@ static uint32_t scratch[4] = { 1, 2, 3, 4 };
 void main(void)
 {
 	SAY("nx-test: code and data share a page\n");
-	scratch[0] = ARM_BX_LR;
+	scratch[0] = RETURN_INSTRUCTION;
 	((data_code_t*)(uintptr_t)scratch)();
 	SAY("nx-test: shared page ok\n");
 }

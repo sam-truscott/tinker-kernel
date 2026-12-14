@@ -1,9 +1,12 @@
 /*
  * newlib's system call stubs, implemented over the Tinker API.
  * Only the console exists: stdin reads end-of-file, stdout and stderr go to the debug console.
+ * The types are the ones newlib declares (ssize_t, size_t, off_t, ptrdiff_t), not int: on AArch64 an int result leaves
+ * the top half of x0 undefined, so a -1 would not read as -1 to the caller (the types are the same size on 32-bit ARM).
  */
 
 #include <errno.h>
+#include <stddef.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/times.h>
@@ -36,9 +39,9 @@ int _close(const int file)
 	return fail(is_console(file) ? ENOSYS : EBADF);
 }
 
-int _lseek(
+off_t _lseek(
 		const int file,
-		const int offset,
+		const off_t offset,
 		const int whence)
 {
 	(void)offset;
@@ -160,30 +163,30 @@ clock_t _times(struct tms * const times)
 }
 
 /* weak so a program can supply its own console or heap */
-__attribute__((weak)) int _read(
+__attribute__((weak)) ssize_t _read(
 		const int file,
-		char * const buffer,
-		const int length)
+		void * const buffer,
+		const size_t length)
 {
 	(void)buffer;
 	(void)length;
 	return (file == FD_STDIN) ? 0 : fail(EBADF);
 }
 
-__attribute__((weak)) int _write(
+__attribute__((weak)) ssize_t _write(
 		const int file,
-		const char * const buffer,
-		const int length)
+		const void * const buffer,
+		const size_t length)
 {
 	if (file != FD_STDOUT && file != FD_STDERR)
 	{
 		return fail(EBADF);
 	}
-	tinker_debug(buffer, length);
-	return length;
+	tinker_debug(buffer, (int)length);
+	return (ssize_t)length;
 }
 
-__attribute__((weak)) caddr_t _sbrk(const int increment)
+__attribute__((weak)) caddr_t _sbrk(const ptrdiff_t increment)
 {
-	return (caddr_t)tinker_sbrk(increment);
+	return (caddr_t)tinker_sbrk((int32_t)increment);
 }

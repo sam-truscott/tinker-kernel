@@ -120,7 +120,18 @@ static bool malloc_test(void)
 #ifdef NEWLIB_FP_HARDWARE
 
 #define FP_MODE "hardware"
-#define FPSCR_DZC 0x2u /* divide by zero cumulative flag */
+#define FPSCR_DZC 0x2u /* divide by zero cumulative flag (the same bit in AArch64's FPSR) */
+
+#if defined(__aarch64__)
+#define FP_STATUS_WRITE "msr fpsr, %0"
+#define FP_STATUS_READ "mrs %0, fpsr"
+#else
+#define FP_STATUS_WRITE "vmsr fpscr, %0"
+#define FP_STATUS_READ "vmrs %0, fpscr"
+#endif
+
+/* as wide as the register the status is moved through: the MSR and MRS of AArch64 take a 64 bit one */
+typedef unsigned long fp_status_t;
 
 /* the FPU itself must have raised the flag: a software floating point build never touches FPSCR */
 static const char * hardware_test(void)
@@ -128,10 +139,10 @@ static const char * hardware_test(void)
 	volatile double one = 1.0;
 	volatile double zero = 0.0;
 	volatile double quotient = 0.0;
-	unsigned int fpscr = 0;
-	__asm__ volatile ("vmsr fpscr, %0" : : "r" (0u) : "memory");
+	fp_status_t fpscr = 0;
+	__asm__ volatile (FP_STATUS_WRITE : : "r" ((fp_status_t)0) : "memory");
 	quotient = one / zero;
-	__asm__ volatile ("vmrs %0, fpscr" : "=r" (fpscr) : : "memory");
+	__asm__ volatile (FP_STATUS_READ : "=r" (fpscr) : : "memory");
 	if ((fpscr & FPSCR_DZC) == 0)
 	{
 		return "FPSCR divide by zero flag not set";

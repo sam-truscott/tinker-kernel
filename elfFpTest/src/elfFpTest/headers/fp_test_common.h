@@ -12,8 +12,12 @@
 
 /*
  * Shared by the FP test apps. The register helpers are inline asm only, so no compiler generated code can
- * disturb the registers they set or read. FP_TEST_D32 also covers d16-d31, which only a NEON FPU has.
+ * disturb the registers they set or read. FP_TEST_D32 also covers d16-d31, which only a NEON FPU has. On AArch64 every
+ * app covers v0-v31 whole (128 bits), and FPCR and FPSR stand in for FPSCR (the rounding mode is in the same bits).
  */
+
+/* a release build (-Oz) leaves the larger helpers as calls, which -Winline (an error here) reports for an inline function */
+#pragma GCC diagnostic ignored "-Winline"
 
 #include <stdint.h>
 #include "tinker_api_process.h"
@@ -32,7 +36,10 @@
 	action(16) action(17) action(18) action(19) action(20) action(21) action(22) action(23) \
 	action(24) action(25) action(26) action(27) action(28) action(29) action(30) action(31)
 
-#if defined(FP_TEST_D32)
+#if defined(__aarch64__)
+#define FOR_EACH_REGISTER(action) FOR_EACH_LOW_REGISTER(action) FOR_EACH_HIGH_REGISTER(action)
+#define REGISTERS_NAME "v0-v31"
+#elif defined(FP_TEST_D32)
 #define FOR_EACH_REGISTER(action) FOR_EACH_LOW_REGISTER(action) FOR_EACH_HIGH_REGISTER(action)
 #define REGISTERS_NAME "d0-d31"
 #else
@@ -107,6 +114,81 @@ static inline uint32_t now_microseconds(void)
 	return (uint32_t)now.seconds * ONE_SECOND_AS_US + (uint32_t)now.nanoseconds / ONE_US_AS_NANOSECONDS;
 }
 
+#if defined(__aarch64__)
+
+/* FPCR holds what the 32-bit FPSCR does for the apps: the rounding mode, in the same bits */
+static inline void write_fpscr(const uint32_t value)
+{
+	asm volatile("msr fpcr, %[value]" : : [value]"r" ((uint64_t)value));
+}
+
+static inline uint32_t read_fpscr(void)
+{
+	uint64_t value;
+	asm volatile("mrs %[value], fpcr" : [value]"=r" (value));
+	return (uint32_t)value;
+}
+
+static inline uint32_t read_fpsr(void)
+{
+	uint64_t value;
+	asm volatile("mrs %[value], fpsr" : [value]"=r" (value));
+	return (uint32_t)value;
+}
+
+static inline uint32_t read_all_registers_or(void)
+{
+	uint64_t bits = 0;
+	uint64_t low;
+	uint64_t high;
+#define READ_REGISTER(number) \
+	asm volatile("fmov %[low], d" #number "\n\tmov %[high], v" #number ".d[1]" : [low]"=r" (low), [high]"=r" (high)); \
+	bits |= low | high;
+	FOR_EACH_REGISTER(READ_REGISTER)
+#undef READ_REGISTER
+	return (uint32_t)(bits | (bits >> 32));
+}
+
+/*
+ * A register's low half holds pattern + its number in its low word and the complement of that in its high word, and
+ * its high half the complement of the low half. There is no clobber list: v8-v15 are callee-saved, so naming them
+ * would make gcc restore them when it returns from here.
+ */
+static inline void fill_all_registers(const uint32_t pattern)
+{
+	uint64_t low;
+	uint64_t high;
+#define FILL_REGISTER(number) \
+	low = ((uint64_t)~(pattern + number) << 32) | (pattern + number); \
+	high = ~low; \
+	asm volatile("fmov d" #number ", %[low]\n\tmov v" #number ".d[1], %[high]" : : [low]"r" (low), [high]"r" (high));
+	FOR_EACH_REGISTER(FILL_REGISTER)
+#undef FILL_REGISTER
+}
+
+static inline uint32_t count_wrong_registers(const uint32_t pattern)
+{
+	uint32_t wrong = 0;
+	uint64_t low;
+	uint64_t high;
+	uint64_t expected;
+#define CHECK_REGISTER(number) \
+	asm volatile("fmov %[low], d" #number "\n\tmov %[high], v" #number ".d[1]" : [low]"=r" (low), [high]"=r" (high)); \
+	expected = ((uint64_t)~(pattern + number) << 32) | (pattern + number); \
+	wrong += (low != expected || high != ~expected) ? 1u : 0u;
+	FOR_EACH_REGISTER(CHECK_REGISTER)
+#undef CHECK_REGISTER
+	return wrong;
+}
+
+/* the registers, FPCR and FPSR of a thread's first use of the FPU: whatever was there before must not be visible */
+static inline uint32_t check_registers_are_zero(void)
+{
+	return read_all_registers_or() | read_fpscr() | read_fpsr();
+}
+
+#else
+
 static inline void write_fpscr(const uint32_t value)
 {
 	asm volatile("vmsr fpscr, %[value]" : : [value]"r" (value));
@@ -163,5 +245,7 @@ static inline uint32_t check_registers_are_zero(void)
 {
 	return read_all_registers_or() | read_fpscr();
 }
+
+#endif /* __aarch64__ */
 
 #endif /* FP_TEST_COMMON_H_ */
