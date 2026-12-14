@@ -90,8 +90,10 @@
 	(AARCH64_MMU_TCR_T0SZ | AARCH64_MMU_TCR_T1SZ | AARCH64_MMU_TCR_TG1_4KB | AARCH64_MMU_TCR_WALKS)
 
 #define AARCH64_MMU_SCTLR_M 0x1ull
-/* instruction fetches may be cached (the page's attributes still decide whether they are) */
+/* data accesses and instruction fetches may be cached (the page's attributes still decide whether they are) */
+#define AARCH64_MMU_SCTLR_C 0x4ull
 #define AARCH64_MMU_SCTLR_I 0x1000ull
+#define AARCH64_MMU_SCTLR_CACHES (AARCH64_MMU_SCTLR_C | AARCH64_MMU_SCTLR_I)
 /* EL0 may clean the data cache and invalidate the instruction cache by address (DC CVAU, IC IVAU), to run code it wrote */
 #define AARCH64_MMU_SCTLR_UCI (1ull << 26)
 
