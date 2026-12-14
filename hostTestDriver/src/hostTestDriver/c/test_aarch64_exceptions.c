@@ -73,12 +73,12 @@ static void test_aarch64_syscall_registers(void)
 
 static void test_aarch64_user_pstate(void)
 {
-	kernel_assert("a clean state is EL0t", aarch64_pstate_for_user(0) == 0);
-	kernel_assert("the condition flags are kept", aarch64_pstate_for_user(0xF0000000ull) == 0xF0000000ull);
-	kernel_assert("EL1h is refused", aarch64_pstate_for_user(0x5ull) == 0);
-	kernel_assert("masked interrupts are refused", aarch64_pstate_for_user(0x3C0ull) == 0);
-	kernel_assert("AArch32 is refused", aarch64_pstate_for_user(0x10ull) == 0);
-	kernel_assert("only the flags survive a mixed state", aarch64_pstate_for_user(0x600003C5ull) == 0x60000000ull);
+	kernel_assert("a clean state is EL0t with only FIQ masked", aarch64_pstate_for_user(0) == 0x40ull);
+	kernel_assert("the condition flags are kept", aarch64_pstate_for_user(0xF0000000ull) == 0xF0000040ull);
+	kernel_assert("EL1h is refused", aarch64_pstate_for_user(0x5ull) == 0x40ull);
+	kernel_assert("masked IRQ and debug are refused, FIQ stays masked", aarch64_pstate_for_user(0x3C0ull) == 0x40ull);
+	kernel_assert("AArch32 is refused", aarch64_pstate_for_user(0x10ull) == 0x40ull);
+	kernel_assert("only the flags survive a mixed state", aarch64_pstate_for_user(0x600003C5ull) == 0x60000040ull);
 }
 
 /* the vectors are in the architecture's order: each source has sync, IRQ, FIQ then SError */
