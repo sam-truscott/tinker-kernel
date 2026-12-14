@@ -9,7 +9,6 @@
 
 #include "aarch64_mmu.h"
 
-#include "aarch64_cache.h"
 #include "mmu/aarch64_mmu_memory.h"
 #include "tgt.h"
 #include "process/process.h"
@@ -162,8 +161,7 @@ void aarch64_enable_mmu(tgt_pg_tbl_t * const table)
 			  [ttbr1]"r" ((mem_t)&window_lvl1)
 			: "memory");
 	aarch64_invalidate_all_tlbs();
-	/* whatever the firmware left in the caches (the data may be dirty) goes before they are used */
-	aarch64_cache_clean_invalidate_all();
+	/* whatever the firmware left in the instruction cache goes before the cache is used */
 	asm volatile("ic iallu\n\tdsb nsh\n\tisb" : : : "memory");
 	const mem_t enabled = sctlr | AARCH64_MMU_SCTLR_M | AARCH64_MMU_SCTLR_CACHES | AARCH64_MMU_SCTLR_UCI;
 	asm volatile("msr sctlr_el1, %[sctlr]\n\tisb" : : [sctlr]"r" (enabled) : "memory");

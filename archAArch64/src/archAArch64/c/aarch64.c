@@ -98,17 +98,15 @@ void tgt_code_loaded(
 	const mem_t ctr = aarch64_get_cache_type();
 	const mem_t data_line = AARCH64_CTR_LINE_BASE << ((ctr >> AARCH64_CTR_DMINLINE_SHIFT) & AARCH64_CTR_LINE_MASK);
 	const mem_t instruction_line = AARCH64_CTR_LINE_BASE << (ctr & AARCH64_CTR_LINE_MASK);
-	const mem_t first = (mem_t)start;
-	const mem_t data_first = first & ~(data_line - 1u);
-	const mem_t instruction_first = first & ~(instruction_line - 1u);
-	for (mem_t offset = 0 ; offset < (first - data_first) + size ; offset += data_line)
+	const mem_t end = (mem_t)start + size;
+	for (mem_t address = (mem_t)start & ~(data_line - 1u) ; address < end ; address += data_line)
 	{
-		asm volatile("dc cvau, %[address]" : : [address]"r" (data_first + offset) : "memory");
+		asm volatile("dc cvau, %[address]" : : [address]"r" (address) : "memory");
 	}
 	asm volatile("dsb ish" : : : "memory");
-	for (mem_t offset = 0 ; offset < (first - instruction_first) + size ; offset += instruction_line)
+	for (mem_t address = (mem_t)start & ~(instruction_line - 1u) ; address < end ; address += instruction_line)
 	{
-		asm volatile("ic ivau, %[address]" : : [address]"r" (instruction_first + offset) : "memory");
+		asm volatile("ic ivau, %[address]" : : [address]"r" (address) : "memory");
 	}
 	asm volatile("dsb ish\n\tisb" : : : "memory");
 }

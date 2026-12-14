@@ -94,7 +94,7 @@
 #define AARCH64_MMU_SCTLR_C 0x4ull
 #define AARCH64_MMU_SCTLR_I 0x1000ull
 #define AARCH64_MMU_SCTLR_CACHES (AARCH64_MMU_SCTLR_C | AARCH64_MMU_SCTLR_I)
-/* EL0 may clean the data cache and invalidate the instruction cache by address (DC CVAU, IC IVAU), to run code it wrote */
+/* EL0 may clean and invalidate by address: DC CVAU and IC IVAU, to run code it wrote (DC CVAC and CIVAC are allowed with them) */
 #define AARCH64_MMU_SCTLR_UCI (1ull << 26)
 
 /*

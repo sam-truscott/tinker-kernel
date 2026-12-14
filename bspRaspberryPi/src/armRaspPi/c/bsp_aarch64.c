@@ -355,8 +355,9 @@ static void bsp_aarch64_vec_handler(
 
 /*
  * Maps the kernel's RAM, the vector page and the UART (the one peripheral used so far) in the boot page table and
- * turns the MMU and the caches on (RAM is cached, the UART is device memory). The kernel runs where it was loaded, so RAM is mapped at its own addresses,
- * kernel-only, and nothing below the kernel is mapped. The vectors move to their kernel-only page once it is mapped.
+ * turns the MMU and the caches on (RAM is cached, the UART is device memory). The kernel runs where it was loaded, so
+ * RAM is mapped at its own addresses, kernel-only, and nothing below the kernel is mapped. The vectors move to their
+ * kernel-only page once it is mapped.
  */
 static void bsp_aarch64_enable_mmu(const mem_t uart_base)
 {
