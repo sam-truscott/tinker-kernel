@@ -75,7 +75,7 @@ This builds the Raspberry Pi 4 kernel (AArch64) with the hello world and newlib 
 	# Run it against qemu (the shell prompt is "Tinker Shell: Ready"; leave QEMU with Ctrl-A then X)
 	qemu-system-aarch64 -kernel kernel8.img -machine raspi4b -serial stdio -display none -no-reboot
 
-The debug kernel runs its self-tests first (see "AArch64 boot (Pi 3 and 4)"), then the apps print `hello world` and `hello world from newlib` and the kernel shell starts. `-machine raspi3b` and `armRaspPi3` give the Pi 3. The other AArch64 apps (memory permissions, floating point) are listed under "AArch64 userland".
+The debug kernel runs its self-tests first, then the apps print `hello world` and `hello world from newlib` and the kernel shell starts. `-machine raspi3b` and `armRaspPi3` give the Pi 3. The other AArch64 apps (memory permissions, floating point) are in the package list above and are booted by `scripts/boot-aarch64-kernels.sh`.
 
 ## On a real Pi 4
 
@@ -215,7 +215,7 @@ To boot the image in QEMU it must be loaded at 0x8000 like the Pi firmware does,
 
 The app prints `hello world` and exits. The kernel shell's `procs` command lists running processes; apps are named after their file.
 
-The AArch64 kernels are packaged the same way, with `aarch64-elf` as the architecture and `kernel8.img` as the name the Pi 3 and 4 firmware loads (at 0x80000). QEMU loads a raw AArch64 image given with `-kernel` at the same address (`-bios` doesn't work for it). Applications follow the kernel as on the 32-bit ports (see "AArch64 userland"); the kernel alone:
+The AArch64 kernels are packaged the same way, with `aarch64-elf` as the architecture and `kernel8.img` as the name the Pi 3 and 4 firmware loads (at 0x80000). QEMU loads a raw AArch64 image given with `-kernel` at the same address (`-bios` doesn't work for it). Applications follow the kernel as on the 32-bit ports; the kernel alone:
 
     java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel8.img aarch64-elf small \
         bspRaspberryPi/build/exe/armRaspPi3/debug/armRaspPi3
@@ -271,7 +271,7 @@ On AArch64 (Pi 3 and 4) it is the same policy with the AArch64 mechanics (`aarch
 * The last step of the EL0 self-test switches `v0`-`v31`, `FPCR` and `FPSR` between three threads (described in `bsp_aarch64_el0test.c`). Checked on QEMU `raspi3b` and `raspi4b` (debug, and release with `-PexceptionSelfTest`) and on a real Pi 4 (debug).
 * `CPACR_EL1.FPEN` covers EL0 and EL1 together, so the kernel using FP/SIMD while an owner thread is in a system call would not trap; the soft-float check is what keeps the kernel from doing so. CI runs that check on the AArch64 kernels too (and `scripts/boot-aarch64-kernels.sh` on the ones with the self-tests).
 
-The apps and checks (all packaged and booted by `scripts/local-verify.sh` and the CI workflow; `fp-trap-test: FAILED` fails a boot) are for the 32-bit ports; the AArch64 builds of `elfFpTest`, `elfFpProcessTest`, `elfFpProcessLateTest`, `elfFpExitTest` and `elfUndefinedTest` (`v0`-`v31`, see "AArch64 userland") are booted by `scripts/boot-aarch64-kernels.sh` and print `v0-v31` in place of the register range:
+The apps and checks (all packaged and booted by `scripts/local-verify.sh` and the CI workflow; `fp-trap-test: FAILED` fails a boot) are for the 32-bit ports; the AArch64 builds of `elfFpTest`, `elfFpProcessTest`, `elfFpProcessLateTest`, `elfFpExitTest` and `elfUndefinedTest` (`v0`-`v31`) are booted by `scripts/boot-aarch64-kernels.sh` and print `v0-v31` in place of the register range:
 
 * `elfFpTest` (Pi 1 and Pi 2, `d0`-`d15`) and `elfFpNeonTest` (Pi 2, `d0`-`d31`, same source): two threads at the same priority fill every register and `FPSCR` with their own patterns. They check first use reads zero, that the patterns survive switches caused by sleeping, that compiler generated arithmetic held in registers is exact, and the same again while *busy* (no sleep or yield) so every switch is the scheduler's timer tick (equal priority threads are round-robined each tick while more than one is ready, `SCHEDULER_HERTZ`, 100 ms; the app counts the switches it saw and fails if there are none).
 * `elfFpExitTest` (Pi 1, `d0`-`d15`) and `elfFpExitNeonTest` (Pi 2, `d0`-`d31`, same source): eight threads in a row fill every register and end while still owning the FPU, each made as soon as the last one is gone, while the main thread keeps its own values. Each new thread must read zeros (it would not if the dead owner were left in `fp_owner` and the thread were made in its freed memory, the allocator hands back the same sizes in the same order), and the main thread must get its values back. A stale owner is only visible while nothing else uses the FPU in between, so this app is **booted alone** (one extra boot per kernel in `local-verify.sh` and the workflow) and does not depend on timing: with `fp_owner_release` skipped in `thread_exit` it fails on every boot of both machines and both build types (checked 10 times each). The same release is checked by `test_thread_exit_while_owner` in the host tests (the first assertion to fail with the release skipped).
