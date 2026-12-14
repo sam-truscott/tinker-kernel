@@ -51,6 +51,9 @@ echo "== Build apps"
     elfFpProcessNeonTestDebugExecutable elfFpProcessNeonLateTestDebugExecutable \
     elfFpExitTestDebugExecutable elfFpExitNeonTestDebugExecutable
 
+echo "== Build AArch64 apps (installs the AArch64 runtime first)"
+scripts/build-aarch64-apps.sh
+
 echo "== Newlib app floating point: Pi 1 software, Pi 2 hardware (hard-float ABI, hard-float multilib libc)"
 scripts/check-app-float.sh soft "$NEWLIB_SOFT_APP"
 scripts/check-app-float.sh hardabi "$NEWLIB_HARD_APP" "$NEWLIB_HARD_MAP" series_test hardware_test within
@@ -113,6 +116,6 @@ boot_exit_test armRaspPi2/debug/armRaspPi2 raspi2b
 boot_exit_test armRaspPi2/release/armRaspPi2 raspi2b
 boot_exit_test armRaspPi/debug/armRaspPi raspi1ap
 boot_exit_test armRaspPi/release/armRaspPi raspi1ap
-echo "== AArch64 kernels (Pi 3 and Pi 4): build, soft-float check and boot, debug and release"
+echo "== AArch64 kernels (Pi 3 and Pi 4): build, soft-float check and boot, alone and with the apps, debug and release"
 scripts/boot-aarch64-kernels.sh
 echo "ALL PASSED"

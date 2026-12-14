@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the AArch64 kernels (Pi 3 and Pi 4, debug and release) and the AArch64 apps, and boots each kernel in QEMU alone
-# and then with the apps, run by the CI workflow and scripts/local-verify.sh. Debug builds run the self-tests, and so do
+# Builds the AArch64 apps (scripts/build-aarch64-apps.sh) and kernels (Pi 3 and Pi 4, debug and release), and boots each kernel in
+# QEMU alone and then with the apps, run by the CI workflow and scripts/local-verify.sh. Debug builds run the self-tests, and so do
 # release builds given -PexceptionSelfTest; a release build without them must still boot to the shell. The app boots use the
 # apps of the kernel's build type (debug apps with the debug kernels, release apps with the release ones). The self-test
 # release builds come last, so they are what is left built.
@@ -92,21 +92,7 @@ boot_both() {
     boot_exit_app armRaspPi4/$type/armRaspPi4 raspi4b "$type"
 }
 
-echo "== Install the AArch64 runtime (libtinker, crt0) and build the AArch64 apps, debug and release"
-./gradlew "${gradle_args[@]}" installTinkerAArch64
-for type in Debug Release; do
-    ./gradlew "${gradle_args[@]}" "elfLoaderTestTinkerArmAArch64${type}Executable" "elfNewlibAArch64Test${type}Executable" \
-        "elfWriteCodeAArch64Test${type}Executable" "elfExecHeapAArch64Test${type}Executable" "elfSharedPageAArch64Test${type}Executable" \
-        "elfFpAArch64Test${type}Executable" "elfFpProcessAArch64Test${type}Executable" "elfFpProcessLateAArch64Test${type}Executable" \
-        "elfFpExitAArch64Test${type}Executable" "elfUndefinedAArch64Test${type}Executable"
-done
-
-echo "== The apps that use floating point do, in the AArch64 apps' own functions in debug builds"
-for type in debug release; do
-    scripts/check-app-float.sh hard "elfFpTest/build/exe/elfFpAArch64Test/$type/elfFpAArch64Test"
-done
-scripts/check-app-float.sh hard elfNewlibTest/build/exe/elfNewlibAArch64Test/debug/elfNewlibAArch64Test series_test hardware_test within
-scripts/check-app-float.sh hard elfNewlibTest/build/exe/elfNewlibAArch64Test/release/elfNewlibAArch64Test
+scripts/build-aarch64-apps.sh
 
 echo "== Build the AArch64 kernels without the self-tests in the release builds"
 ./gradlew "${gradle_args[@]}" armRaspPi3DebugExecutable armRaspPi4DebugExecutable armRaspPi3ReleaseExecutable armRaspPi4ReleaseExecutable
