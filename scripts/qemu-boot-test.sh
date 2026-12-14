@@ -5,6 +5,8 @@
 # appeared the boot is watched for SETTLE_SECONDS more, so a failure printed just after the last pass line still fails.
 #
 #   scripts/qemu-boot-test.sh <kernel.img> <qemu machine> <timeout seconds> <expected regex>...
+#
+# The raspi3b and raspi4b machines are AArch64: the image (kernel8.img) is then loaded with -kernel into qemu-system-aarch64.
 set -uo pipefail
 
 SETTLE_SECONDS=1
@@ -19,8 +21,13 @@ timeout_secs=$3
 shift 3
 fail_regex="KERNEL PANIC|ASSERT FAILED${BOOT_FAIL_REGEX:+|$BOOT_FAIL_REGEX}"
 
+case "$machine" in
+    raspi3b|raspi4b) qemu_command=(qemu-system-aarch64 -kernel "$image") ;;
+    *) qemu_command=(qemu-system-arm -bios "$image") ;;
+esac
+
 log=$(mktemp)
-qemu-system-arm -bios "$image" -machine "$machine" -serial stdio -display none -no-reboot \
+"${qemu_command[@]}" -machine "$machine" -serial stdio -display none -no-reboot \
     < /dev/null > "$log" 2>&1 &
 qemu_pid=$!
 trap 'kill "$qemu_pid" 2> /dev/null; rm -f "$log"' EXIT

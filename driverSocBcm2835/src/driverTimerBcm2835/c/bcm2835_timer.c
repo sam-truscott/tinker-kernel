@@ -58,8 +58,8 @@ static void bcm2835_timer_setup(
 {
 	if (is_debug_enabled(TIMER))
 	{
-		debug_print(TIMER, "BCM2835: Setting up timer with user data %x, timeout s %d.%d, callback %x\n",
-				usr_data, timeout->seconds, timeout->nanoseconds, call_back);
+		debug_print(TIMER, "BCM2835: Setting up timer with user data %p, timeout s %d.%d, callback %p\n",
+				(mem_t)usr_data, timeout->seconds, timeout->nanoseconds, (mem_t)call_back);
 	}
 	if (usr_data)
 	{
@@ -85,8 +85,8 @@ static void bcm2835_timer_setup(
 				out_u32((uint32_t*)(((uint8_t*)data->base + CONTROL_OFFSET)), new_control);
 				if (is_debug_enabled(TIMER))
 				{
-					debug_print(TIMER, "BCM2835: Clearing status for instance %d, base %x, offset %x, control %x -> %x\n",
-							data->instance, data->base, CONTROL_OFFSET, old_control, new_control);
+					debug_print(TIMER, "BCM2835: Clearing status for instance %d, base %p, offset %x, control %x -> %x\n",
+							data->instance, (mem_t)data->base, CONTROL_OFFSET, old_control, new_control);
 				}
 			}
 			const uint64_t target_us = bcm2835_time_as_us(timeout);
@@ -94,9 +94,9 @@ static void bcm2835_timer_setup(
 			if (is_debug_enabled(TIMER))
 			{
 				const uint32_t current = in_u32((uint32_t *)(((uint8_t*)data->base + CLOCK_OFFSET)));
-				debug_print(TIMER, "BCM2835: Setting up timer for instance %d, base %x, offset %x, value %d, current %d\n",
+				debug_print(TIMER, "BCM2835: Setting up timer for instance %d, base %p, offset %x, value %d, current %d\n",
 						data->instance,
-						data->base,
+						(mem_t)data->base,
 						offset,
 						(uint32_t)target_us,
 						current);
@@ -134,8 +134,8 @@ static void bcm2835_timer_cancel(const timer_param_t usr_data)
 					out_u32((uint32_t*)(((uint8_t*)data->base + CONTROL_OFFSET)), (1 << data->instance));
 					if (is_debug_enabled(TIMER))
 					{
-						debug_print(TIMER, "BCM2835: Cancelling status for instance %d, base %x, offset %x, control %x -> %x\n",
-								data->instance, data->base, CONTROL_OFFSET, control, (1 << data->instance));
+						debug_print(TIMER, "BCM2835: Cancelling status for instance %d, base %p, offset %x, control %x -> %x\n",
+								data->instance, (mem_t)data->base, CONTROL_OFFSET, control, (1 << data->instance));
 					}
 				}
 			}
@@ -162,7 +162,7 @@ static return_t bcm2835_timer_isr(tgt_context_t * const context, timer_param_t p
 		{
 			if (is_debug_enabled(TIMER))
 			{
-				debug_print(TIMER, "BCM2835: Calling back to %x\n", data->callback);
+				debug_print(TIMER, "BCM2835: Calling back to %p\n", (mem_t)data->callback);
 			}
 			data->callback(context, data->param);
 			if (is_debug_enabled(TIMER))

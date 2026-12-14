@@ -59,7 +59,7 @@ jobs:
           armRaspPiDebugExecutable armRaspPiReleaseExecutable
           armRaspPi2DebugExecutable armRaspPi2ReleaseExecutable
 
-      # Build only: the AArch64 kernel panics at its first stub by design, so there is no boot test yet
+      # Built here for the soft-float check; they are booted in QEMU at the end
       - name: Build AArch64 kernels (Pi 3 and Pi 4, debug and release)
         run: >-
           ./gradlew --no-daemon
@@ -189,3 +189,9 @@ jobs:
           boot_exit_test armRaspPi2/release/armRaspPi2 raspi2b
           boot_exit_test armRaspPi/debug/armRaspPi raspi1ap
           boot_exit_test armRaspPi/release/armRaspPi raspi1ap
+
+      # The AArch64 kernels have no apps until stage 9 of AARCH64_PLAN.md, so the ELFs are booted as built: the
+      # self-tests (exceptions, user mode, FP/SIMD, and on the Pi 3 the scheduler tick and alarms) in the debug builds and
+      # in the release builds given -PexceptionSelfTest, and a plain release build boots too. It rebuilds the release kernels.
+      - name: Boot AArch64 in QEMU
+        run: GRADLE_ARGS=--no-daemon scripts/boot-aarch64-kernels.sh

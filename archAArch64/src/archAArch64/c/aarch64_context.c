@@ -46,7 +46,7 @@ return_t tgt_initialise_context(
 	frame->gpr[AARCH64_CONTEXT_ENTRY_REGISTER] = (mem_t)thread_get_entry_point(thread);
 	frame->gpr[AARCH64_CONTEXT_EXIT_REGISTER] = exit_function;
 	frame->pc = (mem_t)aarch64_thread_bootstrap;
-	frame->pstate = AARCH64_PSTATE_EL0T;
+	frame->pstate = aarch64_pstate_for_user(0);
 	debug_print(TARGET, "AArch64: new thread pc %P sp %P entry %P\n", frame->pc, frame->sp, frame->gpr[AARCH64_CONTEXT_ENTRY_REGISTER]);
 	return NO_ERROR;
 }
