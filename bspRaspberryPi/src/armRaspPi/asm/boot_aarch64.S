@@ -46,6 +46,9 @@ el1_entry:
 	msr sctlr_el1, x0
 	isb
 
+	/* the firmware leaves the caches in an unknown state: clean them before the first store, so no dirty line lands on top of it */
+	bl aarch64_cache_clean_invalidate_all
+
 	ldr x0, =__bootse
 	mov sp, x0
 

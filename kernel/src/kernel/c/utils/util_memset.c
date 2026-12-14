@@ -15,8 +15,8 @@
 typedef mem_t __attribute__((__may_alias__)) memset_word_t;
 
 /*
- * Words where it can (the target may fault on, or be slow at, unaligned and byte accesses, as the AArch64 kernel is with
- * its caches off: a byte store there takes a microsecond), then the bytes left at either end
+ * Words where it can (the target may fault on, or be slow at, unaligned and byte accesses, device memory especially),
+ * then the bytes left at either end
  */
 void* memset(void * address, uint32_t value, mem_t size)
 {

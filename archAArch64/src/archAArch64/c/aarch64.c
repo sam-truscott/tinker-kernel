@@ -13,6 +13,18 @@
 #include "console/print_out.h"
 #include "memory/mem_section.h"
 
+/* CTR_EL0: the log2 of the smallest data and instruction cache lines, in 4 byte words, in 4 bit fields */
+#define AARCH64_CTR_LINE_BASE 4u
+#define AARCH64_CTR_LINE_MASK 0xFu
+#define AARCH64_CTR_DMINLINE_SHIFT 16u
+
+static mem_t aarch64_get_cache_type(void)
+{
+	mem_t ctr;
+	asm volatile("mrs %[ctr], ctr_el0" : [ctr]"=r" (ctr));
+	return ctr;
+}
+
 uint8_t aarch64_get_exception_level(void)
 {
 	mem_t current_el;
@@ -71,9 +83,32 @@ void tgt_wait_for_interrupt(void)
 	asm volatile("wfi");
 }
 
-void tgt_code_loaded(void)
+/*
+ * The new instructions are in the data cache, so they are written back to the point of unification, where the
+ * instruction cache fetches from, and then whatever the instruction cache has of the range is dropped.
+ */
+void tgt_code_loaded(
+		const void * const start,
+		const mem_t size)
 {
-	asm volatile("dsb ish\n\tic iallu\n\tdsb ish\n\tisb" : : : "memory");
+	if (size == 0)
+	{
+		return;
+	}
+	const mem_t ctr = aarch64_get_cache_type();
+	const mem_t data_line = AARCH64_CTR_LINE_BASE << ((ctr >> AARCH64_CTR_DMINLINE_SHIFT) & AARCH64_CTR_LINE_MASK);
+	const mem_t instruction_line = AARCH64_CTR_LINE_BASE << (ctr & AARCH64_CTR_LINE_MASK);
+	const mem_t end = (mem_t)start + size;
+	for (mem_t address = (mem_t)start & ~(data_line - 1u) ; address < end ; address += data_line)
+	{
+		asm volatile("dc cvau, %[address]" : : [address]"r" (address) : "memory");
+	}
+	asm volatile("dsb ish" : : : "memory");
+	for (mem_t address = (mem_t)start & ~(instruction_line - 1u) ; address < end ; address += instruction_line)
+	{
+		asm volatile("ic ivau, %[address]" : : [address]"r" (address) : "memory");
+	}
+	asm volatile("dsb ish\n\tisb" : : : "memory");
 }
 
 mem_t tgt_get_frame_pointer(void)

@@ -213,7 +213,7 @@ void bsp_aarch64_initialise(
 	bsp_aarch64_print_counter();
 	ivt_initialise();
 	bsp_aarch64_enable_mmu(uart_base);
-	printp_out("MMU on, vectors at %P\n", (mem_t)TGT_VECTOR_PAGE_ADDRESS);
+	printp_out("MMU and caches on, vectors at %P\n", (mem_t)TGT_VECTOR_PAGE_ADDRESS);
 #if defined (AARCH64_EXCEPTION_SELFTEST)
 	bsp_aarch64_selftest();
 #endif
@@ -355,8 +355,9 @@ static void bsp_aarch64_vec_handler(
 
 /*
  * Maps the kernel's RAM, the vector page and the UART (the one peripheral used so far) in the boot page table and
- * turns the MMU on, with the caches off. The kernel runs where it was loaded, so RAM is mapped at its own addresses,
- * kernel-only, and nothing below the kernel is mapped. The vectors move to their kernel-only page once it is mapped.
+ * turns the MMU and the caches on (RAM is cached, the UART is device memory). The kernel runs where it was loaded, so
+ * RAM is mapped at its own addresses, kernel-only, and nothing below the kernel is mapped. The vectors move to their
+ * kernel-only page once it is mapped.
  */
 static void bsp_aarch64_enable_mmu(const mem_t uart_base)
 {

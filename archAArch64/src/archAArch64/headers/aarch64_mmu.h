@@ -16,7 +16,8 @@
 
 /*
  * Sets MAIR_EL1, TCR_EL1, TTBR0 to the table and TTBR1 to the kernel-only window's table, then turns the MMU on
- * with the caches as they are. The code that is running must be mapped at the address it is running from.
+ * and the data and instruction caches on (the boot code has already cleaned and invalidated the data cache). The code
+ * that is running must be mapped at the address it is running from.
  */
 void aarch64_enable_mmu(tgt_pg_tbl_t * const table);
 
