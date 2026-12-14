@@ -86,6 +86,7 @@ model {
 		                include "**/bsp_pi3.c"
 		                include "**/bsp_aarch64.c"
 		                include "**/bsp_aarch64_el0test.c"
+		                include "**/bsp_aarch64_timertest.c"
 		            }
 		        }
 		        asm {
@@ -116,6 +117,7 @@ model {
 		                include "**/bsp_pi4.c"
 		                include "**/bsp_aarch64.c"
 		                include "**/bsp_aarch64_el0test.c"
+		                include "**/bsp_aarch64_timertest.c"
 		            }
 		        }
 		        asm {

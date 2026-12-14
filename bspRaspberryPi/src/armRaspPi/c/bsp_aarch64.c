@@ -18,6 +18,7 @@
 #include "aarch64_vec.h"
 #include "bsp_aarch64.h"
 #include "bsp_aarch64_el0test.h"
+#include "bsp_aarch64_timertest.h"
 
 #include "bcm2835_uart.h"
 #include "kernel_assert.h"
@@ -215,6 +216,10 @@ void bsp_setup(
 	bsp_aarch64_board_setup(controller, time_manager, alarm_manager, &uart);
 #if defined (AARCH64_EXCEPTION_SELFTEST)
 	bsp_aarch64_el0test_start(kernel_process);
+	if (bsp_aarch64_has_scheduler_tick())
+	{
+		bsp_aarch64_timertest_start(kernel_process);
+	}
 #endif
 }
 
