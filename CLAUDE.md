@@ -18,7 +18,7 @@ Gradle (multi-project, native `c` + `assembler` plugins, wrapper at the repo roo
 ./gradlew hostTestDriverDebugExecutable                           # unit tests on host gcc
 ./gradlew elfLoaderTestTinkerArm6DebugExecutable              # userland hello world (no libc)
 ./gradlew elfNewlibTestDebugExecutable                            # userland hello world (newlib, WIP)
-./gradlew installTinkerAArch64 elfNewlibAArch64TestDebugExecutable # AArch64 userland (also elfLoaderTestTinkerArmAArch64, elf{WriteCode,ExecHeap,SharedPage,Fp,FpProcess,FpProcessLate,FpExit,Undefined}AArch64Test); user code may use FP/SIMD (-march=armv8-a+fp+simd drops -mgeneral-regs-only); scripts/boot-aarch64-kernels.sh builds and boots them
+./gradlew installTinkerAArch64 elfNewlibAArch64TestDebugExecutable # AArch64 userland (the other apps: README "AArch64 userland"); boot-aarch64-kernels.sh boots them
 ```
 
 Output lands in `<project>/build/exe/...`. `utilBuilder` is a separate Gradle build that packages the kernel + ELFs into `kernel.img` (see README).
