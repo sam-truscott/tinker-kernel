@@ -242,8 +242,10 @@ allprojects {
 	                cCompiler.withArguments { args ->
 	                    args << "-I" + projectDir + "/../archAArch64/src/archAArch64/headers"
 		            args << "-march=armv8-a"
-	                    /* soft-float like the 32-bit kernel: only arch code may touch the FP/SIMD registers. Applies to every AArch64 project for now; userland (stage 9) has to opt out */
-	                    args << "-mgeneral-regs-only"
+	                    /* soft-float like the 32-bit kernel: only arch code may touch the FP/SIMD registers. User code that uses
+	                       them (elfNewlibTest, elfFpTest) opts out by giving its own -march=armv8-a+fp+simd; the libraries and
+	                       the other apps stay general-registers only */
+	                    if (!args.any { it == "-march=armv8-a+fp+simd" }) { args << "-mgeneral-regs-only" }
 	                    /* no MMU yet, so unaligned accesses fault */
 	                    args << "-mstrict-align"
 	                    args << "-fpic"
