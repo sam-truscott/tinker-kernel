@@ -74,7 +74,7 @@ static void test_memcpy_memset(void)
 
 static void test_memset_alignment(void)
 {
-	/* up to 90 bytes, so the four-word blocks, the single words and the bytes at both ends are each used at every alignment */
+	/* long enough for the block, word and byte paths at every alignment */
 	uint8_t buffer[128];
 	for (uint32_t offset = 0 ; offset < 9 ; offset++)
 	{

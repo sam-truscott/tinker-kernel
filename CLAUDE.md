@@ -48,7 +48,7 @@ Source convention per subproject: `src/<name>/{c,headers,asm,resources}`.
 - Single-core with no locking; syscalls/interrupts are not pre-emptible. Don't add locking casually.
 - Debug output is gated by `DEBUG_VALUE` bit flags (list at top of `build.gradle`). In `debug_print`/`printp_out`/`error_print`, `%x`/`%X` take an `unsigned int`; use `%p`/`%P` for pointers, `mem_t` and sizes (64-bit on AArch64).
 - Addresses, sizes and syscall parameters are `mem_t` (or `size_t`), never `uint32_t`/`int` (`mem_t` is 64-bit on AArch64 and `uint32_t` on the 32-bit ports).
-- `-mstrict-align` stays on for the AArch64 kernel and libraries: device registers must be accessed aligned (device memory faults on an unaligned access, MMU on or off) and the flag covers the whole image. Don't drop it
+- `-mstrict-align` stays on for AArch64 (device memory faults on an unaligned access, MMU on or off, and the flag covers the whole image); don't drop it
 - Don't edit `libelf/` or `kernel/.../memory/dlmalloc` (third-party).
 - Per-library target platforms are declared in each subproject's `build.gradle`; add new platforms there when adding a target.
 - Known open issues (cache on at startup breaks BSP init, Pi 2 multicore) are tracked in the README.

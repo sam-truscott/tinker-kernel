@@ -14,7 +14,7 @@
 /* the word stores are aliased to the bytes they cover */
 typedef mem_t __attribute__((__may_alias__)) memset_word_t;
 
-/* the words stored per pass of the main loop: fewer loop instructions per byte, which the big boot-time clear and the unoptimised debug build notice */
+/* the words stored per pass of the main loop */
 #define MEMSET_BLOCK_WORDS 4u
 #define MEMSET_BLOCK_SIZE (MEMSET_BLOCK_WORDS * sizeof(memset_word_t))
 
