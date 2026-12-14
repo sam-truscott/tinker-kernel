@@ -261,33 +261,105 @@ User threads can use the FPU on the Pi 1 (ARM1176, VFPv2, `d0`-`d15`), Pi 2 (Cor
 * The register count (16 or 32) is detected at boot. It is only logged with the `TARGET` debug flag set (`FPU: vfp, 32 double registers`, or `FPU: none`); the kernel prints nothing without a debug flag, so the QEMU boots don't check the line (the FP test apps show the count: `d0-d31` only passes on the Pi 2).
 * An undefined instruction taken in a privileged mode panics. In user code there is no instruction decoding: the trap enables the FPU and retries, so a real undefined instruction costs one extra trap and then aborts the process as before.
 * The kernel is built soft-float (`-mfloat-abi=soft`), which lazy switching relies on: `scripts/check-kernel-soft-float.sh` disassembles the kernels and fails if a VFP/NEON instruction (or `cp10`/`cp11` access) appears outside `arm_fpu_*`. It sees ARM and Thumb-2 code, and fails if objdump is missing, the disassembly is empty or no FPU instruction is found inside `arm_fpu_*` (a blind check).
-* `elfNewlibTest` is the Pi 1 build with software floating point (no VFP/NEON instruction anywhere), linked against the toolchain's default soft-float newlib/libgcc/libtinker. `elfNewlibHwFpTest` is the same sources built for the Pi 2 with the **hard-float ABI** (`-march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard`, the `tinkerArm7Hard` platform): arguments and results of `double`/`float` go in VFP registers, and gcc links the hard-float multilib of newlib, libgcc and libtinker (`arm-eabi/lib/thumb/v7-a+simd/hard/`, see the toolchain section above). Each prints `fp test passed (software|hardware)`; `scripts/check-app-float.sh soft|hard|hardabi` checks which one an ELF is (`hardabi` also needs `Tag_ABI_VFP_args: VFP registers` and the link map to show crt0, libc and libtinker coming from a `/hard/` multilib directory, not the soft-float fallback in `lib/`). The other FP test apps (`elfFp*Test`) are still `-mfloat-abi=softfp` and don't link libc. Thread stacks start 8-byte aligned (AAPCS), which `printf` of a double needs.
 
 On AArch64 (Pi 3 and 4) it is the same policy with the AArch64 mechanics (`aarch64_fpu.c`, `aarch64_fpu.S`):
 
 * `CPACR_EL1.FPEN` is 0 (trapped, for EL1 as well) unless the thread that runs owns the registers, when it is 3 (`tgt_fpu_disable`/`tgt_fpu_enable`, with an `isb`). The trap is an exception of class `0x07` from EL0, which the BSP handler recognises (`bsp_aarch64_is_fp_trap`, before the exception is printed) and `int_fpu_trap_interrupt` answers with `fp_owner_acquire`: save the previous owner's `v0`-`v31`, `FPCR` and `FPSR`, load the thread's own, and return to retry the instruction. `tgt_fpu_is_access_trap` reads the class from `ESR_EL1`, which is still the syndrome of this exception because the handler runs with everything masked. The kernel never uses FP/SIMD, so the same trap at EL1 is a panic (the exception self-test checks that it is taken).
-* `fp_block_t` has its own layout on AArch64 (`archAArch64`'s `tgt_mem.h` defines `FP_BLOCK_FPCR_FPSR`, which `fp_block.h` switches on): `v0`-`v31` as 128 words, then `fpcr` and `fpsr`. The 32-bit layout is as before. A new thread's block is zero. `fp_owner_acquire` loads the thread's own block over the registers, so (as on 32-bit) no value of the previous owner survives, including the one left in the registers by a thread that ended as the owner. `tgt_fpu_zero` (a zero block load, there for the shared contract) is redundant on AArch64 because of that.
-* `aarch64_fpu_*` is the name of everything that touches a vector register or `FPCR`/`FPSR`. `scripts/check-kernel-soft-float.sh` also checks the AArch64 kernels (with `aarch64-elf-objdump` and `scripts/fpu-instructions-aarch64.awk`: an `f*` mnemonic, or an operand that is a vector or FP register or `FPCR`/`FPSR`, outside `aarch64_fpu_*` fails it), by default when they have been built.
 * The last step of the EL0 self-test switches `v0`-`v31`, `FPCR` and `FPSR` between three threads (described in `bsp_aarch64_el0test.c`). Checked on QEMU `raspi3b` and `raspi4b` (debug, and release with `-PexceptionSelfTest`) and on a real Pi 4 (debug).
 * `CPACR_EL1.FPEN` covers EL0 and EL1 together, so the kernel using FP/SIMD while an owner thread is in a system call would not trap; the soft-float check is what keeps the kernel from doing so. CI runs that check on the AArch64 kernels too (and `scripts/boot-aarch64-kernels.sh` on the ones with the self-tests).
 
-The apps and checks (all packaged and booted by `scripts/local-verify.sh` and the CI workflow; `fp-trap-test: FAILED` fails a boot) are for the 32-bit ports; the AArch64 builds of `elfFpTest`, `elfFpProcessTest`, `elfFpProcessLateTest`, `elfFpExitTest` and `elfUndefinedTest` (`v0`-`v31`) are booted by `scripts/boot-aarch64-kernels.sh` and print `v0-v31` in place of the register range:
+# Debugging
 
-* `elfFpTest` (Pi 1 and Pi 2, `d0`-`d15`) and `elfFpNeonTest` (Pi 2, `d0`-`d31`, same source): two threads at the same priority fill every register and `FPSCR` with their own patterns. They check first use reads zero, that the patterns survive switches caused by sleeping, that compiler generated arithmetic held in registers is exact, and the same again while *busy* (no sleep or yield) so every switch is the scheduler's timer tick (equal priority threads are round-robined each tick while more than one is ready, `SCHEDULER_HERTZ`, 100 ms; the app counts the switches it saw and fails if there are none).
-* `elfFpExitTest` (Pi 1, `d0`-`d15`) and `elfFpExitNeonTest` (Pi 2, `d0`-`d31`, same source): eight threads in a row fill every register and end while still owning the FPU, each made as soon as the last one is gone, while the main thread keeps its own values. Each new thread must read zeros (it would not if the dead owner were left in `fp_owner` and the thread were made in its freed memory, the allocator hands back the same sizes in the same order), and the main thread must get its values back. A stale owner is only visible while nothing else uses the FPU in between, so this app is **booted alone** (one extra boot per kernel in `local-verify.sh` and the workflow) and does not depend on timing: with `fp_owner_release` skipped in `thread_exit` it fails on every boot of both machines and both build types (checked 10 times each). The same release is checked by `test_thread_exit_while_owner` in the host tests (the first assertion to fail with the release skipped).
-* `elfFpProcessTest` + `elfFpProcessLateTest` (VFP) and `elfFpProcessNeonTest` + `elfFpProcessNeonLateTest` (NEON, Pi 2) are two processes from one source (the Pi 1 image gets the VFP pair, the Pi 2 the NEON pair). The early one fills every register with a pattern from its process id, keeps checking it while the timer tick switches it out, and ends owning the FPU; the late one first sleeps so it normally starts after that, and must read zero in every register and `FPSCR` on its first use. The lines say when each one used the FPU first and ended, so the order can be read from the log.
-* `elfUndefinedTest` executes an undefined instruction and must be aborted.
-* What the boot checks do not prove: `elfFpProcessLateTest` starts after a fixed 6 s delay and does not itself assert that the early process has ended (the log's first-use/end times show it). The early process's "switches" can be caused by threads that don't use the FPU, so `elfFpTest` (whose threads both use the FPU and only switch on the tick) is the primary preemption check. The exit-while-owner boot check depends on the allocator handing the freed block back to the next thread; the host test (`test_thread_exit_while_owner`, which asserts the new thread got the dead thread's block) is the deterministic gate. `int_fpu_trap_interrupt` is covered by a host test (`test_fpu_trap_interrupt`).
-* `kernelTests` (the unit tests run on the host only, `UNIT_TESTS` is not defined for the Pi builds, with the recording `tgt_fpu_*` stubs of `hostTestDriver`) cover the `fp_owner` bookkeeping, the acquire/switch call order and the thread/process exit paths.
+Starting QEMU for the Raspberry Pi build. These boot the kernel ELF without any user processes; to include processes boot a packaged image with `-bios kernel.img` instead of `-kernel ...` (see Packaging Builds), and debug it with the same kernel ELF in gdb.
 
-Not done yet:
+    # Start the emulator, local console (stdio)
+    qemu-system-arm -kernel bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 -gdb tcp::1234 -no-reboot -no-shutdown -machine raspi2b -serial stdio -display none
 
-* AArch64 apps: no soft-float style check (`scripts/check-app-float.sh` only offers `hard`), and the apps' FP/SIMD use passed on a real Pi 4 (debug) but is untested on a Pi 3
-* Hard-float ABI: done for the Pi 2 newlib example only. The toolchain image has to be rebuilt and republished from the commit that made newlib multilib before CI can build that app (a PR with it can't go green before then, see `FP_PLAN.md`, "Hard-float notes"). Still softfp: the `elfFp*Test` apps (they don't link libc; the Pi 1 variants would need a hard-float libtinker for `arm/v5te/hard`, which isn't installed). The kernel stays soft-float
-* Only QEMU (`raspi1ap`, `raspi2b`) has run any of this; a real Pi is untested, including whether the secure world leaves CP10/CP11 accessible to the kernel (`NSACR`) on a Pi 2
-* The `FPEXC.EX`/`FP2V` path (saving `FPINST`/`FPINST2`) is untested because QEMU never sets those bits. What is done: `FPEXC` is read (with `FPINST`/`FPINST2`) before any register store and set to `EN` only before every register store or load, so a pending VFP11 exception left by one thread can't bounce a kernel `stc`/`ldc` into a panic; the thread that owns the pending exception is ended at its next VFP instruction instead (no software exception handling). The instruction order is checked in the disassembly only
-* Pi 2 multicore: there is a single `fp_owner`, so other cores would need their own owner and the registers would have to be saved when a thread moves cores
-* No instruction decoding in the trap (see above)
+    # Start the emulator - wait for debugger to attach, print out to netcat on port 12345
+    qemu-system-arm -m 1024M -kernel bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 -gdb tcp::1234 -no-reboot -no-shutdown -machine raspi2b -serial tcp:127.0.0.1:12345 -S
+	
+or
+
+    qemu-system-arm -kernel bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 -gdb tcp::1234 -no-reboot -no-shutdown -machine raspi2b -serial stdio -display none
+
+    # Start a debugger
+    arm-eabi-gdb bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2
+    # Connect to the debugger
+    target remote localhost:1234
+    # Set a breakpoint at the start
+    b kernel_main
+    # Start the kernel
+    continue
+
+The AArch64 kernels are started with `qemu-system-aarch64` from a packaged image, not the bare ELF: the kernel reads the application table that follows its text, which an ELF doesn't have (see "Packaging Builds"). Debug it with `aarch64-elf-gdb` on the same ELF:
+
+    qemu-system-aarch64 -kernel kernel8.img -gdb tcp::1234 -S -no-reboot -no-shutdown -machine raspi4b -serial stdio -display none
+    aarch64-elf-gdb bspRaspberryPi/build/exe/armRaspPi4/debug/armRaspPi4
+    (gdb) target remote localhost:1234
+    (gdb) b kernel_main
+    (gdb) continue
+
+`-machine raspi3b` and the `armRaspPi3` ELF are the Pi 3.
+	
+# Concepts
+Below is a description of the core concepts of the kernel and the rational of any design decisions.
+## Locking
+Locking is absent as it's a single-core kernel and pre-emption in syscalls/interrupts is disabled. In the future this will change but for now it keeps it simple and small.
+## Process & Threads
+Proceses are used as the container that stores everything related to the process - threads, objects and memory etc. As we're aiming for real-time, when a process creates a new process, any memory for the new process is allocated from the parent process. The exclusion for this is the processes initialised from the kmain() code where the process's memory is taken from the main pool. This avoids problems with possible starvation. Later on, with an ELF loader, it's possible that any new process could also be loaded from the main pool.
+## Pipes (messaging inc. interrupts)
+Pipes are used to send messages between processes and can register as interrupt handlers. They can be created as senders, receivers or both. Their width (message size) and depth (message count) are predefined. When multipled together, and aligned, it equals the amount of memory requred.
+
+A pipe keeps its peers (the readers it sends to, the senders that send to it) in fixed arrays of `MAX_PIPE_PEERS` (16) in the order they were linked, so sending never allocates. Opening a pipe that would take any pipe over that limit fails with `PIPE_TOO_MANY_PEERS` and changes nothing. As the peers are capped, one hostile process can open a public named pipe that many times and every later legitimate open fails with `PIPE_TOO_MANY_PEERS` until it closes them or exits. That includes the kernel's interrupt and device pipes, so it's bounded by the registry access level of the pipe. Before the cap the same abuse could instead drain the owner's memory pool. If it matters, the fix is a per-process cap on the slots a process holds on another process's pipe.
+
+Once a message has been read by the application, it must be acknowledged. This is because the read gets a pointer to the buffer and the acknowledment frees that memory so another can write into it.
+
+There's a built in Pipe in the kernel called 'in' which can be used to read characters from the character input device (like a UART or keyboard). Its access is chosen by the BSP (`UART_INPUT_ACCESS`), see the registry below.
+## Semaphores
+Support priority inheritance. Waiters queue first come, first served through links in the thread, and a semaphore records who holds it in an array of `MAX_SEMAPHORE_COUNT` (32) in the order they took it: the initial count can't exceed that, and priority inheritance boosts the first holder. A thread holds at most `MAX_HELD_SEMAPHORES` (16) counts; taking or waiting for one more fails with `SEMAPHORE_TOO_MANY_HELD`, as the room is checked when the thread blocks so being handed a count can't fail.
+
+A thread waits on one thing at a time (a semaphore, a registry name or a sleep), and the wake-up paths rely on it: for example the sleep alarm doesn't dequeue the thread from a semaphore. Any new blocking call must refuse a thread that is already waiting.
+## Shared Memory
+Nothing special here.
+## Timers
+Nothing special here.
+## Objects (the registry)
+The register stores objects by name so they can be looked up by different processes.
+
+Pipes, semaphores and shared memory choose who may open them when they are created, using a `tinker_object_access_t`:
+
+| Access | Who can open it |
+| --- | --- |
+| `OBJECT_ACCESS_PRIVATE` | the creating process only |
+| `OBJECT_ACCESS_FAMILY` | the creating process and every process it started, directly or indirectly |
+| `OBJECT_ACCESS_PUBLIC` | any process |
+
+`OBJECT_ACCESS_UNKNOWN` is rejected with `PARAMETERS_INVALID`. Kernel processes can open anything. An open the access level refuses returns `PERMISSION_DENIED` straight away and never waits for the name, so opening a pipe that doesn't exist yet is still the only open that blocks. A process's family is its chain of creators; once a creator exits the chain is cut there, so its descendants are no longer in its family.
+
+The BSP decides who can read the console: it creates the UART input pipe as `OBJECT_ACCESS_PRIVATE`, owned by the kernel, so only kernel processes (the kernel shell) can open it.
+## Drivers
+Drivers are written as userland services with MMIO through the MMU.
+
+The kernel Board Support Package (BSP) should only have drivers for timers and a debugging port such as a UART.
+
+The root Interrupt Handler should be part of the kernel, other ones should really be installed as
+user processes/servers that listen to the pipe.
+
+# Third Party Software
+
+A list of third party software under their associated licenses.
+
+## ISC License
+
+* libelf, https://github.com/gdboot/elfload
+
+Used to parse ELF files when loading them as new processes
+
+## Public Domain
+
+* dlmalloc, http://g.oswego.edu/dl/html/malloc.html
+
+Use of mspaces as the underlying memory pool implementations
 
 # Issues / TODO
 
@@ -398,96 +470,3 @@ These are the things I need to address in a rough order:
   * Advisory only, never a required check; run on request (`review` label or `@claude review` comment), not on every push
   * Treat PR content as untrusted: `pull_request` (not `pull_request_target`), read-only code access plus commenting, only for my PRs/comments
   * Needs an Anthropic API key or Claude subscription token as a repo secret
-
-# Debugging
-
-Starting QEMU for the Raspberry Pi build. These boot the kernel ELF without any user processes; to include processes boot a packaged image with `-bios kernel.img` instead of `-kernel ...` (see Packaging Builds), and debug it with the same kernel ELF in gdb.
-
-    # Start the emulator, local console (stdio)
-    qemu-system-arm -kernel bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 -gdb tcp::1234 -no-reboot -no-shutdown -machine raspi2b -serial stdio -display none
-
-    # Start the emulator - wait for debugger to attach, print out to netcat on port 12345
-    qemu-system-arm -m 1024M -kernel bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 -gdb tcp::1234 -no-reboot -no-shutdown -machine raspi2b -serial tcp:127.0.0.1:12345 -S
-	
-or
-
-    qemu-system-arm -kernel bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 -gdb tcp::1234 -no-reboot -no-shutdown -machine raspi2b -serial stdio -display none
-
-    # Start a debugger
-    arm-eabi-gdb bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2
-    # Connect to the debugger
-    target remote localhost:1234
-    # Set a breakpoint at the start
-    b kernel_main
-    # Start the kernel
-    continue
-
-The AArch64 kernels are started with `qemu-system-aarch64` from a packaged image, not the bare ELF: the kernel reads the application table that follows its text, which an ELF doesn't have (see "Packaging Builds"). Debug it with `aarch64-elf-gdb` on the same ELF:
-
-    qemu-system-aarch64 -kernel kernel8.img -gdb tcp::1234 -S -no-reboot -no-shutdown -machine raspi4b -serial stdio -display none
-    aarch64-elf-gdb bspRaspberryPi/build/exe/armRaspPi4/debug/armRaspPi4
-    (gdb) target remote localhost:1234
-    (gdb) b kernel_main
-    (gdb) continue
-
-`-machine raspi3b` and the `armRaspPi3` ELF are the Pi 3.
-	
-# Concepts
-Below is a description of the core concepts of the kernel and the rational of any design decisions.
-## Locking
-Locking is absent as it's a single-core kernel and pre-emption in syscalls/interrupts is disabled. In the future this will change but for now it keeps it simple and small.
-## Process & Threads
-Proceses are used as the container that stores everything related to the process - threads, objects and memory etc. As we're aiming for real-time, when a process creates a new process, any memory for the new process is allocated from the parent process. The exclusion for this is the processes initialised from the kmain() code where the process's memory is taken from the main pool. This avoids problems with possible starvation. Later on, with an ELF loader, it's possible that any new process could also be loaded from the main pool.
-## Pipes (messaging inc. interrupts)
-Pipes are used to send messages between processes and can register as interrupt handlers. They can be created as senders, receivers or both. Their width (message size) and depth (message count) are predefined. When multipled together, and aligned, it equals the amount of memory requred.
-
-A pipe keeps its peers (the readers it sends to, the senders that send to it) in fixed arrays of `MAX_PIPE_PEERS` (16) in the order they were linked, so sending never allocates. Opening a pipe that would take any pipe over that limit fails with `PIPE_TOO_MANY_PEERS` and changes nothing. As the peers are capped, one hostile process can open a public named pipe that many times and every later legitimate open fails with `PIPE_TOO_MANY_PEERS` until it closes them or exits. That includes the kernel's interrupt and device pipes, so it's bounded by the registry access level of the pipe. Before the cap the same abuse could instead drain the owner's memory pool. If it matters, the fix is a per-process cap on the slots a process holds on another process's pipe.
-
-Once a message has been read by the application, it must be acknowledged. This is because the read gets a pointer to the buffer and the acknowledment frees that memory so another can write into it.
-
-There's a built in Pipe in the kernel called 'in' which can be used to read characters from the character input device (like a UART or keyboard). Its access is chosen by the BSP (`UART_INPUT_ACCESS`), see the registry below.
-## Semaphores
-Support priority inheritance. Waiters queue first come, first served through links in the thread, and a semaphore records who holds it in an array of `MAX_SEMAPHORE_COUNT` (32) in the order they took it: the initial count can't exceed that, and priority inheritance boosts the first holder. A thread holds at most `MAX_HELD_SEMAPHORES` (16) counts; taking or waiting for one more fails with `SEMAPHORE_TOO_MANY_HELD`, as the room is checked when the thread blocks so being handed a count can't fail.
-
-A thread waits on one thing at a time (a semaphore, a registry name or a sleep), and the wake-up paths rely on it: for example the sleep alarm doesn't dequeue the thread from a semaphore. Any new blocking call must refuse a thread that is already waiting.
-## Shared Memory
-Nothing special here.
-## Timers
-Nothing special here.
-## Objects (the registry)
-The register stores objects by name so they can be looked up by different processes.
-
-Pipes, semaphores and shared memory choose who may open them when they are created, using a `tinker_object_access_t`:
-
-| Access | Who can open it |
-| --- | --- |
-| `OBJECT_ACCESS_PRIVATE` | the creating process only |
-| `OBJECT_ACCESS_FAMILY` | the creating process and every process it started, directly or indirectly |
-| `OBJECT_ACCESS_PUBLIC` | any process |
-
-`OBJECT_ACCESS_UNKNOWN` is rejected with `PARAMETERS_INVALID`. Kernel processes can open anything. An open the access level refuses returns `PERMISSION_DENIED` straight away and never waits for the name, so opening a pipe that doesn't exist yet is still the only open that blocks. A process's family is its chain of creators; once a creator exits the chain is cut there, so its descendants are no longer in its family.
-
-The BSP decides who can read the console: it creates the UART input pipe as `OBJECT_ACCESS_PRIVATE`, owned by the kernel, so only kernel processes (the kernel shell) can open it.
-## Drivers
-Drivers are written as userland services with MMIO through the MMU.
-
-The kernel Board Support Package (BSP) should only have drivers for timers and a debugging port such as a UART.
-
-The root Interrupt Handler should be part of the kernel, other ones should really be installed as
-user processes/servers that listen to the pipe.
-
-# Third Party Software
-
-A list of third party software under their associated licenses.
-
-## ISC License
-
-* libelf, https://github.com/gdboot/elfload
-
-Used to parse ELF files when loading them as new processes
-
-## Public Domain
-
-* dlmalloc, http://g.oswego.edu/dl/html/malloc.html
-
-Use of mspaces as the underlying memory pool implementations
