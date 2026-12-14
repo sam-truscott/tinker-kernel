@@ -13,6 +13,8 @@
 .equ HCR_EL2_RW, (1 << 31)
 /* CPTR_EL2: nothing at EL1 traps to EL2 (only the reserved bits that are 1 are set) */
 .equ CPTR_EL2_NO_TRAPS, 0x33FF
+/* CNTHCTL_EL2: EL1 may use the physical counter (EL1PCTEN) and timer (EL1PCEN) */
+.equ CNTHCTL_EL2_EL1_TIMERS, 0x3
 /* SPSR for EL1h and EL2h with debug, SError, IRQ and FIQ masked */
 .equ SPSR_EL1H_MASKED, 0x3C5
 .equ SPSR_EL2H_MASKED, 0x3C9
@@ -68,6 +70,10 @@ drop_to_el1:
 	msr hcr_el2, x0
 	mov x0, #CPTR_EL2_NO_TRAPS
 	msr cptr_el2, x0
+	/* the generic timers (the Pi 4's tick) are EL1's, and the virtual counter has no offset from the physical one */
+	mov x0, #CNTHCTL_EL2_EL1_TIMERS
+	msr cnthctl_el2, x0
+	msr cntvoff_el2, xzr
 	mov x0, #SPSR_EL1H_MASKED
 	msr spsr_el2, x0
 	adr x0, el1_entry

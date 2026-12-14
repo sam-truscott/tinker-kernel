@@ -267,19 +267,11 @@ void bsp_aarch64_el0test_start(process_t * const kernel_process)
 }
 
 void bsp_aarch64_el0test_syscall(
-		interrupt_controller_t * const controller,
 		tgt_context_t * const context,
 		const mem_t number)
 {
 	const bool_t from_user = (context->pstate & EL0TEST_PSTATE_MODE_MASK) == AARCH64_PSTATE_EL0T;
-	if (number == SYSCALL_LOAD_THREAD)
-	{
-		if (!bsp_aarch64_has_scheduler_tick())
-		{
-			int_context_switch_interrupt(controller, context);
-		}
-	}
-	else if (number == SYSCALL_TEST && from_user && current_step == EL0TEST_STEP_SYSCALL)
+	if (number == SYSCALL_TEST && from_user && current_step == EL0TEST_STEP_SYSCALL)
 	{
 		if (context->gpr[AARCH64_SYSCALL_RESULT_REGISTER] != NO_ERROR)
 		{
