@@ -73,7 +73,9 @@ model {
 	        }
 	        sources {
 		        c {
+		            lib project: ':driverSocBcm2835', library: 'driverTimerBcm2835', linkage: 'static'
 		            lib project: ':driverSocBcm2835', library: 'driverSerialBcm2835', linkage: 'static'
+		            lib project: ':driverSocBcm2835', library: 'driverIntcBcm2835', linkage: 'static'
 		            lib project: ':kernel', library: 'kernel', linkage: 'static'
 		            lib project: ':libelf', library: 'libelf', linkage: 'static'
 		            lib project: ':archAArch64', library: 'archAArch64', linkage: 'static'

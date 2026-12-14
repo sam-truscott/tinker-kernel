@@ -14,6 +14,7 @@
 #include "aarch64_context.h"
 #include "aarch64_esr.h"
 #include "aarch64_fpu.h"
+#include "bsp_aarch64.h"
 #include "kernel_assert.h"
 #include "kernel_panic.h"
 #include "console/print_out.h"
@@ -46,7 +47,8 @@
 #define EL0TEST_API __attribute__((section(".api")))
 
 #define EL0TEST_DRIVER_PRIORITY 20
-#define EL0TEST_PRIORITY 10
+/* each test process is one priority below the one before, so a timer tick can't change their order */
+#define EL0TEST_PRIORITY 15
 #define EL0TEST_FP_PRIORITY 5
 #define EL0TEST_DRIVER_STACK 0x2000
 #define EL0TEST_STACK 0x1000
@@ -112,7 +114,8 @@ static mem_t el0test_expected_address(
 
 static void el0test_create(
 		const char * const name,
-		thread_entry_point * const entry);
+		thread_entry_point * const entry,
+		const uint8_t priority);
 
 static void el0test_syscall(void) EL0TEST_API;
 
@@ -240,12 +243,12 @@ static void el0test_fp_finished(void)
 /* runs in the kernel process, at EL0, so it makes the processes through the system call a user thread would */
 static void el0test_driver(void)
 {
-	el0test_create("el0_syscall", &el0test_syscall);
-	el0test_create("el0_read_kernel", &el0test_read_kernel);
-	el0test_create("el0_write_read_only", &el0test_write_read_only);
-	el0test_create("el0_execute_data", &el0test_execute_data);
-	el0test_create("el0_read_vectors", &el0test_read_vectors);
-	el0test_create("el0_undefined", &el0test_undefined);
+	el0test_create("el0_syscall", &el0test_syscall, EL0TEST_PRIORITY);
+	el0test_create("el0_read_kernel", &el0test_read_kernel, EL0TEST_PRIORITY - 1);
+	el0test_create("el0_write_read_only", &el0test_write_read_only, EL0TEST_PRIORITY - 2);
+	el0test_create("el0_execute_data", &el0test_execute_data, EL0TEST_PRIORITY - 3);
+	el0test_create("el0_read_vectors", &el0test_read_vectors, EL0TEST_PRIORITY - 4);
+	el0test_create("el0_undefined", &el0test_undefined, EL0TEST_PRIORITY - 5);
 	el0test_fp_create();
 }
 
@@ -271,7 +274,10 @@ void bsp_aarch64_el0test_syscall(
 	const bool_t from_user = (context->pstate & EL0TEST_PSTATE_MODE_MASK) == AARCH64_PSTATE_EL0T;
 	if (number == SYSCALL_LOAD_THREAD)
 	{
-		int_context_switch_interrupt(controller, context);
+		if (!bsp_aarch64_has_scheduler_tick())
+		{
+			int_context_switch_interrupt(controller, context);
+		}
 	}
 	else if (number == SYSCALL_TEST && from_user && current_step == EL0TEST_STEP_SYSCALL)
 	{
@@ -360,7 +366,8 @@ static mem_t el0test_expected_address(
 
 static void el0test_create(
 		const char * const name,
-		thread_entry_point * const entry)
+		thread_entry_point * const entry,
+		const uint8_t priority)
 {
 	tinker_meminfo_t meminfo =
 	{
@@ -369,7 +376,7 @@ static void el0test_create(
 		.first_part = NULL
 	};
 	tinker_process_t process = 0;
-	const return_t result = tinker_create_process(name, entry, EL0TEST_PRIORITY, &meminfo, THREAD_FLAG_NONE, &process);
+	const return_t result = tinker_create_process(name, entry, priority, &meminfo, THREAD_FLAG_NONE, &process);
 	if (result != NO_ERROR)
 	{
 		error_print("EL0 self-test: process %s not created, error %d\n", name, (int)result);

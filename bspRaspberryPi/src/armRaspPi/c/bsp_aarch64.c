@@ -29,7 +29,7 @@
 #include "memory/mem_section_private.h"
 #include "shell/kshell.h"
 
-/* shared by the Pi 3 and 4; the interrupt controller, the timers and the clock are stage 8 */
+/* shared by the Pi 3 and 4; the interrupt controller, the timers and the clock are the board's (bsp_pi3.c) */
 
 /* RAM up to here is mapped and usable, as on the 32 bit ports; everything past it is unmapped */
 #define BSP_AARCH64_MEMORY_END 0x02000000u
@@ -83,6 +83,24 @@ static bool_t bsp_aarch64_is_syscall(
 		&& exception_class == AARCH64_ESR_CLASS_SVC_A64
 		&& aarch64_vec_get_type(vector) == AARCH64_VEC_TYPE_SYNC
 		&& (source == AARCH64_VEC_SOURCE_LOWER_A64 || source == AARCH64_VEC_SOURCE_CURRENT_SPX);
+}
+
+/* interrupts are unmasked only while user code runs, so one from EL1 can't happen: the boot code there is handled as a system call is */
+static bool_t bsp_aarch64_is_irq(const aarch64_vec_t vector)
+{
+	const uint32_t source = aarch64_vec_get_source(vector);
+	return interrupt_controller != NULL
+		&& aarch64_vec_get_type(vector) == AARCH64_VEC_TYPE_IRQ
+		&& (source == AARCH64_VEC_SOURCE_LOWER_A64 || source == AARCH64_VEC_SOURCE_CURRENT_SPX);
+}
+
+static void bsp_aarch64_irq(tgt_context_t * const context)
+{
+	const return_t handled = int_handle_external_vector(interrupt_controller, context);
+	if (handled != NO_ERROR)
+	{
+		debug_print(TARGET, "BSP: Failed to handle external interrupt, error = %d\n", handled);
+	}
 }
 
 /* everything else from user code is a fault, unlike one in the kernel */
@@ -184,8 +202,8 @@ void bsp_aarch64_initialise(
  */
 void bsp_setup(
 		interrupt_controller_t * const controller,
-		time_manager_t * const,
-		alarm_manager_t * const,
+		time_manager_t * const time_manager,
+		alarm_manager_t * const alarm_manager,
 		process_t * const kernel_process)
 {
 	interrupt_controller = controller;
@@ -194,14 +212,10 @@ void bsp_setup(
 #if defined(KERNEL_SHELL)
 	kshell_set_input_device(UART_DEVICE_NAME);
 #endif
+	bsp_aarch64_board_setup(controller, time_manager, alarm_manager, &uart);
 #if defined (AARCH64_EXCEPTION_SELFTEST)
 	bsp_aarch64_el0test_start(kernel_process);
 #endif
-}
-
-/* there is no timer yet (stage 8), so nothing pre-empts a thread: they run until they block or end */
-void bsp_enable_schedule_timer(void)
-{
 }
 
 mem_t bsp_get_usable_memory_start(void)
@@ -240,10 +254,10 @@ void ivt_initialise(void)
 
 /*
  * System calls (from EL0, and from the boot code at EL1) go to the kernel, and so do the faults of user code, which end
- * the thread, except for the first use of FP/SIMD, which gives the thread the registers. Every other exception stops
- * the kernel: its own faults are bugs, and there are no interrupt sources until stage 8. FIQ is masked on entry and
- * never wanted. The fault address is only valid for aborts. ESR_EL1 and FAR_EL1 are read first: everything stays
- * masked while the kernel handles an exception, so nothing can overwrite them.
+ * the thread, except for the first use of FP/SIMD, which gives the thread the registers. An IRQ goes to the interrupt
+ * controller's handlers, which may switch threads. Every other exception stops the kernel: its own faults are bugs.
+ * FIQ is masked on entry and never wanted. The fault address is only valid for aborts. ESR_EL1 and FAR_EL1 are read
+ * first: everything stays masked while the kernel handles an exception, so nothing can overwrite them.
  */
 static void bsp_aarch64_vec_handler(
 		const aarch64_vec_t vector,
@@ -256,6 +270,11 @@ static void bsp_aarch64_vec_handler(
 	if (bsp_aarch64_is_syscall(vector, exception_class))
 	{
 		bsp_aarch64_syscall(context);
+		return;
+	}
+	if (bsp_aarch64_is_irq(vector))
+	{
+		bsp_aarch64_irq(context);
 		return;
 	}
 	if (bsp_aarch64_is_fp_trap(vector, exception_class) && int_fpu_trap_interrupt(interrupt_controller, context))
