@@ -92,6 +92,34 @@ static void test_memset_alignment(void)
 	}
 }
 
+static void test_memcpy_alignment(void)
+{
+	uint8_t source[64];
+	uint8_t dest[64];
+	for (uint32_t index = 0 ; index < sizeof(source) ; index++)
+	{
+		source[index] = (uint8_t)(index + 1);
+	}
+	for (uint32_t dest_offset = 0 ; dest_offset < 9 ; dest_offset++)
+	{
+		for (uint32_t source_offset = 0 ; source_offset < 9 ; source_offset++)
+		{
+			for (uint32_t length = 0 ; length < 25 ; length++)
+			{
+				util_memset(dest, 0xAA, sizeof(dest));
+				util_memcpy(&dest[dest_offset], &source[source_offset], length);
+				bool_t correct = true;
+				for (uint32_t index = 0 ; index < sizeof(dest) ; index++)
+				{
+					const bool_t inside = index >= dest_offset && index < dest_offset + length;
+					correct = correct && dest[index] == (inside ? source[source_offset + index - dest_offset] : 0xAA);
+				}
+				kernel_assert("memcpy should copy only the bytes asked for, whatever the alignment", correct);
+			}
+		}
+	}
+}
+
 static void test_strlen(void)
 {
 	kernel_assert("should be 0", 0 == util_strlen(NULL, 1));
@@ -206,6 +234,7 @@ void test_utils(void)
 	test_case();
 	test_memcpy_memset();
 	test_memset_alignment();
+	test_memcpy_alignment();
 	test_strlen();
 	test_strcpy();
 	test_trim();
