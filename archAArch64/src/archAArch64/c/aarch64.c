@@ -10,17 +10,8 @@
 #include "aarch64.h"
 
 #include "tgt.h"
-#include "kernel_panic.h"
 #include "console/print_out.h"
 #include "memory/mem_section.h"
-
-void aarch64_not_implemented(const char * const function)
-{
-	error_print("AArch64: %s is not implemented\n", function);
-	kernel_panic();
-	/* kernel_panic doesn't return, but isn't declared that way */
-	__builtin_trap();
-}
 
 uint8_t aarch64_get_exception_level(void)
 {
@@ -81,8 +72,8 @@ mem_t tgt_get_stack_pointer(void)
 }
 
 /*
- * FP/SIMD traps, for the kernel too, until stage 7: the kernel is soft-float and no thread owns the registers.
- * CNTKCTL_EL1 has no reset value, so it is cleared to keep the counters and timers from user mode.
+ * FP/SIMD traps until a thread takes the registers (aarch64_fpu.c). CNTKCTL_EL1 has no reset value, so it is cleared to
+ * keep the counters and timers from user mode.
  */
 void tgt_initialise(void)
 {
