@@ -16,6 +16,7 @@
 #include "time/time_manager.h"
 
 #define MAX_INTEGER_LENGTH 10
+#define NANOSECOND_DIGITS 9
 #define MAX_HEX_INTEGER_LENGTH (sizeof(mem_t) * 2)
 
 static time_manager_t * time_manager = NULL;
@@ -32,6 +33,18 @@ static void print_out_print_hex(
 		const uint32_t padding,
 		const mem_t,
 		const bool_t upper_case);
+
+static void print_out_nanoseconds(const int32_t nanoseconds)
+{
+	char msg[MAX_INTEGER_LENGTH + 1];
+	util_memset(msg, 0, sizeof(msg));
+	util_i_to_a(nanoseconds, msg, sizeof(msg));
+	for (uint32_t zero = util_strlen(msg, sizeof(msg)); zero < NANOSECOND_DIGITS; zero++)
+	{
+		print_out("0");
+	}
+	print_out(msg);
+}
 
 void print_set_time_manager(time_manager_t * const tm)
 {
@@ -53,10 +66,8 @@ void print_time(void)
 		util_memset(msg, 0, 20);
 		util_i_to_a(now.seconds, msg, 20);
 		print_out(msg);
-		util_memset(msg, 0, 20);
-		util_i_to_a(now.nanoseconds, msg, 20);
 		print_out(".");
-		print_out(msg);
+		print_out_nanoseconds((int32_t)now.nanoseconds);
 		print_out(": ");
 	}
 }
