@@ -1,0 +1,19 @@
+apply plugin: 'c'
+
+model {
+	components {
+		driverIntcGic400(NativeLibrarySpec) {
+			targetPlatform "tinkerArmAArch64"
+			targetPlatform "tinkerLocal"
+			binaries.withType(SharedLibraryBinarySpec) {
+				buildable = false
+			}
+			sources {
+				c {
+					lib project: ':base', library: 'base', linkage: 'static'
+					lib project: ':kernel', library: 'kernel', linkage: 'static'
+				}
+			}
+		}
+	}
+}

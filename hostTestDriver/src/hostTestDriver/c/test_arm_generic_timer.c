@@ -11,7 +11,7 @@
 
 #include "kernel_assert.h"
 /* the conversions are pure, so they are included by path: the driver itself reads system registers */
-#include "../../../../driverSocBcm2711/src/driverTimerArmGeneric/headers/arm_generic_timer_ticks.h"
+#include "../../../../driverTimerArmGeneric/src/driverTimerArmGeneric/headers/arm_generic_timer_ticks.h"
 
 #define PI_4_FREQUENCY 54000000ull
 #define QEMU_FREQUENCY 62500000ull
