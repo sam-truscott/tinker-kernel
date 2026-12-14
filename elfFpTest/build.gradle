@@ -201,5 +201,121 @@ model {
                 }
             }
         }
+        /*
+         * The AArch64 builds, for the Pi 3 and Pi 4 kernels. The FPU is FP/SIMD with v0-v31 (so there is no separate
+         * NEON build), and the apps' own -march with +fp+simd is what lets them use it (the root build.gradle keeps the
+         * kernel and the other apps general-registers only). 4KB pages in the ELF: ld's AArch64 default is 64KB.
+         */
+        elfFpAArch64Test(NativeExecutableSpec) {
+            targetPlatform "tinkerArmAArch64"
+            binaries.all {
+                cCompiler.args "-march=armv8-a+fp+simd"
+                linker.args "-lgcc",
+                     "-Wl,-z,max-page-size=4096",
+                     "-T",
+                     projectDir.path + "/src/elfFpTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    source {
+                        srcDir "src/elfFpTest/c"
+                    }
+                    exportedHeaders {
+                        srcDir "src/elfFpTest/headers"
+                    }
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archAArch64', library: 'archAArch64', linkage: 'static'
+                }
+            }
+        }
+        elfFpProcessAArch64Test(NativeExecutableSpec) {
+            targetPlatform "tinkerArmAArch64"
+            binaries.all {
+                cCompiler.args "-march=armv8-a+fp+simd"
+                linker.args "-lgcc",
+                     "-Wl,-z,max-page-size=4096",
+                     "-T",
+                     projectDir.path + "/src/elfFpTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    source {
+                        srcDir "src/elfFpProcessTest/c"
+                    }
+                    exportedHeaders {
+                        srcDir "src/elfFpTest/headers"
+                    }
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archAArch64', library: 'archAArch64', linkage: 'static'
+                }
+            }
+        }
+        elfFpProcessLateAArch64Test(NativeExecutableSpec) {
+            targetPlatform "tinkerArmAArch64"
+            binaries.all {
+                cCompiler.args "-march=armv8-a+fp+simd", "-DFP_PROCESS_LATE"
+                linker.args "-lgcc",
+                     "-Wl,-z,max-page-size=4096",
+                     "-T",
+                     projectDir.path + "/src/elfFpTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    source {
+                        srcDir "src/elfFpProcessTest/c"
+                    }
+                    exportedHeaders {
+                        srcDir "src/elfFpTest/headers"
+                    }
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archAArch64', library: 'archAArch64', linkage: 'static'
+                }
+            }
+        }
+        elfFpExitAArch64Test(NativeExecutableSpec) {
+            targetPlatform "tinkerArmAArch64"
+            binaries.all {
+                cCompiler.args "-march=armv8-a+fp+simd"
+                linker.args "-lgcc",
+                     "-Wl,-z,max-page-size=4096",
+                     "-T",
+                     projectDir.path + "/src/elfFpTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    source {
+                        srcDir "src/elfFpExitTest/c"
+                    }
+                    exportedHeaders {
+                        srcDir "src/elfFpTest/headers"
+                    }
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archAArch64', library: 'archAArch64', linkage: 'static'
+                }
+            }
+        }
+        elfUndefinedAArch64Test(NativeExecutableSpec) {
+            targetPlatform "tinkerArmAArch64"
+            binaries.all {
+                linker.args "-lgcc",
+                     "-Wl,-z,max-page-size=4096",
+                     "-T",
+                     projectDir.path + "/src/elfFpTest/resources/linker.ld"
+            }
+            sources {
+                c {
+                    source {
+                        srcDir "src/elfUndefinedTest/c"
+                    }
+                    lib project: ':api', library: 'api', linkage: 'static'
+                    lib project: ':base', library: 'base', linkage: 'static'
+                    lib project: ':archAArch64', library: 'archAArch64', linkage: 'static'
+                }
+            }
+        }
     }
 }
