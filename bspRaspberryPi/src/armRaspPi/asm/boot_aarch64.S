@@ -21,6 +21,13 @@
 /* SCR_EL3: the level below is non-secure (NS) and AArch64 (RW), plus the reserved bits that are 1 */
 .equ SCR_EL3_NS_AARCH64, 0x431
 
+/*
+ * Optional: a board that needs CPUECTLR_EL1 bits set (SMPEN, bit 6, on the Cortex-A53 and A72, which the Pi 4's firmware
+ * sets already) gives them to the assembler as the symbol BSP_CPUECTLR_EL1_SET (-Wa,--defsym,BSP_CPUECTLR_EL1_SET=<bits>
+ * in the board's assembler.args in bspRaspberryPi/build.gradle; this file is not run through the preprocessor). The README ("Arch: the AArch64 data
+ * cache") has the catch: CPUECTLR_EL1 is only writable below EL3 if the level above enabled it.
+ */
+
 .section .entry, "ax"
 
 .global kernel_start
@@ -31,6 +38,15 @@ kernel_start:
 	mrs x0, mpidr_el1
 	and x0, x0, #0xFFFFFF
 	cbnz x0, halt
+
+.ifdef BSP_CPUECTLR_EL1_SET
+	/* at the level the kernel starts at and before any cache maintenance, which needs SMPEN set; CPUECTLR_EL1 is S3_1_C15_C2_1 */
+	ldr x1, =BSP_CPUECTLR_EL1_SET
+	mrs x0, S3_1_C15_C2_1
+	orr x0, x0, x1
+	msr S3_1_C15_C2_1, x0
+	isb
+.endif
 
 	/* the Pi firmware starts the kernel at EL2, QEMU's raspi3b at EL3 */
 	mrs x0, CurrentEL
