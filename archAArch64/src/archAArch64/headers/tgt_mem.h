@@ -13,6 +13,9 @@
 
 #define MMU_PAGE_SIZE 	4096
 
+/* fp_block_t holds v0-v31, FPCR and FPSR, not the 32-bit ports' VFP registers */
+#define FP_BLOCK_FPCR_FPSR
+
 /* where the exception vectors are mapped, in the kernel-only (TTBR1) half of the address space */
 #define TGT_VECTOR_PAGE_ADDRESS 0xFFFFFFFFFFFF0000ull
 

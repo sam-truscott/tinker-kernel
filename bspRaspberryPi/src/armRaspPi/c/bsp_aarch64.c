@@ -13,6 +13,7 @@
 #include "aarch64.h"
 #include "aarch64_context.h"
 #include "aarch64_esr.h"
+#include "aarch64_fpu.h"
 #include "aarch64_mmu.h"
 #include "aarch64_vec.h"
 #include "bsp_aarch64.h"
@@ -91,6 +92,16 @@ static bool_t bsp_aarch64_is_user_sync(const aarch64_vec_t vector)
 		&& aarch64_vec_get_type(vector) == AARCH64_VEC_TYPE_SYNC;
 }
 
+/* user code using FP/SIMD when it doesn't own the registers: the kernel gives them to the thread */
+static bool_t bsp_aarch64_is_fp_trap(
+		const aarch64_vec_t vector,
+		const uint32_t exception_class)
+{
+	return interrupt_controller != NULL
+		&& exception_class == AARCH64_ESR_CLASS_FP_ACCESS
+		&& bsp_aarch64_is_user_sync(vector);
+}
+
 static void bsp_aarch64_syscall(tgt_context_t * const context)
 {
 	kernel_assert("system call before the interrupt controller", interrupt_controller != NULL);
@@ -103,10 +114,7 @@ static void bsp_aarch64_syscall(tgt_context_t * const context)
 #endif
 }
 
-/*
- * A fault in user code ends the thread (and its process, with the last one), as on the 32 bit ports; the first use of
- * FP/SIMD is where stage 7 will give the thread the registers, until then it is a fault too.
- */
+/* A fault in user code ends the thread (and its process, with the last one), as on the 32 bit ports. */
 static void bsp_aarch64_user_fault(
 		const uint32_t esr,
 		const mem_t fault_address,
@@ -116,12 +124,9 @@ static void bsp_aarch64_user_fault(
 #if defined (AARCH64_EXCEPTION_SELFTEST)
 	bsp_aarch64_el0test_fault(esr, fault_address, context);
 #else
+	(void)esr;
 	(void)fault_address;
 #endif
-	if (aarch64_esr_get_class(esr) == AARCH64_ESR_CLASS_FP_ACCESS && int_fpu_trap_interrupt(interrupt_controller, context))
-	{
-		return;
-	}
 	int_fatal_program_error_interrupt(interrupt_controller, context);
 }
 
@@ -235,9 +240,10 @@ void ivt_initialise(void)
 
 /*
  * System calls (from EL0, and from the boot code at EL1) go to the kernel, and so do the faults of user code, which end
- * the thread. Every other exception stops the kernel: its own faults are bugs, and there are no interrupt sources until
- * stage 8. FIQ is masked on entry and never wanted. The fault address is only valid for aborts. ESR_EL1 and FAR_EL1
- * are read first: everything stays masked while the kernel handles an exception, so nothing can overwrite them.
+ * the thread, except for the first use of FP/SIMD, which gives the thread the registers. Every other exception stops
+ * the kernel: its own faults are bugs, and there are no interrupt sources until stage 8. FIQ is masked on entry and
+ * never wanted. The fault address is only valid for aborts. ESR_EL1 and FAR_EL1 are read first: everything stays
+ * masked while the kernel handles an exception, so nothing can overwrite them.
  */
 static void bsp_aarch64_vec_handler(
 		const aarch64_vec_t vector,
@@ -250,6 +256,10 @@ static void bsp_aarch64_vec_handler(
 	if (bsp_aarch64_is_syscall(vector, exception_class))
 	{
 		bsp_aarch64_syscall(context);
+		return;
+	}
+	if (bsp_aarch64_is_fp_trap(vector, exception_class) && int_fpu_trap_interrupt(interrupt_controller, context))
+	{
 		return;
 	}
 	const mem_t fault_address = aarch64_esr_is_abort(exception_class) ? far : 0;
@@ -304,8 +314,8 @@ static void bsp_aarch64_enable_mmu(const mem_t uart_base)
 
 /*
  * A self-test of the exception code for debug builds (and release builds given -PexceptionSelfTest): the kernel
- * raises an SVC, an undefined instruction and a data abort in turn, and the handler lets it carry on after each.
- * The data abort is a load from an unmapped address, which has to be a translation fault.
+ * raises an SVC, an undefined instruction, a data abort and an FP/SIMD access in turn, and the handler lets it carry
+ * on after each. The data abort is a load from an unmapped address, which has to be a translation fault.
  * They come from the kernel itself, so they are taken on the current level's SPx vector, now at its high page.
  * The self-test of user mode is bsp_aarch64_el0test.c.
  */
@@ -345,6 +355,12 @@ static void bsp_aarch64_selftest(void)
 	/* nothing is mapped below the kernel, so a null pointer is a translation fault */
 	bsp_aarch64_selftest_expect(AARCH64_ESR_CLASS_DATA_ABORT_SAME);
 	asm volatile("ldr x0, [%[address]]" : : [address]"r" (0ull) : "x0", "memory");
+	bsp_aarch64_selftest_check();
+
+	/* the kernel never uses FP/SIMD, so it is trapped at EL1 too whenever no thread has been given the registers */
+	tgt_fpu_disable();
+	bsp_aarch64_selftest_expect(AARCH64_ESR_CLASS_FP_ACCESS);
+	(void)aarch64_fpu_get_fpcr();
 	bsp_aarch64_selftest_check();
 
 	printp_out("Exception self-test passed\n");

@@ -13,6 +13,13 @@
 #include "tgt_types.h"
 #include "memory/mem_pool.h"
 
+/*
+ * A thread's saved FPU state. The registers are 32 bit words so that the block only needs word alignment, as the
+ * save and restore instructions do. A port with FPCR and FPSR instead of the VFP's FPSCR and FPEXC (AArch64)
+ * defines FP_BLOCK_FPCR_FPSR in tgt_mem.h and gets the second layout.
+ */
+#ifndef FP_BLOCK_FPCR_FPSR
+
 /* the most double registers any supported FPU has (NEON: d0-d31), the block always has room for all of them */
 #define FP_BLOCK_DOUBLE_REGISTERS 32u
 #define FP_BLOCK_REGISTER_WORDS (FP_BLOCK_DOUBLE_REGISTERS * 2u)
@@ -20,10 +27,7 @@
 /* round to nearest, no exception trapping */
 #define FP_BLOCK_FPSCR_DEFAULT 0u
 
-/*
- * A thread's saved FPU state. The registers are 32 bit words (d0 is words 0 and 1, and so on)
- * so that the block only needs word alignment, as the save and restore instructions do.
- */
+/* d0 is words 0 and 1, and so on */
 struct fp_block_t
 {
 	uint32_t registers[FP_BLOCK_REGISTER_WORDS];
@@ -32,6 +36,21 @@ struct fp_block_t
 	uint32_t fpinst;
 	uint32_t fpinst2;
 };
+
+#else
+
+/* v0-v31 are 128 bits each: v0 is words 0 to 3, and so on. Zero is the default of FPCR and FPSR */
+#define FP_BLOCK_VECTOR_REGISTERS 32u
+#define FP_BLOCK_REGISTER_WORDS (FP_BLOCK_VECTOR_REGISTERS * 4u)
+
+struct fp_block_t
+{
+	uint32_t registers[FP_BLOCK_REGISTER_WORDS];
+	uint32_t fpcr;
+	uint32_t fpsr;
+};
+
+#endif /* FP_BLOCK_FPCR_FPSR */
 
 /* zeroes the registers and sets the control registers to their defaults */
 void fp_block_initialise(fp_block_t * const block);

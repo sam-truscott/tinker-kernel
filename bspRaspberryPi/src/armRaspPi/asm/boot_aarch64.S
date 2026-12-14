@@ -77,6 +77,8 @@ drop_to_el1:
 drop_to_el2:
 	mov x0, #SCR_EL3_NS_AARCH64
 	msr scr_el3, x0
+	/* nothing traps to EL3, FP/SIMD included */
+	msr cptr_el3, xzr
 	mov x0, #SPSR_EL2H_MASKED
 	msr spsr_el3, x0
 	adr x0, drop_to_el1
