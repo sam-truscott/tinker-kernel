@@ -74,18 +74,24 @@ The console is the PL011 on GPIO 14 (TX) and 15 (RX), so connect a 3.3 V USB ser
 	... the exception, EL0 and timer self-tests passing, then the apps' output
 	Tinker Shell: Ready
 
-For a release build (no self-tests, `-Os`), build the release kernel and apps and package the `release` paths:
+For a release build with every AArch64 app (the hello world, newlib, memory permission, shared page, floating point and undefined instruction apps), build the apps and the release kernel, then package the `release` paths. `-PexceptionSelfTest` puts the self-tests back in the release kernel; leave it off for a plain `-Os` build:
 
-	./gradlew armRaspPi4ReleaseExecutable
 	scripts/build-aarch64-apps.sh
+	./gradlew armRaspPi4ReleaseExecutable -PexceptionSelfTest
 
 	java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel8.img aarch64-elf small \
 	  bspRaspberryPi/build/exe/armRaspPi4/release/armRaspPi4 \
 	  elfLoaderTest/build/exe/elfLoaderTest/tinkerArmAArch64/release/elfLoaderTest \
 	  elfNewlibTest/build/exe/elfNewlibAArch64Test/release/elfNewlibAArch64Test \
-	  elfFpTest/build/exe/elfFpAArch64Test/release/elfFpAArch64Test
+	  elfNxTest/build/exe/elfWriteCodeAArch64Test/release/elfWriteCodeAArch64Test \
+	  elfNxTest/build/exe/elfExecHeapAArch64Test/release/elfExecHeapAArch64Test \
+	  elfNxTest/build/exe/elfSharedPageAArch64Test/release/elfSharedPageAArch64Test \
+	  elfFpTest/build/exe/elfFpAArch64Test/release/elfFpAArch64Test \
+	  elfFpTest/build/exe/elfFpProcessAArch64Test/release/elfFpProcessAArch64Test \
+	  elfFpTest/build/exe/elfFpProcessLateAArch64Test/release/elfFpProcessLateAArch64Test \
+	  elfFpTest/build/exe/elfUndefinedAArch64Test/release/elfUndefinedAArch64Test
 
-`-PexceptionSelfTest` on the release kernel adds the self-tests back. The other apps' paths (memory permissions, the FP process tests, the undefined instruction test) are in `scripts/boot-aarch64-kernels.sh`. On a Pi 4 the debug kernel reaches `Tinker Shell: Ready` in about 0.9 s (0.5 s of it the timer self-test's sleep) and the release one in about 0.15 s.
+The output has `hello world`, `hello world from newlib`, `malloc test passed`, `fp test passed (hardware)`, `nx-test: shared page ok` (the EL0 instruction cache maintenance), the Nx apps' deliberate faults (`nx-test: writing to code` then a data abort and `Fatal Fault: process: elfWriteCodeAArch64Test`, `nx-test: running code from the heap` then an instruction abort and `Fatal Fault: process: elfExecHeapAArch64Test`), `fp-trap-test: passed v0-v31` with its timer preemption and early and late process passes, `undef-test: executing` then `Fatal Fault: process: elfUndefinedAArch64Test`, and `Tinker Shell: Ready`; those `Fatal Fault` lines are the apps being aborted as intended. The thread-exit app (`elfFpExitAArch64Test`) must be the only app in its image, as in `scripts/boot-aarch64-kernels.sh`, which has the app list and the expected lines. On a Pi 4 the debug kernel reaches `Tinker Shell: Ready` in about 0.9 s (0.5 s of it the timer self-test's sleep) and the release one in about 0.15 s.
 
 ## Pi 1 and Pi 2 (32-bit ARM)
 
