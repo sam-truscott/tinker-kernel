@@ -279,7 +279,7 @@ return_t load_elf(
 				buffer,
 				load_size,
 				&proc);
-		tgt_code_loaded();
+		tgt_code_loaded(buffer, load_size);
 		loader_free_parts(loader->pool, first_part);
 	}
 	else

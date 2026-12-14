@@ -173,7 +173,13 @@ void tgt_disable_external_interrupts() {}
 void tgt_enter_usermode() {}
 void tgt_wait_for_interrupt() {raise(SIGABRT);}
 void tgt_prepare_context() {}
-void tgt_code_loaded() {}
+void tgt_code_loaded(
+		const void * const start,
+		const mem_t size)
+{
+	(void)start;
+	(void)size;
+}
 void tgt_leave_page_table() {}
 void tgt_destroy_context(
 		mem_pool_info_t * const pool,
