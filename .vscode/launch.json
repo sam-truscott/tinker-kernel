@@ -2,6 +2,19 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "Debug Pi 4 kernel in QEMU",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/bspRaspberryPi/build/exe/armRaspPi4/debug/armRaspPi4",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "/opt/tinker/aarch64-elf/bin/aarch64-elf-gdb",
+      "miDebuggerServerAddress": "localhost:1234",
+      "stopAtConnect": true,
+      "preLaunchTask": "Start QEMU for gdb (Pi 4)",
+      "postDebugTask": "Stop QEMU"
+    },
+    {
       "name": "Debug Pi 2 kernel in QEMU",
       "type": "cppdbg",
       "request": "launch",
