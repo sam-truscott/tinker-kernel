@@ -204,11 +204,22 @@ static void el0test_fp_expect(
 	}
 }
 
+/* the kernel process never exits, so a pipe the test leaves open would stay registered for the whole boot */
+static void el0test_fp_release(const tinker_pipe_t pipe)
+{
+	const return_t result = tinker_close_pipe(pipe);
+	if (result != NO_ERROR)
+	{
+		error_print("EL0 self-test: pipe not closed, error %d\n", (int)result);
+	}
+}
+
 static void el0test_fp_third(void)
 {
 	const tinker_pipe_t inbox = el0test_fp_inbox(EL0TEST_FP_PIPE_THIRD);
 	el0test_fp_wait(inbox);
 	el0test_fp_expect(EL0TEST_FP_CHECK_THIRD_START, &el0test_fp_zero);
+	el0test_fp_release(inbox);
 	el0test_syscall();
 }
 
@@ -482,6 +493,8 @@ static void el0test_fp_first(void)
 	el0test_fp_wait(inbox);
 	el0test_fp_expect(EL0TEST_FP_CHECK_FIRST_AGAIN, &el0test_fp_first_pattern);
 	el0test_fp_wake(outbox);
+	el0test_fp_release(outbox);
+	el0test_fp_release(inbox);
 }
 
 static void el0test_fp_second(void)
@@ -494,7 +507,11 @@ static void el0test_fp_second(void)
 	el0test_fp_wake(outbox);
 	el0test_fp_wait(inbox);
 	el0test_fp_expect(EL0TEST_FP_CHECK_SECOND_AGAIN, &el0test_fp_second_pattern);
-	el0test_fp_wake(el0test_fp_outbox(EL0TEST_FP_PIPE_THIRD));
+	const tinker_pipe_t third_outbox = el0test_fp_outbox(EL0TEST_FP_PIPE_THIRD);
+	el0test_fp_wake(third_outbox);
+	el0test_fp_release(third_outbox);
+	el0test_fp_release(outbox);
+	el0test_fp_release(inbox);
 }
 
 static void el0test_fp_create(void)
