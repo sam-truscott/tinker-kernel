@@ -114,6 +114,13 @@ void * tinker_sbrk(int32_t increment);
 
 int32_t tinker_get_pid(void);
 
+#define TINKER_CODE_WRITTEN_MAX_SIZE (1024u * 1024u)
+
+/* Call after writing code to [start, start + size), before running it: the range must be readable, in one of the caller's mappings, at most TINKER_CODE_WRITTEN_MAX_SIZE */
+return_t tinker_code_written(
+		const void * const start,
+		const mem_t size);
+
 return_t tinker_load_elf(
 		void * elf_data,
 		mem_t elf_length,

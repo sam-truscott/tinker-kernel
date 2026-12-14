@@ -58,7 +58,6 @@ static void test_aarch64_mmu_registers(void)
 	kernel_assert("TTBR1 walks are inner shareable", ((AARCH64_MMU_TCR_EL1 >> 28) & 0x3ull) == AARCH64_MMU_SH_INNER);
 	kernel_assert("32 bit physical addresses", ((AARCH64_MMU_TCR_EL1 >> 32) & 0x7ull) == 0u);
 	kernel_assert("SCTLR_EL1 caches are C and I", AARCH64_MMU_SCTLR_CACHES == 0x1004ull);
-	kernel_assert("EL0 cache maintenance is SCTLR_EL1 bit 26", AARCH64_MMU_SCTLR_UCI == 0x4000000ull);
 }
 
 static void test_aarch64_mmu_permission_kernel(void)

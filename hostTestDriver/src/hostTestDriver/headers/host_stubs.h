@@ -34,4 +34,9 @@ extern const fp_block_t * host_fpu_saved;
 extern const fp_block_t * host_fpu_loaded;
 void host_fpu_reset(void);
 
+/* what tgt_code_loaded was last given, and how many times it was called */
+extern const void * host_code_loaded_start;
+extern mem_t host_code_loaded_size;
+extern uint32_t host_code_loaded_count;
+
 #endif /* TESTS_DRIVER_HOST_STUBS_H_ */

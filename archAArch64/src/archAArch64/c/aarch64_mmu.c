@@ -163,7 +163,7 @@ void aarch64_enable_mmu(tgt_pg_tbl_t * const table)
 	aarch64_invalidate_all_tlbs();
 	/* whatever the firmware left in the instruction cache goes before the cache is used */
 	asm volatile("ic iallu\n\tdsb nsh\n\tisb" : : : "memory");
-	const mem_t enabled = sctlr | AARCH64_MMU_SCTLR_M | AARCH64_MMU_SCTLR_CACHES | AARCH64_MMU_SCTLR_UCI;
+	const mem_t enabled = sctlr | AARCH64_MMU_SCTLR_M | AARCH64_MMU_SCTLR_CACHES;
 	asm volatile("msr sctlr_el1, %[sctlr]\n\tisb" : : [sctlr]"r" (enabled) : "memory");
 }
 

@@ -21,6 +21,8 @@
 /* SCR_EL3: the level below is non-secure (NS) and AArch64 (RW), plus the reserved bits that are 1 */
 .equ SCR_EL3_NS_AARCH64, 0x431
 
+/* Optional, off by default: BSP_CPUECTLR_EL1_SET (a --defsym, not a -D) is OR'd into CPUECTLR_EL1 below. See README "Arch: the AArch64 data cache" for how and the catch */
+
 .section .entry, "ax"
 
 .global kernel_start
@@ -31,6 +33,15 @@ kernel_start:
 	mrs x0, mpidr_el1
 	and x0, x0, #0xFFFFFF
 	cbnz x0, halt
+
+.ifdef BSP_CPUECTLR_EL1_SET
+	/* CPUECTLR_EL1 is S3_1_C15_C2_1; before the cache maintenance, which needs SMPEN */
+	ldr x1, =BSP_CPUECTLR_EL1_SET
+	mrs x0, S3_1_C15_C2_1
+	orr x0, x0, x1
+	msr S3_1_C15_C2_1, x0
+	isb
+.endif
 
 	/* the Pi firmware starts the kernel at EL2, QEMU's raspi3b at EL3 */
 	mrs x0, CurrentEL

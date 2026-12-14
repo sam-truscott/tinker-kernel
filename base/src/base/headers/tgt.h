@@ -109,7 +109,8 @@ void tgt_set_syscall_return(
 void tgt_wait_for_interrupt(void);
 
 /*
- * An app's code has been written to [start, start + size): make the CPU fetch the new instructions, not what was there before
+ * Code has been written to [start, start + size) (by the loader, or a process, by the code written system call): make
+ * the CPU fetch the new instructions, not what was there before
  * (nothing to do where there is no data cache or the caches are coherent with instruction fetches).
  */
 void tgt_code_loaded(

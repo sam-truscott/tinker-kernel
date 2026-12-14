@@ -14,9 +14,13 @@
 /* the word stores are aliased to the bytes they cover */
 typedef mem_t __attribute__((__may_alias__)) memset_word_t;
 
+/* the words stored per pass of the main loop */
+#define MEMSET_BLOCK_WORDS 4u
+#define MEMSET_BLOCK_SIZE (MEMSET_BLOCK_WORDS * sizeof(memset_word_t))
+
 /*
  * Words where it can (the target may fault on, or be slow at, unaligned and byte accesses, device memory especially),
- * then the bytes left at either end
+ * four at a time while there are that many, then the bytes left at either end
  */
 void* memset(void * address, uint32_t value, mem_t size)
 {
@@ -30,6 +34,15 @@ void* memset(void * address, uint32_t value, mem_t size)
 		remaining--;
 	}
 	memset_word_t * words = (memset_word_t*)(mem_t)bytes;
+	while (remaining >= MEMSET_BLOCK_SIZE)
+	{
+		words[0] = pattern;
+		words[1] = pattern;
+		words[2] = pattern;
+		words[3] = pattern;
+		words += MEMSET_BLOCK_WORDS;
+		remaining -= MEMSET_BLOCK_SIZE;
+	}
 	while (remaining >= sizeof(memset_word_t))
 	{
 		*words++ = pattern;

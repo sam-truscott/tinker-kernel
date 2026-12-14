@@ -246,7 +246,7 @@ allprojects {
 	                       them (elfNewlibTest, elfFpTest) opts out by giving its own -march=armv8-a+fp+simd; the libraries and
 	                       the other apps stay general-registers only */
 	                    if (!args.any { it == "-march=armv8-a+fp+simd" }) { args << "-mgeneral-regs-only" }
-	                    /* no MMU yet, so unaligned accesses fault */
+	                    /* device memory faults on an unaligned access, MMU on or off */
 	                    args << "-mstrict-align"
 	                    args << "-fpic"
 	                    args << "-fno-builtin"

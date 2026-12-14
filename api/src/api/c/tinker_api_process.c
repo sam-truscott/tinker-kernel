@@ -127,6 +127,13 @@ return_t tinker_load_elf(
 	return TINKER_API_CALL_5(SYSCALL_LOAD_ELF, (mem_t)elf_data, elf_length, (mem_t)image, priority, flags);
 }
 
+return_t tinker_code_written(
+		const void * const start,
+		const mem_t size)
+{
+	return (return_t)TINKER_API_CALL_2(SYSCALL_CODE_WRITTEN, (mem_t)start, size);
+}
+
 int32_t tinker_get_pid(void)
 {
 	int32_t pid = -1;

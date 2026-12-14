@@ -74,10 +74,11 @@ static void test_memcpy_memset(void)
 
 static void test_memset_alignment(void)
 {
-	uint8_t buffer[64];
+	/* long enough for the block, word and byte paths at every alignment */
+	uint8_t buffer[128];
 	for (uint32_t offset = 0 ; offset < 9 ; offset++)
 	{
-		for (uint32_t length = 0 ; length < 25 ; length++)
+		for (uint32_t length = 0 ; length < 90 ; length++)
 		{
 			util_memset(buffer, 0xAA, sizeof(buffer));
 			util_memset(&buffer[offset], 0x15C, length);
