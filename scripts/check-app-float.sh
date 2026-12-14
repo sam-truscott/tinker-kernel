@@ -8,6 +8,11 @@
 #            libtinker.a (and libgcc.a if it was needed) all came from a hard-float multilib directory (.../hard/), not
 #            the soft-float ones in lib/ that gcc falls back to when a multilib is missing
 # ARM and Thumb-2 code are both checked. An empty disassembly, or a missing objdump or readelf, is a failure.
+# An AArch64 ELF (by its ELF machine) is checked with aarch64-elf-objdump and the FP/SIMD rules of
+# check-kernel-soft-float.sh: only hard applies there (at least one FP/SIMD instruction, in the named functions if any).
+# AArch64 has one floating point ABI, always in registers, so hardabi has no meaning, and soft is not offered: the linker
+# scripts of the apps put strings in the code segment, which a release build's disassembly shows as instructions (the
+# apps that must not use the FPU are built -mgeneral-regs-only, which the compiler enforces).
 #
 #   scripts/check-app-float.sh soft <elf>
 #   scripts/check-app-float.sh hard <elf> [function]...
@@ -30,6 +35,18 @@ fi
 
 objdump=${OBJDUMP:-arm-eabi-objdump}
 readelf=${READELF:-arm-eabi-readelf}
+rules=$scripts/fpu-instructions.awk
+elf_machine_aarch64=183
+# the machine is byte 18 of the ELF header (a missing file is reported below)
+if [ -f "$elf" ] && [ "$(od -An -tu1 -j18 -N1 "$elf" | tr -d ' ')" -eq $elf_machine_aarch64 ]; then
+    if [ "$mode" != hard ]; then
+        echo "FAIL: $mode does not apply to an AArch64 ELF ($elf), only hard"
+        exit 1
+    fi
+    objdump=${AARCH64_OBJDUMP:-aarch64-elf-objdump}
+    readelf=${AARCH64_READELF:-aarch64-elf-readelf}
+    rules=$scripts/fpu-instructions-aarch64.awk
+fi
 for tool in "$objdump" "$readelf"; do
     if ! command -v "$tool" > /dev/null; then
         echo "FAIL: $tool not found, nothing was checked"
@@ -49,7 +66,7 @@ fi
 vfp_args=$(sed -n 's/^ *Tag_ABI_VFP_args: //p' <<< "$attributes")
 
 # one "FPU symbol: instruction" line for every VFP/NEON instruction or coprocessor 10/11 access, then the totals
-if ! analysis=$("$objdump" -d "$elf" | awk -f "$scripts/fpu-instructions.awk"); then
+if ! analysis=$("$objdump" -d "$elf" | awk -f "$rules"); then
     echo "FAIL: could not disassemble $elf"
     exit 1
 fi
