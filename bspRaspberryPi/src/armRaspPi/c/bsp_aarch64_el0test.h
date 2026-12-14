@@ -21,7 +21,7 @@ void bsp_aarch64_el0test_syscall(
 		tgt_context_t * const context,
 		const mem_t number);
 
-/* a fault from user code, before the kernel handles it: stops the kernel unless it is the one the running test expects */
+/* a fault from user code, before the kernel handles it: stops the kernel unless it is the one the running test expects (any is fine once the test has passed) */
 void bsp_aarch64_el0test_fault(
 		const uint32_t esr,
 		const mem_t fault_address,

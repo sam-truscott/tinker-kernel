@@ -46,10 +46,10 @@
 
 #define EL0TEST_API __attribute__((section(".api")))
 
-#define EL0TEST_DRIVER_PRIORITY 20
+#define EL0TEST_DRIVER_PRIORITY (BSP_AARCH64_SELFTEST_PRIORITY + 20)
 /* each test process is one priority below the one before, so a timer tick can't change their order */
-#define EL0TEST_PRIORITY 15
-#define EL0TEST_FP_PRIORITY 5
+#define EL0TEST_PRIORITY (BSP_AARCH64_SELFTEST_PRIORITY + 15)
+#define EL0TEST_FP_PRIORITY (BSP_AARCH64_SELFTEST_PRIORITY + 5)
 #define EL0TEST_DRIVER_STACK 0x2000
 #define EL0TEST_STACK 0x1000
 #define EL0TEST_FP_STACK 0x1000
@@ -300,6 +300,10 @@ void bsp_aarch64_el0test_fault(
 		const tgt_context_t * const context)
 {
 	const uint32_t step = current_step;
+	if (step == EL0TEST_STEPS)
+	{
+		return;
+	}
 	const uint32_t exception_class = aarch64_esr_get_class(esr);
 	if (step == EL0TEST_STEP_SYSCALL || step >= EL0TEST_STEP_FP)
 	{
