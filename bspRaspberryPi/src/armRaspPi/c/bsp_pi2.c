@@ -413,6 +413,10 @@ void bsp_write_debug_char(const char c)
 	}
 }
 
+void tgt_code_loaded(void)
+{
+}
+
 void tgt_wait_for_interrupt(void)
 {
 	asm volatile("wfi");

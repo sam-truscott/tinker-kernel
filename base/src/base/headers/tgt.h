@@ -108,4 +108,7 @@ void tgt_set_syscall_return(
 
 void tgt_wait_for_interrupt(void);
 
+/* an app's code has been written to memory: make the CPU fetch the new instructions (nothing to do where the caches coherently handle it) */
+void tgt_code_loaded(void);
+
 #endif /* TGT_H_ */

@@ -160,7 +160,9 @@ void aarch64_enable_mmu(tgt_pg_tbl_t * const table)
 			  [ttbr1]"r" ((mem_t)&window_lvl1)
 			: "memory");
 	aarch64_invalidate_all_tlbs();
-	asm volatile("msr sctlr_el1, %[sctlr]\n\tisb" : : [sctlr]"r" (sctlr | AARCH64_MMU_SCTLR_M) : "memory");
+	/* whatever the firmware left in the instruction cache goes before the cache is used */
+	asm volatile("ic iallu\n\tdsb nsh\n\tisb" : : : "memory");
+	asm volatile("msr sctlr_el1, %[sctlr]\n\tisb" : : [sctlr]"r" (sctlr | AARCH64_MMU_SCTLR_M | AARCH64_MMU_SCTLR_I) : "memory");
 }
 
 void aarch64_set_translation_table_base(tgt_pg_tbl_t * const table)
