@@ -23,6 +23,7 @@ FP_EXIT_APP=elfFpTest/build/exe/elfFpExitTest/debug/elfFpExitTest
 FP_EXIT_NEON_APP=elfFpTest/build/exe/elfFpExitNeonTest/debug/elfFpExitNeonTest
 UTIL_BUILDER=${UTIL_BUILDER:-utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar}
 [ -f "$UTIL_BUILDER" ] || UTIL_BUILDER=/home/sam/git/tinker-kernel/utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar
+export UTIL_BUILDER
 
 echo "== Build kernels (Pi 1 and Pi 2, debug and release)"
 ./gradlew --console=plain \

@@ -15,12 +15,16 @@ el0_test='EL0 self-test passed'
 timer_test='Timer self-test passed'
 shell_ready='Tinker Shell: Ready'
 
+UTIL_BUILDER=${UTIL_BUILDER:-utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar}
+
+# the kernel reads the application table that follows its text, so the ELF is packaged (with no apps until stage 9)
 boot() {
     local kernel=$1
     local machine=$2
     shift 2
     echo "== Boot $kernel on $machine"
-    BOOT_FAIL_REGEX='FAILED|failed' scripts/qemu-boot-test.sh "bspRaspberryPi/build/exe/$kernel" "$machine" 60 "$@"
+    java -jar "$UTIL_BUILDER" kernel8.img aarch64-elf small "bspRaspberryPi/build/exe/$kernel"
+    BOOT_FAIL_REGEX='FAILED|failed' scripts/qemu-boot-test.sh kernel8.img "$machine" 60 "$@"
 }
 
 echo "== Build the AArch64 kernels without the self-tests in the release builds"

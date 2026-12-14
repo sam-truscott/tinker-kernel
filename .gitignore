@@ -21,5 +21,6 @@ arm-eabi
 aarch64-elf
 /gradle-app.setting
 kernel.img
+kernel8.img
 .devcontainer/devcontainer-lock.json
 host-tests.log

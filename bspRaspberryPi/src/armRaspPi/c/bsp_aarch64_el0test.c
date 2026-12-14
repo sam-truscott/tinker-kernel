@@ -34,8 +34,8 @@
  * The test code is in .api, which every process can execute.
  *
  * The last test is of FP/SIMD switching, which needs threads that share memory: three threads of the kernel process,
- * below the test processes in priority so that they start once those have ended. Nothing pre-empts yet, so they hand
- * over to each other by messages down pipes (a thread that waits for one lets the others run), and each checks
+ * below the test processes in priority so that they start once those have ended. They hand over to each other by
+ * messages down pipes (a thread that waits for one lets the others run, so a tick can't change the order), and each checks
  * v0-v31, FPCR and FPSR. The first fills them and waits. The second must find them zero (the first thread's values
  * are still live until the kernel takes them) and fills them with its own. The first must find its own again, and
  * ends as the owner of the registers. The second finds its own again and ends as the owner. The third has never used

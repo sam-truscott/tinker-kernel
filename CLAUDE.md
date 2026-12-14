@@ -1,6 +1,6 @@
 # Tinker Kernel
 
-Small single-core hybrid/RTOS microkernel in C (gnu23) and assembly. Targets: Raspberry Pi 1 (ARMv6, `armRaspPi`) and Pi 2 (ARMv7, `armRaspPi2`, in development). AArch64 (`archAArch64`, `armRaspPi3` for the Pi 3 and QEMU `raspi3b`, `armRaspPi4`) is in progress (`AARCH64_PLAN.md`): the libraries and the `armRaspPi3`/`armRaspPi4` kernels build and boot to EL1 on QEMU (`raspi3b`/`raspi4b`), turn the MMU on (caches off), install the exception vectors, create the kernel process and run threads at EL0 with `svc #0` system calls (debug builds also run the exception and EL0 self-tests, release builds with `-PexceptionSelfTest`). There is no interrupt controller or timer yet (stage 8), so nothing pre-empts and a release build boots and idles. User threads can use FP/SIMD (lazy per-thread switching, as on 32-bit). PowerPC and x86 support has been removed. See `README.md` for concepts, packaging and QEMU/GDB instructions.
+Small single-core hybrid/RTOS microkernel in C (gnu23) and assembly. Targets: Raspberry Pi 1 (ARMv6, `armRaspPi`) and Pi 2 (ARMv7, `armRaspPi2`, in development). AArch64 (`archAArch64`, `armRaspPi3` for the Pi 3 and QEMU `raspi3b`, `armRaspPi4`) is in progress (`AARCH64_PLAN.md`): the libraries and the `armRaspPi3`/`armRaspPi4` kernels build and boot to EL1 on QEMU (`raspi3b`/`raspi4b`), turn the MMU on (caches off), install the exception vectors, create the kernel process and run threads at EL0 with `svc #0` system calls (debug builds also run the exception and EL0 self-tests, release builds with `-PexceptionSelfTest`). The Pi 3 kernel takes timer and UART interrupts through the BCM2835 controller (stage 8: tick, alarms and the shell work on QEMU, and the debug self-tests include a tick and alarm test); the Pi 4 has no interrupt controller or timer yet (stage 8b, the GIC-400), so nothing pre-empts there and its release build boots and idles. User threads can use FP/SIMD (lazy per-thread switching, as on 32-bit). PowerPC and x86 support has been removed. See `README.md` for concepts, packaging and QEMU/GDB instructions.
 
 ## Instruction
 - You are here to review code (i.e. security, correctness) first, and recommend changes (via edits/commits on a branch). This is my hobby.
@@ -14,7 +14,7 @@ Gradle (multi-project, native `c` + `assembler` plugins, wrapper at the repo roo
 ```bash
 ./gradlew armRaspPi2DebugExecutable armRaspPi2ReleaseExecutable   # Pi 2 kernel
 ./gradlew armRaspPiDebugExecutable                                # Pi 1 kernel
-./gradlew armRaspPi3DebugExecutable armRaspPi3ReleaseExecutable   # AArch64 kernel (boots on QEMU raspi3b, stops at the first stub); armRaspPi4 likewise. Debug builds run the exception self-test, release ones with -PexceptionSelfTest
+./gradlew armRaspPi3DebugExecutable armRaspPi3ReleaseExecutable   # AArch64 kernel (boots on QEMU raspi3b to the shell); armRaspPi4 likewise. Debug builds run the self-tests, release ones with -PexceptionSelfTest. scripts/boot-aarch64-kernels.sh builds and boots all four on QEMU
 ./gradlew hostTestDriverDebugExecutable                           # unit tests on host gcc
 ./gradlew elfLoaderTestTinkerArm6DebugExecutable              # userland hello world (no libc)
 ./gradlew elfNewlibTestDebugExecutable                            # userland hello world (newlib, WIP)
@@ -28,13 +28,13 @@ Output lands in `<project>/build/exe/...`. `utilBuilder` is a separate Gradle bu
 - `kernel/` – arch/board-independent core: `process`, `scheduler`, `memory` (dlmalloc mspaces), `objects` (pipes, semaphores, shm, timers, registry), `interrupts`, `syscall`, `loader` (ELF), `shell`, `console`, `time`, `utils`. Also builds the `kernelTests` library (unit tests run at init on target).
 - `api/`, `base/` – userland-facing syscall API and shared base types/headers.
 - `archArm/` – 32-bit ARM support. `archAArch64/` – the AArch64 port: the exception vectors (`aarch64_vectors.S`, `aarch64_vec.c`, `aarch64_esr.h`), the MMU (`aarch64_mmu.c`: long-descriptor tables behind `tgt_map_memory`, with the pure descriptor and attribute helpers in `headers/mmu/aarch64_mmu_memory.h`, and `aarch64_ram.c` for the kernel process's RAM), thread contexts and the syscall path (`aarch64_context.c`, `aarch64_thread.S`, `aarch64_syscall.c`, `headers/aarch64_abi.h`) and a 64-bit `mem_t`, sharing nothing with `archArm`, and the FP/SIMD switching (`aarch64_fpu.c`, `aarch64_fpu.S`; everything that touches a vector register is named `aarch64_fpu_*`); see `AARCH64_PLAN.md`.
-- `bspRaspberryPi/` – Pi boot asm (`boot.S` Pi1, `boot2.S` Pi2), `bsp_pi.c`/`bsp_pi2.c`, shared `linker.ld`. `armRaspPi3` and `armRaspPi4` (AArch64) use `boot_aarch64.S`, `linker64.ld` and the shared `bsp_aarch64.c`, with `bsp_pi3.c`/`bsp_pi4.c` giving the UART address.
-- `driverSocBcm2835/` – timer, serial, intc drivers (shared by the Pi 1 and Pi 2 targets; the AArch64 BSP uses only the serial driver so far).
+- `bspRaspberryPi/` – Pi boot asm (`boot.S` Pi1, `boot2.S` Pi2), `bsp_pi.c`/`bsp_pi2.c`, shared `linker.ld`. `armRaspPi3` and `armRaspPi4` (AArch64) use `boot_aarch64.S`, `linker64.ld` and the shared `bsp_aarch64.c`, with `bsp_pi3.c`/`bsp_pi4.c` giving the UART address and the board's interrupt controller, timers and clock (the Pi 4's are stubs until stage 8b).
+- `driverSocBcm2835/` – timer, serial, intc drivers (shared by the Pi 1, Pi 2 and Pi 3 targets; the Pi 4's AArch64 BSP uses only the serial driver so far).
 - `libelf/` (third-party ISC), `elfLoaderTest/`, `elfNewlibTest/` – ELF parsing and test userland programs.
 - `hostTestDriver/` – runs the unit tests on the host.
 - `binutils/`, `gcc/`, `newlib/`, `gdb/` – tasks that download/build the cross toolchains.
 - `utilBinToH/`, `utilBuilder/` – helper tools.
-- `Dockerfile`, `docker/`, `.devcontainer/`, `.vscode/` – toolchain + QEMU image (installed to `/opt/tinker` via the `toolchainDir` Gradle property, published to GHCR by `.github/workflows/toolchain-image.yml`) and the VS Code dev container using it. `.github/workflows/build.yml` builds, unit-tests and boots every PR in QEMU (via `scripts/qemu-boot-test.sh`) and is a required check on master.
+- `Dockerfile`, `docker/`, `.devcontainer/`, `.vscode/` – toolchain + QEMU image (installed to `/opt/tinker` via the `toolchainDir` Gradle property, published to GHCR by `.github/workflows/toolchain-image.yml`) and the VS Code dev container using it. `.github/workflows/build.yml` builds, unit-tests and boots every PR in QEMU (via `scripts/qemu-boot-test.sh`, and `scripts/boot-aarch64-kernels.sh` for the AArch64 kernels) and is a required check on master.
 
 Source convention per subproject: `src/<name>/{c,headers,asm,resources}`.
 

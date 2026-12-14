@@ -6,8 +6,7 @@
 #
 #   scripts/qemu-boot-test.sh <kernel.img> <qemu machine> <timeout seconds> <expected regex>...
 #
-# The raspi3b and raspi4b machines are AArch64: the image is then loaded with -kernel into qemu-system-aarch64
-# (an ELF as built works, as the AArch64 kernels have no apps to package yet).
+# The raspi3b and raspi4b machines are AArch64: the image (kernel8.img) is then loaded with -kernel into qemu-system-aarch64.
 set -uo pipefail
 
 SETTLE_SECONDS=1
