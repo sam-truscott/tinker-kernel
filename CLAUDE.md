@@ -1,6 +1,6 @@
 # Tinker Kernel
 
-Small single-core hybrid/RTOS microkernel in C (gnu23) and assembly. Targets: Raspberry Pi 1 (ARMv6, `armRaspPi`) and Pi 2 (ARMv7, `armRaspPi2`, in development). AArch64 (`archAArch64`, `armRaspPi3` for the Pi 3 and QEMU `raspi3b`, `armRaspPi4`) is in progress (`AARCH64_PLAN.md`): the libraries and the `armRaspPi3`/`armRaspPi4` kernels build and boot to EL1 on QEMU (`raspi3b`/`raspi4b`), turn the MMU on (caches off), install the exception vectors, create the kernel process and run threads at EL0 with `svc #0` system calls (debug builds also run the exception and EL0 self-tests, release builds with `-PexceptionSelfTest`). The Pi 3 kernel takes timer and UART interrupts through the BCM2835 controller (stage 8: tick, alarms and the shell work on QEMU, and the debug self-tests include a tick and alarm test); the Pi 4 does the same through a GIC-400 and the ARM generic timers (stage 8b, `driverIntcGic400` and `driverTimerArmGeneric`: QEMU's `raspi4b` never raises the BCM2835 system timer's interrupts). User threads can use FP/SIMD (lazy per-thread switching, as on 32-bit). PowerPC and x86 support has been removed. See `README.md` for concepts, packaging and QEMU/GDB instructions.
+Small single-core hybrid/RTOS microkernel in C (gnu23) and assembly. Targets: Raspberry Pi 1 (ARMv6, `armRaspPi`) and Pi 2 (ARMv7, `armRaspPi2`, in development). AArch64 (`archAArch64`, `armRaspPi3` for the Pi 3 and QEMU `raspi3b`, `armRaspPi4`) is in progress (`AARCH64_PLAN.md`): the libraries and the `armRaspPi3`/`armRaspPi4` kernels build and boot to EL1 on QEMU (`raspi3b`/`raspi4b`), turn the MMU on (caches off), install the exception vectors, create the kernel process and run threads at EL0 with `svc #0` system calls (debug builds also run the exception and EL0 self-tests, release builds with `-PexceptionSelfTest`). The Pi 3 kernel takes timer and UART interrupts through the BCM2835 controller (stage 8: tick, alarms and the shell work on QEMU, and the debug self-tests include a tick and alarm test); the Pi 4 does the same through a GIC-400 and the ARM generic timers (stage 8b, `driverIntcGic400` and `driverTimerArmGeneric`: QEMU's `raspi4b` never raises the BCM2835 system timer's interrupts). User threads can use FP/SIMD (lazy per-thread switching, as on 32-bit). The userland apps (`elfLoaderTest`, `elfNewlibTest`, `elfNxTest`, `elfFpTest`) also build for AArch64 (stage 9, `elf…AArch64Test` components; `installTinkerAArch64` first) and run on QEMU. PowerPC and x86 support has been removed. See `README.md` for concepts, packaging and QEMU/GDB instructions.
 
 ## Instruction
 - You are here to review code (i.e. security, correctness) first, and recommend changes (via edits/commits on a branch). This is my hobby.
@@ -18,6 +18,7 @@ Gradle (multi-project, native `c` + `assembler` plugins, wrapper at the repo roo
 ./gradlew hostTestDriverDebugExecutable                           # unit tests on host gcc
 ./gradlew elfLoaderTestTinkerArm6DebugExecutable              # userland hello world (no libc)
 ./gradlew elfNewlibTestDebugExecutable                            # userland hello world (newlib, WIP)
+./gradlew installTinkerAArch64 elfNewlibAArch64TestDebugExecutable # AArch64 userland (also elfLoaderTestTinkerArmAArch64, elf{WriteCode,ExecHeap,SharedPage,Fp,FpProcess,FpProcessLate,FpExit,Undefined}AArch64Test); user code may use FP/SIMD (-march=armv8-a+fp+simd drops -mgeneral-regs-only); scripts/boot-aarch64-kernels.sh builds and boots them
 ```
 
 Output lands in `<project>/build/exe/...`. `utilBuilder` is a separate Gradle build that packages the kernel + ELFs into `kernel.img` (see README).
@@ -32,7 +33,7 @@ Output lands in `<project>/build/exe/...`. `utilBuilder` is a separate Gradle bu
 - `driverSocBcm2835/` – timer, serial, intc drivers (shared by the Pi 1, Pi 2 and Pi 3 targets; the Pi 4's AArch64 BSP uses only the serial driver).
 - `driverIntcGic400/` – GIC-400 interrupt controller driver (plain memory-mapped C, used by the Pi 4; builds for AArch64 and the host).
 - `driverTimerArmGeneric/` – ARM generic timers and clock (the Pi 4's tick, alarms and clock; AArch64 only, as its system register accessors are AArch64's).
-- `libelf/` (third-party ISC), `elfLoaderTest/`, `elfNewlibTest/` – ELF parsing and test userland programs.
+- `libelf/` (third-party ISC), `elfLoaderTest/`, `elfNewlibTest/`, `elfNxTest/`, `elfFpTest/` – ELF parsing and test userland programs (the AArch64 ones are separate `…AArch64Test` components).
 - `hostTestDriver/` – runs the unit tests on the host.
 - `binutils/`, `gcc/`, `newlib/`, `gdb/` – tasks that download/build the cross toolchains.
 - `utilBinToH/`, `utilBuilder/` – helper tools.
