@@ -12,9 +12,13 @@ Tinker Kernel build environment
   gradle         ./gradlew in the repo (or /usr/local/bin/gradle), GRADLE_USER_HOME=/opt/gradle
   java           /usr/bin/java (OpenJDK 21)
 
+  ./gradlew armRaspPi4DebugExecutable    Pi 4 kernel (AArch64) -> bspRaspberryPi/build/exe/armRaspPi4/debug/armRaspPi4
   ./gradlew armRaspPi2DebugExecutable    Pi 2 kernel -> bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2
   ./gradlew installTinkerArm             reinstall libtinker.a/crt0.o (soft-float and hard-float) after changing the Tinker API
   ./gradlew installTinkerAArch64         the same for aarch64-elf (one copy, no multilibs)
+  The Pi 4 kernel runs from a packaged image (it reads an application table after its text; the README Quickstart packages it with the
+  AArch64 apps): java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel8.img aarch64-elf small <kernel ELF> [app ELFs]
+  qemu-system-aarch64 -machine raspi4b -kernel kernel8.img -serial stdio -display none -no-reboot
   qemu-system-arm -machine raspi2b -kernel bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 -serial stdio -display none -no-reboot
 
   This message: cat /opt/tinker/README

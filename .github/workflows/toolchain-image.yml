@@ -25,6 +25,7 @@ on:
       - api/**
       - base/**
       - archArm/**
+      - archAArch64/**
   pull_request:
     paths: *toolchain-paths
 

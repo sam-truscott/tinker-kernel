@@ -2,10 +2,61 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Build Pi 4 kernel (debug)",
+      "type": "shell",
+      "command": "./gradlew armRaspPi4DebugExecutable",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "Build AArch64 apps (debug)",
+      "type": "shell",
+      "command": "./gradlew installTinkerAArch64 elfLoaderTestTinkerArmAArch64DebugExecutable elfNewlibAArch64TestDebugExecutable",
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "Build utilBuilder",
+      "type": "shell",
+      "command": "cd utilBuilder && ./gradlew --no-daemon packageJar",
+      "problemMatcher": []
+    },
+    {
+      // The Pi 4 kernel and the two apps as kernel8.img (the kernel reads the app table after its text, so it is run from an image)
+      "label": "Package Pi 4 image",
+      "type": "shell",
+      "command": "java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel8.img aarch64-elf small bspRaspberryPi/build/exe/armRaspPi4/debug/armRaspPi4 elfLoaderTest/build/exe/elfLoaderTest/tinkerArmAArch64/debug/elfLoaderTest elfNewlibTest/build/exe/elfNewlibAArch64Test/debug/elfNewlibAArch64Test",
+      "dependsOn": ["Build Pi 4 kernel (debug)", "Build AArch64 apps (debug)", "Build utilBuilder"],
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    },
+    {
+      "label": "Run Pi 4 kernel in QEMU",
+      "type": "shell",
+      "command": "qemu-system-aarch64 -machine raspi4b -kernel kernel8.img -serial stdio -display none -no-reboot",
+      "dependsOn": "Package Pi 4 image",
+      "problemMatcher": []
+    },
+    {
+      // Used by launch.json: QEMU halted (-S) until gdb attaches on :1234; serial console in this terminal
+      "label": "Start QEMU for gdb (Pi 4)",
+      "type": "shell",
+      "command": "echo 'QEMU waiting for gdb on :1234' && exec qemu-system-aarch64 -machine raspi4b -kernel kernel8.img -gdb tcp::1234 -S -serial stdio -display none -no-reboot -no-shutdown",
+      "dependsOn": "Package Pi 4 image",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "qemu",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": {
+          "activeBegins": true,
+          "beginsPattern": "^QEMU waiting for gdb",
+          "endsPattern": "^QEMU waiting for gdb"
+        }
+      }
+    },
+    {
       "label": "Build Pi 2 kernel (debug)",
       "type": "shell",
       "command": "./gradlew armRaspPi2DebugExecutable",
-      "group": { "kind": "build", "isDefault": true },
       "problemMatcher": ["$gcc"]
     },
     {
@@ -33,9 +84,10 @@
       }
     },
     {
+      // -x matches at most 15 characters of the name, which qemu-system-aarch64 is longer than, so that one is matched by its command line
       "label": "Stop QEMU",
       "type": "shell",
-      "command": "pkill -x qemu-system-arm || true",
+      "command": "pkill -x qemu-system-arm; pkill -f '^qemu-system-aarch64'; true",
       "problemMatcher": []
     }
   ]

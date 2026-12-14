@@ -92,6 +92,11 @@ jobs:
             elfFpProcessNeonTestDebugExecutable elfFpProcessNeonLateTestDebugExecutable \
             elfFpExitTestDebugExecutable elfFpExitNeonTestDebugExecutable
 
+      # The AArch64 apps (hello world, newlib, memory permissions, FP/SIMD) in debug and release. The script installs the AArch64
+      # runtime (libtinker, crt0) into the image first, as the image only has it once it has been rebuilt with it
+      - name: Build AArch64 apps
+        run: GRADLE_ARGS=--no-daemon scripts/build-aarch64-apps.sh
+
       # The Pi 1 newlib app is software floating point (no VFP/NEON instruction anywhere), the Pi 2 one uses the FPU with the
       # hard-float ABI and the hard-float multilib of newlib, libtinker and libgcc
       - name: Newlib app floating point
@@ -190,8 +195,9 @@ jobs:
           boot_exit_test armRaspPi/debug/armRaspPi raspi1ap
           boot_exit_test armRaspPi/release/armRaspPi raspi1ap
 
-      # The AArch64 kernels have no apps until stage 9 of AARCH64_PLAN.md, so the ELFs are booted as built: the
-      # self-tests (exceptions, user mode, FP/SIMD, and on the Pi 3 the scheduler tick and alarms) in the debug builds and
-      # in the release builds given -PexceptionSelfTest, and a plain release build boots too. It rebuilds the release kernels.
+      # Boots the AArch64 kernels on QEMU raspi3b and raspi4b: debug builds and release builds given -PexceptionSelfTest run the
+      # self-tests (exceptions, user mode, FP/SIMD, the scheduler tick and alarms), a plain release build boots to the shell, and each
+      # build boots again with the AArch64 apps and with the FP exit app alone, as the 32-bit boots do. The script rebuilds the
+      # release kernels (with the self-tests last) and the apps, which are up to date by now.
       - name: Boot AArch64 in QEMU
         run: GRADLE_ARGS=--no-daemon scripts/boot-aarch64-kernels.sh

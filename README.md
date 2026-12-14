@@ -8,8 +8,8 @@ Hybrid Kernel written in C and assembly.
 - Raspberry Pi
 - Raspberry Pi 2
 
-### AArch64 (in development)
-- Raspberry Pi 3 and 4: `armRaspPi3` and `armRaspPi4` boot to EL1 on QEMU, turn the MMU on, install the exception vectors, create the kernel process and run threads at EL0 that make system calls (the self-tests do, and the shell starts); user threads can use FP/SIMD (switched lazily, as on the 32-bit ports), and the userland apps (hello world, newlib, memory permissions, floating point) build for AArch64 and run on QEMU (see "AArch64 userland"). The Pi 3 (`armRaspPi3`) also takes timer and UART interrupts through the BCM2835 interrupt controller, so it schedules with the system timer and alarms, and the Pi 4 (`armRaspPi4`) does the same through the GIC-400 and the ARM generic timers (both checked on QEMU only) - see `AARCH64_PLAN.md`
+### AArch64 (QEMU only, not yet run on a real board)
+- Raspberry Pi 3 and 4: `armRaspPi3` and `armRaspPi4` boot to EL1 on QEMU, turn the MMU on (caches off), install the exception vectors, create the kernel process and run threads at EL0 that make system calls (the self-tests do, and the shell starts); user threads can use FP/SIMD (switched lazily, as on the 32-bit ports), and the userland apps (hello world, newlib, memory permissions, floating point) build for AArch64 and run on QEMU (see "AArch64 userland"). The Pi 3 takes timer and UART interrupts through the BCM2835 interrupt controller, so it schedules with the system timer and alarms, and the Pi 4 does the same through the GIC-400 and the ARM generic timers. The port is complete as far as QEMU can check it (`AARCH64_PLAN.md`); nothing has run on real hardware, see "Real hardware checklist"
 
 # License
 
@@ -30,48 +30,47 @@ be simple enough to port and possibly even verify. I used to try and read the Li
 
 # Quickstart
 
-	check out the repo
-	# Download the published toolchain image from GitHub Container Registry
+This builds the Raspberry Pi 4 kernel (AArch64) with the hello world and newlib apps and runs it in QEMU. It has only run on QEMU, not on a real Pi 4 (see "Real hardware checklist").
+
+	# Check out the repo, then download the published toolchain image from GitHub Container Registry
 	docker pull ghcr.io/sam-truscott/tinker-kernel-toolchain:latest
 
 	# Start an interactive shell in the image, with the checkout mounted at /work and owned by your user
 	docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD":/work ghcr.io/sam-truscott/tinker-kernel-toolchain:latest
 
-	# In the shell started above: build the Pi 1 & 2 debug kernel
-	./gradlew armRaspPiDebugExecutable armRaspPi2DebugExecutable
+	# In the shell started above: build the Pi 4 debug kernel
+	./gradlew armRaspPi4DebugExecutable
 
-	# Build all the test apps
-	./gradlew elfLoaderTestTinkerArm6DebugExecutable elfNewlibTestDebugExecutable elfNewlibHwFpTestDebugExecutable \
-	  elfWriteCodeTestDebugExecutable elfExecHeapTestDebugExecutable elfSharedPageTestDebugExecutable \
-	  elfFpTestDebugExecutable elfFpNeonTestDebugExecutable elfUndefinedTestDebugExecutable \
-	  elfFpProcessTestDebugExecutable elfFpProcessLateTestDebugExecutable \
-	  elfFpProcessNeonTestDebugExecutable elfFpProcessNeonLateTestDebugExecutable \
-	  elfFpExitTestDebugExecutable elfFpExitNeonTestDebugExecutable
+	# Build the AArch64 hello world and newlib apps. installTinkerAArch64 puts the Tinker runtime (libtinker, crt0)
+	# in the image's aarch64-elf toolchain; it is a reinstall in an image that was built with it
+	./gradlew installTinkerAArch64 elfLoaderTestTinkerArmAArch64DebugExecutable elfNewlibAArch64TestDebugExecutable
 
 	# Build the kernel image builder app
 	cd utilBuilder && ./gradlew --no-daemon packageJar && cd ..
 
-	# Build the Pi 2 kernel image: the hard-float newlib app and the NEON floating point apps
-	java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel.img arm-eabi small \
-  	  bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 \
-  	  elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/debug/elfLoaderTest \
-  	  elfNewlibTest/build/exe/elfNewlibHwFpTest/debug/elfNewlibHwFpTest \
-  	  elfNxTest/build/exe/elfWriteCodeTest/debug/elfWriteCodeTest \
-  	  elfNxTest/build/exe/elfExecHeapTest/debug/elfExecHeapTest \
-  	  elfNxTest/build/exe/elfSharedPageTest/debug/elfSharedPageTest \
-  	  elfFpTest/build/exe/elfFpTest/debug/elfFpTest \
-  	  elfFpTest/build/exe/elfFpNeonTest/debug/elfFpNeonTest \
-  	  elfFpTest/build/exe/elfUndefinedTest/debug/elfUndefinedTest \
-  	  elfFpTest/build/exe/elfFpProcessNeonTest/debug/elfFpProcessNeonTest \
-  	  elfFpTest/build/exe/elfFpProcessNeonLateTest/debug/elfFpProcessNeonLateTest
+	# Package the kernel and the apps as kernel8.img, the name the Pi 3 and 4 firmware loads
+	java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel8.img aarch64-elf small \
+	  bspRaspberryPi/build/exe/armRaspPi4/debug/armRaspPi4 \
+	  elfLoaderTest/build/exe/elfLoaderTest/tinkerArmAArch64/debug/elfLoaderTest \
+	  elfNewlibTest/build/exe/elfNewlibAArch64Test/debug/elfNewlibAArch64Test
 
-	# Run it locally against qemu
+	# Run it against qemu (the shell prompt is "Tinker Shell: Ready"; leave QEMU with Ctrl-A then X)
+	qemu-system-aarch64 -kernel kernel8.img -machine raspi4b -serial stdio -display none -no-reboot
+
+The debug kernel runs its self-tests first (see "AArch64 boot (Pi 3 and 4)"), then the apps print `hello world` and `hello world from newlib` and the kernel shell starts. `-machine raspi3b` and `armRaspPi3` give the Pi 3. The other AArch64 apps (memory permissions, floating point) are listed under "AArch64 userland".
+
+## Pi 1 and Pi 2 (32-bit ARM)
+
+The same steps with the `arm-eabi` toolchain (it is on the image's `PATH` as well), for the Pi 2 and its hello world (no libc) and newlib apps with hardware floating point:
+
+	./gradlew armRaspPi2DebugExecutable elfLoaderTestTinkerArm6DebugExecutable elfNewlibHwFpTestDebugExecutable
+	java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel.img arm-eabi small \
+	  bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 \
+	  elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/debug/elfLoaderTest \
+	  elfNewlibTest/build/exe/elfNewlibHwFpTest/debug/elfNewlibHwFpTest
 	qemu-system-arm -bios kernel.img -machine raspi2b -serial stdio -display none -no-reboot
 
-	# The Pi 1 image uses armRaspPi/debug/armRaspPi, the software floating point elfNewlibTest instead of
-	# elfNewlibHwFpTest, and the VFP elfFpProcessTest + elfFpProcessLateTest instead of the two NEON process apps
-	# (and -machine raspi1ap). The thread-exit check, elfFpExitTest (Pi 2: elfFpExitNeonTest), must be the only app
-	# in its image. scripts/local-verify.sh builds and boots all of these exactly as CI does.
+The Pi 1 kernel is `armRaspPiDebugExecutable`, `bspRaspberryPi/build/exe/armRaspPi/debug/armRaspPi`, `elfNewlibTest` (software floating point) instead of `elfNewlibHwFpTest` and `-machine raspi1ap`. A 32-bit image is loaded with `-bios`, an AArch64 one with `-kernel`. The other apps (memory permissions, floating point; the thread-exit check, `elfFpExitTest`/`elfFpExitNeonTest`, must be the only app in its image) are built and packaged with the exact commands and expected output in `scripts/local-verify.sh`, which mirrors what CI runs.
 
 ## VS Code
 
@@ -85,7 +84,7 @@ There's a VS Code .devcontainer setup attached, so get out the image, point at i
 * Pipes
 * Timers
 * Clock
-* Floating point (VFP/NEON) for user threads on the Pi 1 and Pi 2, switched lazily
+* Floating point (VFP/NEON, and FP/SIMD on AArch64) for user threads, switched lazily
 
 # Building
 
@@ -154,11 +153,11 @@ aarch64-elf is the same: stock newlib (a single `lp64` multilib, `--disable-mult
 
 ## Docker image
 
-The `Dockerfile` builds the arm-eabi toolchain above (including `installTinkerArm` and gdb) and the stock aarch64-elf toolchain (binutils, gcc, newlib, gdb; its own build stage, so the two build in parallel and cache separately) into `/opt/tinker`, along with a JDK, host gcc and `qemu-system-arm` (which also provides `qemu-system-aarch64`), so the kernel, test programs and utilBuilder can be built and run under QEMU without building the toolchain. GitHub Actions builds it natively for amd64 and arm64 and publishes a multi-arch `ghcr.io/sam-truscott/tinker-kernel-toolchain` when the toolchain build files or the Tinker API (`api`, `base`, `archArm`) change on master; the Dockerfile installs the Tinker runtime last so such a change reuses the cached binutils, gcc stage 1, gdb, newlib and gcc stage 3 layers.
+The `Dockerfile` builds the arm-eabi toolchain above (including `installTinkerArm` and gdb) and the stock aarch64-elf toolchain (binutils, gcc, newlib, gdb; its own build stage, so the two build in parallel and cache separately) into `/opt/tinker`, along with a JDK, host gcc and `qemu-system-arm` (which also provides `qemu-system-aarch64`), so the kernel, test programs and utilBuilder can be built and run under QEMU without building the toolchain. GitHub Actions builds it natively for amd64 and arm64 and publishes a multi-arch `ghcr.io/sam-truscott/tinker-kernel-toolchain` when the toolchain build files or the Tinker API (`api`, `base`, `archArm`, `archAArch64`, `libtinker`) change on master (a PR that touches them builds the image without publishing it); the Dockerfile installs the Tinker runtime last so such a change reuses the cached binutils, gcc stage 1, gdb, newlib and gcc stage 3 layers.
 
     docker build -t tinker-toolchain .        # or: docker pull ghcr.io/sam-truscott/tinker-kernel-toolchain
     docker run --rm -it -v "$PWD":/work tinker-toolchain
-    ./gradlew armRaspPi2DebugExecutable       # inside the container
+    ./gradlew armRaspPi4DebugExecutable       # inside the container
 
 Inside the container `toolchainDir` is already set to `/opt/tinker`. The Tinker runtime is installed as it was when the image was built; after changing the API run `./gradlew installTinkerArm` (it only changes the container, not the image). The container runs as root, so add `--user "$(id -u):$(id -g)"` to keep build outputs owned by you.
 
@@ -170,13 +169,15 @@ Each interactive shell prints where the tools are (`/opt/tinker/README`, from `d
 
 - Runs as a non-root `vscode` user remapped to your UID, so build outputs in the checkout stay owned by you.
 - The Gradle cache is kept in the `tinker-gradle-caches` volume across container rebuilds.
-- `.vscode/c_cpp_properties.json` has Pi 2 and Pi 1 IntelliSense configurations using the image's `arm-eabi-gcc` (these paths only exist inside the container).
-- `.vscode/tasks.json` builds the Pi 2 debug kernel (the default build task) and runs it in QEMU.
-- `.vscode/launch.json` "Debug Pi 2 kernel in QEMU" builds the kernel, starts QEMU halted waiting for gdb on port 1234 with the serial console in the task terminal, attaches `arm-eabi-gdb`, and stops QEMU when debugging ends.
+- `.vscode/c_cpp_properties.json` has Pi 4 (AArch64), Pi 2 and Pi 1 IntelliSense configurations using the image's `aarch64-elf-gcc` and `arm-eabi-gcc` (these paths only exist inside the container).
+- `.vscode/tasks.json` builds the Pi 4 debug kernel (the default build task), packages it as `kernel8.img` and runs it in QEMU (the quickstart above, building utilBuilder first). The Pi 2 build and run tasks are still there.
+- `.vscode/launch.json` "Debug Pi 4 kernel in QEMU" builds and packages the kernel, starts QEMU halted waiting for gdb on port 1234 with the serial console in the task terminal, attaches `aarch64-elf-gdb`, and stops QEMU when debugging ends. "Debug Pi 2 kernel in QEMU" does the same with `arm-eabi-gdb`.
 
 ## Continuous integration
 
-`.github/workflows/build.yml` ("Build and boot in QEMU") runs on every PR and push to master, inside the published toolchain image. It builds the Pi 1 and Pi 2 kernels (debug and release) and the AArch64 ones, checks they are soft-float (`scripts/check-kernel-soft-float.sh`), runs the host unit tests, builds the test apps (hello world, newlib, memory permissions, floating point; see "Floating point") and utilBuilder, then packages each kernel with the apps and boots it in QEMU, passing once the console shows the lines each app prints (for example `hello world`, `hello world from newlib`, `malloc test passed`, `fp-trap-test: ... passed`) without a panic or a `FAILED` line. Last, `scripts/boot-aarch64-kernels.sh` boots the Pi 3 and Pi 4 kernels on QEMU (`raspi3b`, `raspi4b`), debug and release with and without the self-tests, passing on the self-test lines and the shell prompt. A ruleset on master requires this check before a PR can be merged.
+`.github/workflows/build.yml` ("Build and boot in QEMU") runs on every PR and push to master, inside the published toolchain image. It builds the Pi 1 and Pi 2 kernels (debug and release) and the AArch64 ones, checks they are soft-float (`scripts/check-kernel-soft-float.sh`), runs the host unit tests, builds the test apps (hello world, newlib, memory permissions, floating point; see "Floating point") and utilBuilder, then packages each kernel with the apps and boots it in QEMU, passing once the console shows the lines each app prints (for example `hello world`, `hello world from newlib`, `malloc test passed`, `fp-trap-test: ... passed`) without a panic or a `FAILED` line. The AArch64 side is in the same job: `scripts/build-aarch64-apps.sh` installs the AArch64 runtime and builds the AArch64 apps (debug and release; "AArch64 userland"), and `scripts/boot-aarch64-kernels.sh` boots the Pi 3 and Pi 4 kernels on QEMU (`raspi3b`, `raspi4b`), debug and release with and without the self-tests, alone (passing on the self-test lines and the shell prompt), with all the apps and with the FP exit app alone. A ruleset on master requires this one check before a PR can be merged.
+
+The AArch64 steps install the runtime into the image's toolchain themselves, so they work with the published image before it has been rebuilt with `installTinkerAArch64` (after which the install is a reinstall). The image rebuilds when a change to `Dockerfile`, `docker/`, `archAArch64`, `libtinker` or the other paths in `.github/workflows/toolchain-image.yml` reaches master.
 
 The boot check can be run locally (e.g. in the dev container) on a packaged image:
 
@@ -298,7 +299,7 @@ then `aarch64_enable_mmu` writes `MAIR_EL1`, `TCR_EL1`, `TTBR0_EL1` and `TTBR1_E
 
 The frame a thread returns with is built by `tgt_load_context` with `SPSR` forced to EL0t, AArch64, with debug, SError and IRQ unmasked (so a tick pre-empts it) and FIQ masked (only the condition flags are kept from what was saved), so a thread's frame can't return anywhere else.
 
-A debug build also runs two self-tests (the build defines `AARCH64_EXCEPTION_SELFTEST`; a release build has them with `-PexceptionSelfTest`). Before `tgt_initialise` the first raises an SVC, an undefined instruction (`udf`), a data abort (a load from address 0, which must be a translation fault as nothing is mapped below the kernel) and a read of `FPCR` with `CPACR_EL1.FPEN` clear (which must trap at EL1 too: the kernel never uses FP/SIMD), and the handler skips each one. The second (`bsp_aarch64_el0test.c`) runs after the kernel process exists: a thread of the kernel process starts six processes at EL0, one at a time, and the handler checks each result. One makes a system call with seven parameters, and the others each do something that must fault: read kernel memory, write to a read-only page, run a data page, read the vector page and execute an undefined instruction. The three memory faults must be permission faults at the address it expects. A last test of three threads of the kernel process checks FP/SIMD switching (see "Floating point (VFP / NEON)"). The six test processes have a priority each, one below the one before, so a tick can't change their order. On the Pi 3 a third self-test (`bsp_aarch64_timertest.c`) checks the tick and alarms (see 'AArch64 interrupts and timers'). A wrong result is a kernel panic naming the test:
+A debug build also runs two self-tests (the build defines `AARCH64_EXCEPTION_SELFTEST`; a release build has them with `-PexceptionSelfTest`). Before `tgt_initialise` the first raises an SVC, an undefined instruction (`udf`), a data abort (a load from address 0, which must be a translation fault as nothing is mapped below the kernel) and a read of `FPCR` with `CPACR_EL1.FPEN` clear (which must trap at EL1 too: the kernel never uses FP/SIMD), and the handler skips each one. The second (`bsp_aarch64_el0test.c`) runs after the kernel process exists: a thread of the kernel process starts six processes at EL0, one at a time, and the handler checks each result. One makes a system call with seven parameters, and the others each do something that must fault: read kernel memory, write to a read-only page, run a data page, read the vector page and execute an undefined instruction. The three memory faults must be permission faults at the address it expects. A last test of three threads of the kernel process checks FP/SIMD switching (see "Floating point (VFP / NEON)"). The six test processes have a priority each, one below the one before, so a tick can't change their order. On both boards a third self-test (`bsp_aarch64_timertest.c`) checks the tick and alarms (see 'AArch64 interrupts and timers'). A wrong result is a kernel panic naming the test:
 
     Tinker v0.6dev: Raspberry Pi 3, EL1
     MMU on, vectors at FFFFFFFFFFFF0000
@@ -438,6 +439,21 @@ Not done yet:
 * Pi 2 multicore: there is a single `fp_owner`, so other cores would need their own owner and the registers would have to be saved when a thread moves cores
 * No instruction decoding in the trap (see above)
 
+# Real hardware checklist
+
+Nothing of the AArch64 port has run on a real Pi 3 or Pi 4: everything above was checked on QEMU (`raspi3b`, `raspi4b`) with the caches off, and QEMU models none of the following. This is the list for the first boot, roughly in the order things will go wrong; each item is explained in "Issues / TODO" (the bullet it names).
+
+1. Console: `early_uart_init` assumes a 3MHz PL011 clock where the firmware sets 48MHz, the Pi 3's PL011 is wired to Bluetooth unless `dtoverlay=disable-bt` is set, and the Pi 4's GPIO pull-up registers are not the BCM2835 `GPPUD` ones (the "BSP: the AArch64 console" bullet). Expect no or garbled output until that is fixed
+2. Boot: the EL2 drop on the firmware's real start state (QEMU starts at EL3), a start at EL1 (no `CNTHCTL_EL2`/`CNTVOFF_EL2`, which the Pi 4's timers need), the secondary cores parked by the firmware, and `VPIDR_EL2`/`VMPIDR_EL2` left as found ("Arch: the AArch64 boot code")
+3. Caches on: `SCTLR_EL1` has the MMU on and the caches off. Turning them on needs the table walks cacheable, cache maintenance for the page tables and for code the loader writes and an app then runs (clean the data cache, invalidate the instruction cache), and a decision on `-mstrict-align` ("Arch: the AArch64 MMU", "AArch64 apps: only QEMU", the device memory item under "Immediate")
+4. Memory: only 32MB of RAM is mapped and used, 32 bit physical addresses (`TCR_EL1.IPS` 0, so a Pi 4's RAM above 4GB can't be mapped), a 2MB block split without break-before-make ("Arch: the AArch64 BSP maps 32MB", "Arch: the AArch64 MMU")
+5. Pi 3 interrupts: the ARM local peripherals' routing of the GPU interrupt to core 0 is left at its reset value, and the UART's receive interrupt has only seen a typed character on QEMU's console ("Arch: the Pi 4's GIC-400", second half)
+6. Pi 4 interrupts and timers: the real GIC-400 with its security extensions and interrupt groups, the priority mask and end of interrupt, `CNTFRQ_EL0` as the firmware sets it, whether the BCM2835 system timer's interrupts (GIC 96 to 99, which QEMU never raises) should replace the generic timer ("Arch: the Pi 4's GIC-400")
+7. FP/SIMD: the `FPCR`/`FPSR` bits beyond what QEMU implements, `CPTR_EL3` and trapped FP exceptions (class `0x2C`), which stop the process like any fault ("Arch: Floating point / SIMD")
+8. Never taken even on QEMU: the FIQ and SError vectors and the AArch32 ones ("Arch: of the 16 AArch64 vectors")
+
+The 32-bit ports' own real hardware caveats (the timer on a real Pi, cache on at startup) are under "Immediate".
+
 # Issues / TODO
 
 These are the things I need to address in a rough order:
@@ -515,7 +531,7 @@ These are the things I need to address in a rough order:
 * CI: The boot checks match the abort line and the `Fatal Fault: process: <app>` line separately, so another process's permission abort satisfies the first; matching the pair across lines would tie them together
 * Apps: `elfNxTest/linker.ld` has no rule for `.ARM.exidx`/`.eh_frame` (orphans if a release build emits them), `elfLoaderTest/linker.ld` only matches `*(.data.*)` so a plain `.data` would be an orphan, and the `elfNxTest` apps are only built for `tinkerArm6` (and AArch64)
 * Apps: CI (`build.yml`) and `scripts/local-verify.sh` build the 32-bit apps in debug only. The `elfFp*Test` apps used to fail every release build with `-Werror=inline` in `fp_test_common.h`; it now ignores `-Winline` and they build in release on both architectures, and `scripts/boot-aarch64-kernels.sh` boots the AArch64 release apps, but the 32-bit release apps aren't built by CI yet
-* AArch64 apps (stage 9): the published toolchain image has to be rebuilt (the `Dockerfile` now installs the AArch64 runtime). Until then the AArch64 app boots in CI rely on `scripts/boot-aarch64-kernels.sh` running `installTinkerAArch64` itself into the image's toolchain (as `build.yml` does for `installTinkerArm`), which has only been tried locally in a container; `build.yml` doesn't build the apps itself yet (stage 10)
+* AArch64 apps: the published toolchain image has to be rebuilt and republished once (the `Dockerfile` installs the AArch64 runtime now; the rebuild is triggered by the merge of the change to `Dockerfile`/`docker/`, and the Dockerfile's aarch64-elf stage itself has only been tried as a simulation of its `installTinkerAArch64` step, not as a full image build). Until then CI's `scripts/build-aarch64-apps.sh` installs the runtime into the image's toolchain itself, which works with the old and the new image
 * AArch64 apps: only QEMU, with the caches off. Once the caches are on, code the loader writes and an app then runs needs a data cache clean and an instruction cache invalidate, which nothing does (the kernel never cleans or invalidates)
 * libtinker: `_write` passes a `size_t` length to `tinker_debug` as an `int` and still returns the full length, and `_sbrk` passes its `ptrdiff_t` increment to `tinker_sbrk` as an `int32_t`, so a write or a break change over 2GB is truncated on AArch64 (the casts are no-ops on the 32-bit ports, where this was always so); nothing asks for that much, and a guard would change the 32-bit stubs too, so it is left for a decision
 
@@ -532,7 +548,6 @@ These are the things I need to address in a rough order:
 * Kernel: Privilege is binary (kernel vs user) - drivers needing `mmap` must be the kernel process, at odds with user-space drivers
 * Arch: `archAArch64` shares nothing with `archArm`: the exception vectors, the ESR decode, the MMU, the thread contexts, the syscall path, user mode and FP/SIMD switching are real. The BCM2835 interrupt controller and timer work on the Pi 3 (stage 8), and the GIC-400 and generic timers on the Pi 4 (stage 8b; `driverIntcGic400`, `driverTimerArmGeneric`), and the caches aren't on yet. The core is 64-bit clean (stage 2: syscall parameters, memory parts, sizes and counts are `mem_t`, addresses print with `%p`/`%P`), and the MMU is real (stage 5: `aarch64_mmu.c`), but the virtual address layout is still the 32-bit one: `KERNEL_ADDRESS_SPACE`, `USER_ADDRESS_SPACE` and `MAX_VIRTUAL_ADDRESS` in `config.h` stay as they are, as AArch64 processes use the lower 4GB of the 512GB that `TTBR0_EL1` translates
 * Kernel: `tinker_time_t` holds `int32_t` seconds, so the system time wraps after 68 years of uptime on every target; the app table `utilBuilder` writes has 32-bit words on every target, so `kernel_initialise` reads it with `uint32_t`, not `mem_t`
-* Toolchain: `installTinkerAArch64` (the port of `installTinkerArm` that replaced `weaveApiAarch64`) runs end to end and the AArch64 apps use it; the `Dockerfile`'s aarch64-elf stage runs it now, but the published image has to be rebuilt and republished before it has the runtime
 * Toolchain: Upgrade newlib from 2.5.0 (2016) - Tinker no longer patches newlib, so it is mostly a version, URL and SHA-512 change in `newlib/build.gradle`
   * Extend `elfNewlibTest` first so it covers more than printf/malloc (stdio, `exit`/`abort`, time, `errno`), otherwise a libc regression goes unnoticed
   * Drop the `-w -Wno-implicit-*` `CFLAGS_FOR_TARGET` hacks if the new release builds cleanly with gcc 16
@@ -571,7 +586,15 @@ or
     # Start the kernel
     continue
 
-The AArch64 kernels are started the same way with `qemu-system-aarch64`, `-machine raspi3b` (or `raspi4b`) and the `armRaspPi3` (or `armRaspPi4`) ELF, and debugged with `aarch64-elf-gdb`.
+The AArch64 kernels are started with `qemu-system-aarch64` from a packaged image, not the bare ELF: the kernel reads the application table that follows its text, which an ELF doesn't have (see "Packaging Builds"). Debug it with `aarch64-elf-gdb` on the same ELF:
+
+    qemu-system-aarch64 -kernel kernel8.img -gdb tcp::1234 -S -no-reboot -no-shutdown -machine raspi4b -serial stdio -display none
+    aarch64-elf-gdb bspRaspberryPi/build/exe/armRaspPi4/debug/armRaspPi4
+    (gdb) target remote localhost:1234
+    (gdb) b kernel_main
+    (gdb) continue
+
+`-machine raspi3b` and the `armRaspPi3` ELF are the Pi 3.
 	
 # Concepts
 Below is a description of the core concepts of the kernel and the rational of any design decisions.
