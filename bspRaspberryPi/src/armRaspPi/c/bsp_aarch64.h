@@ -30,7 +30,15 @@ void bsp_aarch64_board_setup(
 		alarm_manager_t * const alarm_manager,
 		const kernel_device_t * const uart);
 
-/* whether the board's scheduler tick starts the first thread and pre-empts; the self-tests stand in for it if not */
-bool_t bsp_aarch64_has_scheduler_tick(void);
+/*
+ * Maps the page of device registers at the (real) address as device memory in the kernel process (and so in the
+ * processes made after it) and returns where it is. A failure to map stops the kernel.
+ */
+void * bsp_aarch64_map_registers(const mem_t address);
+
+/* sets the timer to expire one scheduler period from now: what the board's bsp_enable_schedule_timer does */
+void bsp_aarch64_start_scheduler_timer(
+		const timer_t * const timer,
+		time_manager_t * const time_manager);
 
 #endif /* BSP_AARCH64_H_ */

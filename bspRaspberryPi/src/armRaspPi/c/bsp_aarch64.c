@@ -52,6 +52,17 @@ static kernel_device_t uart;
 static mem_t uart_address = 0;
 static interrupt_controller_t * interrupt_controller = NULL;
 
+/*
+ * The interrupt manager runs the scheduler after every interrupt, the tick included, so there is nothing for the tick
+ * to do: switching here too would be a second switch for the one tick, which for two threads of the same priority
+ * switches back to the first.
+ */
+static void bsp_aarch64_scheduler_timeout(
+		tgt_context_t * const,
+		void * const)
+{
+}
+
 static void bsp_aarch64_vec_handler(
 		const aarch64_vec_t vector,
 		tgt_context_t * const context);
@@ -129,7 +140,7 @@ static void bsp_aarch64_syscall(tgt_context_t * const context)
 #endif
 	int_syscall_request_interrupt(interrupt_controller, context);
 #if defined (AARCH64_EXCEPTION_SELFTEST)
-	bsp_aarch64_el0test_syscall(interrupt_controller, context, number);
+	bsp_aarch64_el0test_syscall(context, number);
 #endif
 }
 
@@ -216,11 +227,29 @@ void bsp_setup(
 	bsp_aarch64_board_setup(controller, time_manager, alarm_manager, &uart);
 #if defined (AARCH64_EXCEPTION_SELFTEST)
 	bsp_aarch64_el0test_start(kernel_process);
-	if (bsp_aarch64_has_scheduler_tick())
-	{
-		bsp_aarch64_timertest_start(kernel_process);
-	}
+	bsp_aarch64_timertest_start(kernel_process);
 #endif
+}
+
+void * bsp_aarch64_map_registers(const mem_t address)
+{
+	mem_t registers = 0;
+	const return_t result = kernel_device_map_memory(address, MMU_PAGE_SIZE, MMU_DEVICE_MEMORY, &registers);
+	kernel_assert("Device registers not mapped", result == NO_ERROR);
+	return (void*)registers;
+}
+
+void bsp_aarch64_start_scheduler_timer(
+		const timer_t * const timer,
+		time_manager_t * const time_manager)
+{
+	tinker_time_t now;
+	tinker_time_t period;
+	tinker_time_t next;
+	time_get_system_time(time_manager, &now);
+	tinker_time_milliseconds((1000 / SCHEDULER_HERTZ), &period);
+	tinker_time_add(&now, &period, &next);
+	timer->timer_setup(timer->usr_data, &next, &bsp_aarch64_scheduler_timeout, NULL);
 }
 
 mem_t bsp_get_usable_memory_start(void)

@@ -10,16 +10,14 @@
 #define BSP_AARCH64_EL0TEST_H_
 
 #include "tgt.h"
-#include "interrupts/interrupt_manager.h"
 
 #if defined (AARCH64_EXCEPTION_SELFTEST)
 
 /* makes the thread that creates the test processes, in the kernel process; they start once the first thread is loaded */
 void bsp_aarch64_el0test_start(process_t * const kernel_process);
 
-/* a system call has been handled and its result is in the context. On a board with no scheduler tick it stands in for the first one. */
+/* a system call has been handled and its result is in the context */
 void bsp_aarch64_el0test_syscall(
-		interrupt_controller_t * const controller,
 		tgt_context_t * const context,
 		const mem_t number);
 

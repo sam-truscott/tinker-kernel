@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the AArch64 kernels (Pi 3 and Pi 4, debug and release) and boots each in QEMU, run by the CI workflow and
 # scripts/local-verify.sh. Debug builds run the self-tests, and so do release builds given -PexceptionSelfTest;
-# a release build without them must still boot (to the shell on the Pi 3, which has a timer; the Pi 4 has no
-# interrupt controller yet and idles). The self-test release builds come last, so they are what is left built.
+# a release build without them must still boot to the shell. The self-test release builds come last, so they are
+# what is left built.
 #   GRADLE_ARGS="--no-daemon" scripts/boot-aarch64-kernels.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -30,14 +30,14 @@ boot() {
 echo "== Build the AArch64 kernels without the self-tests in the release builds"
 ./gradlew "${gradle_args[@]}" armRaspPi3DebugExecutable armRaspPi4DebugExecutable armRaspPi3ReleaseExecutable armRaspPi4ReleaseExecutable
 boot armRaspPi3/debug/armRaspPi3 raspi3b "$exception_test" "$el0_test" "$timer_test" "$shell_ready"
-boot armRaspPi4/debug/armRaspPi4 raspi4b "$exception_test" "$el0_test" "$shell_ready"
+boot armRaspPi4/debug/armRaspPi4 raspi4b "$exception_test" "$el0_test" "$timer_test" "$shell_ready"
 boot armRaspPi3/release/armRaspPi3 raspi3b "$shell_ready"
-boot armRaspPi4/release/armRaspPi4 raspi4b 'MMU on, vectors at'
+boot armRaspPi4/release/armRaspPi4 raspi4b "$shell_ready"
 
 echo "== Build the AArch64 release kernels with the self-tests"
 ./gradlew "${gradle_args[@]}" -PexceptionSelfTest armRaspPi3ReleaseExecutable armRaspPi4ReleaseExecutable
 boot armRaspPi3/release/armRaspPi3 raspi3b "$exception_test" "$el0_test" "$timer_test" "$shell_ready"
-boot armRaspPi4/release/armRaspPi4 raspi4b "$exception_test" "$el0_test" "$shell_ready"
+boot armRaspPi4/release/armRaspPi4 raspi4b "$exception_test" "$el0_test" "$timer_test" "$shell_ready"
 
 echo "== The built AArch64 kernels are soft-float"
 scripts/check-kernel-soft-float.sh

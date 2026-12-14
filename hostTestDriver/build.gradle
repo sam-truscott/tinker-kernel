@@ -16,6 +16,7 @@ model {
                     lib project: ':libelf', library: 'libelf', linkage: 'static'
                     lib project: ':driverSocBcm2835', library: 'driverIntcBcm2835', linkage: 'static'
                     lib project: ':driverSocBcm2835', library: 'driverTimerBcm2835', linkage: 'static'
+                    lib project: ':driverIntcGic400', library: 'driverIntcGic400', linkage: 'static'
                 }
 	    }
         }
