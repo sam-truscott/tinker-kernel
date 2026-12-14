@@ -18,6 +18,7 @@
 #include "scheduler/scheduler_private.h"
 #include "syscall/syscall_handler.h"
 #include "utils/util_memset.h"
+#include "host_stubs.h"
 
 #define SIZE (1024 * 128)
 /* the host driver reads a context as the syscall number then its parameters, and returns into the first word */
@@ -56,6 +57,9 @@ static mem_t test_syscall_call(
 
 static void test_syscall_bad_parameters(syscall_handler_t * const handler);
 static void test_syscall_pointer_width(
+		syscall_handler_t * const handler,
+		process_t * const process);
+static void test_syscall_code_written(
 		syscall_handler_t * const handler,
 		process_t * const process);
 
@@ -97,6 +101,7 @@ void test_syscall(void)
 
 	test_syscall_bad_parameters(handler);
 	test_syscall_pointer_width(handler, user);
+	test_syscall_code_written(handler, user);
 
 	sch->curr_thread = &idle;
 	thread_set_state(caller, caller_state);
@@ -154,4 +159,42 @@ static void test_syscall_pointer_width(
 			test_syscall_call(handler, &context) == PARAMETERS_INVALID);
 	kernel_assert("a refused pointer should not be written", *real == 0);
 #endif
+}
+
+static mem_t test_syscall_code_written_call(
+		syscall_handler_t * const handler,
+		const mem_t start,
+		const mem_t size)
+{
+	test_syscall_context_t context;
+	util_memset(&context, 0, sizeof(context));
+	context.words[0] = SYSCALL_CODE_WRITTEN;
+	context.words[1] = start;
+	context.words[2] = size;
+	return test_syscall_call(handler, &context);
+}
+
+/* only a range inside the caller's own readable memory, of a bounded size, is maintained */
+static void test_syscall_code_written(
+		syscall_handler_t * const handler,
+		process_t * const process)
+{
+	const mem_t virt = process_real_to_virt(process, process->region);
+	const uint32_t calls = host_code_loaded_count;
+	kernel_assert("a range in the process should be accepted",
+			test_syscall_code_written_call(handler, virt, sizeof(uint32_t)) == NO_ERROR);
+	kernel_assert("the cache should be maintained once, on the real range",
+			host_code_loaded_count == calls + 1 && host_code_loaded_start == (const void*)process->region
+			&& host_code_loaded_size == sizeof(uint32_t));
+	kernel_assert("an empty range should be refused",
+			test_syscall_code_written_call(handler, virt, 0) == PARAMETERS_INVALID);
+	kernel_assert("a range past the end of the mapping should be refused",
+			test_syscall_code_written_call(handler, virt, TINKER_CODE_WRITTEN_MAX_SIZE) == PARAMETERS_INVALID);
+	kernel_assert("a range over the size limit should be refused",
+			test_syscall_code_written_call(handler, virt, TINKER_CODE_WRITTEN_MAX_SIZE + 1) == PARAMETERS_OUT_OF_RANGE);
+	kernel_assert("a range that wraps the address space should be refused",
+			test_syscall_code_written_call(handler, virt, (mem_t)-1) == PARAMETERS_OUT_OF_RANGE);
+	kernel_assert("an unmapped address should be refused",
+			test_syscall_code_written_call(handler, 0, sizeof(uint32_t)) == PARAMETERS_INVALID);
+	kernel_assert("a refused range should not be maintained", host_code_loaded_count == calls + 1);
 }

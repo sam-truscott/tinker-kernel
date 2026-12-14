@@ -173,12 +173,16 @@ void tgt_disable_external_interrupts() {}
 void tgt_enter_usermode() {}
 void tgt_wait_for_interrupt() {raise(SIGABRT);}
 void tgt_prepare_context() {}
+const void * host_code_loaded_start = NULL;
+mem_t host_code_loaded_size = 0;
+uint32_t host_code_loaded_count = 0;
 void tgt_code_loaded(
 		const void * const start,
 		const mem_t size)
 {
-	(void)start;
-	(void)size;
+	host_code_loaded_start = start;
+	host_code_loaded_size = size;
+	host_code_loaded_count++;
 }
 void tgt_leave_page_table() {}
 void tgt_destroy_context(

@@ -58,6 +58,7 @@ typedef enum syscall_function
 	SYSCALL_SBRK,
 	SYSCALL_LOAD_ELF,
 	SYSCALL_GET_PID,
+	SYSCALL_CODE_WRITTEN,
 
 	MAX_SYSCALL
 } syscall_function_t;

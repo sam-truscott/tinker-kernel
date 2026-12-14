@@ -694,6 +694,29 @@ return_t syscall_get_pid(
 	return NO_ERROR;
 }
 
+/* the range is bounded so a call can't hold the kernel for long (syscalls aren't pre-emptible) */
+static return_t syscall_code_written(
+		tgt_context_t * const context,
+		thread_t* const this_thread)
+{
+	const mem_t size = tgt_get_syscall_param(context, 2);
+	if (size == 0)
+	{
+		return PARAMETERS_INVALID;
+	}
+	if (size > TINKER_CODE_WRITTEN_MAX_SIZE)
+	{
+		return PARAMETERS_OUT_OF_RANGE;
+	}
+	const void * const real = user_ptr(thread_get_parent(this_thread), context, 1, size, false);
+	if (!real)
+	{
+		return PARAMETERS_INVALID;
+	}
+	tgt_code_loaded(real, size);
+	return NO_ERROR;
+}
+
 void syscall_handle_system_call(
 		syscall_handler_t * const handler,
 		tgt_context_t * const context)
@@ -815,6 +838,9 @@ void syscall_handle_system_call(
 			break;
 		case SYSCALL_GET_PID:
 			ret = syscall_get_pid(context, this_thread);
+			break;
+		case SYSCALL_CODE_WRITTEN:
+			ret = syscall_code_written(context, this_thread);
 			break;
 		case SYSCALL_UNKNOWN:
 		case MAX_SYSCALL:
