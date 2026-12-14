@@ -11,7 +11,11 @@
 #include "tinker_api_process.h"
 
 #define SAY(message) tinker_debug(message, sizeof(message) - 1)
-#define ARM_BX_LR 0xE12FFF1Eu
+#if defined(__aarch64__)
+#define RETURN_INSTRUCTION 0xD65F03C0u /* ret */
+#else
+#define RETURN_INSTRUCTION 0xE12FFF1Eu /* bx lr */
+#endif
 
 typedef void (heap_code_t)(void);
 
@@ -25,7 +29,7 @@ void main(void)
 		SAY("nx-test: FAILED, no heap\n");
 		return;
 	}
-	heap[0] = ARM_BX_LR;
+	heap[0] = RETURN_INSTRUCTION;
 	((heap_code_t*)(uintptr_t)heap)();
 	SAY("nx-test: FAILED, ran code from the heap\n");
 }
