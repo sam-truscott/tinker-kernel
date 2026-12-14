@@ -105,6 +105,15 @@ Moved here from the README when it was trimmed. The full text is in git: `git sh
 - The `Fatal Fault: process: <app>` lines from the permission apps are expected. `scripts/boot-aarch64-kernels.sh` has the expected lines for each app.
 - `elfFpExitAArch64Test` must be the only app in its image.
 
+## Floating point
+
+- User threads switch the FPU lazily. `FPEXC.EN` is clear unless the thread owns the FPU, so its first FP/SIMD use traps, the previous owner is saved, the registers are zeroed, the thread's state is loaded and `fp_owner` is set (`kernel/src/kernel/c/process/fp_block.c`). A thread's first use always reads zero, and the zeroing happens on every ownership change.
+- `thread_exit` calls `fp_owner_release` (`kernel/src/kernel/c/process/thread.c`), so an owner that exits is never saved into freed memory.
+- The kernel must never use FP/SIMD. On AArch64 the trap doesn't guard it: `CPACR_EL1.FPEN` covers EL0 and EL1 together, so kernel FP use while an owner is in a syscall would not trap. `scripts/check-kernel-soft-float.sh` is the guard (it also checks the AArch64 kernels, where FP register code must be in `aarch64_fpu_*`).
+- On the 32-bit ports, `arm_fpu_*` reads `FPEXC` (with `FPINST`/`FPINST2`) before any register store and sets `EN` only around each store or load. Keep that order: a pending VFP exception left by one thread would otherwise panic a kernel `stc`/`ldc`.
+- The boot checks don't prove exit-while-owner. The deterministic gate is the host test `test_thread_exit_while_owner` (`kernel/src/kernelTests/c/process/test_proc_list.c`). `elfFpExitAArch64Test` has to boot alone for the boot check to mean anything.
+- `elfFpProcessLateTest` waits a fixed 6 s (`START_DELAY_SECONDS`) before it starts, so it usually runs after the early process has ended. It doesn't assert that the early process ended; the log's first-use and end times show it.
+
 ## Conventions and gotchas
 
 - Warnings are strict: `-pedantic-errors -Wall -Wextra -Werror` plus many more (see `build.gradle`). New code must compile warning-free; debug builds use `-O0 -g3`, release `-Os`. Release-only failures on the Pi have happened (optimisation-sensitive code), so test both build types.
