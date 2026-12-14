@@ -64,15 +64,18 @@
 
 #define EL0TEST_PSTATE_MODE_MASK 0x1Fu
 
-/* what the FP/SIMD threads put in v0-v31 (word n is the seed plus n steps, so the seed 0 is all zero), FPCR and FPSR */
-#define EL0TEST_FP_SEED_ZERO 0u
-#define EL0TEST_FP_SEED_FIRST 0xA0000000u
-#define EL0TEST_FP_SEED_SECOND 0xB0000000u
-#define EL0TEST_FP_WORD_STEP 0x01000193u
-#define EL0TEST_FP_FPCR_FIRST 0x00C00000u
-#define EL0TEST_FP_FPSR_FIRST 0x08000010u
-#define EL0TEST_FP_FPCR_SECOND 0x00400000u
-#define EL0TEST_FP_FPSR_SECOND 0x00000003u
+/* what the FP/SIMD threads put in v0-v31 (word n is the seed plus n steps), FPCR and FPSR, and what a thread that hasn't used them must find */
+typedef struct
+{
+	uint32_t seed;
+	uint32_t step;
+	uint32_t fpcr;
+	uint32_t fpsr;
+} el0test_fp_pattern_t;
+
+static const el0test_fp_pattern_t el0test_fp_zero = { 0, 0, 0, 0 };
+static const el0test_fp_pattern_t el0test_fp_first_pattern = { 0xA0000000u, 0x01000193u, 0x00C00000u, 0x08000010u };
+static const el0test_fp_pattern_t el0test_fp_second_pattern = { 0xB0000000u, 0x01000193u, 0x00400000u, 0x00000003u };
 
 /* each FP/SIMD thread waits for a message in its own pipe; one message of one word is all it takes */
 #define EL0TEST_FP_PIPE_FIRST "el0_fp_pipe_1"
@@ -125,15 +128,17 @@ static void el0test_undefined(void) EL0TEST_API;
 
 static void el0test_fp_create(void);
 
-static void el0test_fp_fill(
-		const uint32_t seed,
-		const uint32_t fpcr,
-		const uint32_t fpsr);
+static void el0test_fp_first(void);
 
-static bool_t el0test_fp_holds(
-		const uint32_t seed,
-		const uint32_t fpcr,
-		const uint32_t fpsr);
+static void el0test_fp_second(void);
+
+static void el0test_fp_fill(const el0test_fp_pattern_t * const pattern);
+
+static bool_t el0test_fp_holds(const el0test_fp_pattern_t * const pattern);
+
+static void el0test_fp_thread(
+		const char * const name,
+		thread_entry_point * const entry);
 
 static tinker_pipe_t el0test_fp_inbox(const char * const name);
 
@@ -185,69 +190,22 @@ static void el0test_undefined(void)
 	asm volatile("udf #0");
 }
 
-static uint32_t el0test_fp_word(
-		const uint32_t seed,
-		const uint32_t index)
-{
-	return seed == EL0TEST_FP_SEED_ZERO ? 0 : seed + index * EL0TEST_FP_WORD_STEP;
-}
-
-static void el0test_fp_write_control(
-		const uint32_t fpcr,
-		const uint32_t fpsr)
-{
-	aarch64_fpu_set_fpcr(fpcr);
-	aarch64_fpu_set_fpsr(fpsr);
-}
-
-static bool_t el0test_fp_control_is(
-		const uint32_t fpcr,
-		const uint32_t fpsr)
-{
-	return aarch64_fpu_get_fpcr() == fpcr && aarch64_fpu_get_fpsr() == fpsr;
-}
-
 /* only the first failure is kept, as the later ones follow from it */
-static void el0test_fp_check(
+static void el0test_fp_expect(
 		const uint32_t check,
-		const bool_t passed)
+		const el0test_fp_pattern_t * const pattern)
 {
-	if (!passed && el0test_fp_failure == EL0TEST_FP_CHECK_NONE)
+	if (el0test_fp_failure == EL0TEST_FP_CHECK_NONE && !el0test_fp_holds(pattern))
 	{
 		el0test_fp_failure = check;
 	}
-}
-
-static void el0test_fp_first(void)
-{
-	const tinker_pipe_t inbox = el0test_fp_inbox(EL0TEST_FP_PIPE_FIRST);
-	const tinker_pipe_t outbox = el0test_fp_outbox(EL0TEST_FP_PIPE_SECOND);
-	el0test_fp_check(EL0TEST_FP_CHECK_FIRST_START, el0test_fp_holds(EL0TEST_FP_SEED_ZERO, 0, 0));
-	el0test_fp_fill(EL0TEST_FP_SEED_FIRST, EL0TEST_FP_FPCR_FIRST, EL0TEST_FP_FPSR_FIRST);
-	el0test_fp_wake(outbox);
-	el0test_fp_wait(inbox);
-	el0test_fp_check(EL0TEST_FP_CHECK_FIRST_AGAIN, el0test_fp_holds(EL0TEST_FP_SEED_FIRST, EL0TEST_FP_FPCR_FIRST, EL0TEST_FP_FPSR_FIRST));
-	el0test_fp_wake(outbox);
-}
-
-static void el0test_fp_second(void)
-{
-	const tinker_pipe_t inbox = el0test_fp_inbox(EL0TEST_FP_PIPE_SECOND);
-	const tinker_pipe_t outbox = el0test_fp_outbox(EL0TEST_FP_PIPE_FIRST);
-	el0test_fp_wait(inbox);
-	el0test_fp_check(EL0TEST_FP_CHECK_SECOND_START, el0test_fp_holds(EL0TEST_FP_SEED_ZERO, 0, 0));
-	el0test_fp_fill(EL0TEST_FP_SEED_SECOND, EL0TEST_FP_FPCR_SECOND, EL0TEST_FP_FPSR_SECOND);
-	el0test_fp_wake(outbox);
-	el0test_fp_wait(inbox);
-	el0test_fp_check(EL0TEST_FP_CHECK_SECOND_AGAIN, el0test_fp_holds(EL0TEST_FP_SEED_SECOND, EL0TEST_FP_FPCR_SECOND, EL0TEST_FP_FPSR_SECOND));
-	el0test_fp_wake(el0test_fp_outbox(EL0TEST_FP_PIPE_THIRD));
 }
 
 static void el0test_fp_third(void)
 {
 	const tinker_pipe_t inbox = el0test_fp_inbox(EL0TEST_FP_PIPE_THIRD);
 	el0test_fp_wait(inbox);
-	el0test_fp_check(EL0TEST_FP_CHECK_THIRD_START, el0test_fp_holds(EL0TEST_FP_SEED_ZERO, 0, 0));
+	el0test_fp_expect(EL0TEST_FP_CHECK_THIRD_START, &el0test_fp_zero);
 	el0test_syscall();
 }
 
@@ -274,7 +232,7 @@ static void el0test_fp_finished(void)
 	if (el0test_fp_failure != EL0TEST_FP_CHECK_NONE)
 	{
 		error_print("EL0 self-test: FP/SIMD check %d failed\n", (int)el0test_fp_failure);
-		el0test_failed("FP/SIMD registers not as expected", current_step);
+		kernel_panic();
 	}
 	el0test_next_step();
 }
@@ -328,7 +286,7 @@ void bsp_aarch64_el0test_syscall(
 	{
 		el0test_fp_finished();
 	}
-	else if (number == SYSCALL_EXIT_THREAD && from_user && current_step < EL0TEST_STEPS && current_step != EL0TEST_STEP_FP)
+	else if (number == SYSCALL_EXIT_THREAD && from_user && current_step < EL0TEST_STEP_FP)
 	{
 		if (exits_expected == 0)
 		{
@@ -345,7 +303,7 @@ void bsp_aarch64_el0test_fault(
 {
 	const uint32_t step = current_step;
 	const uint32_t exception_class = aarch64_esr_get_class(esr);
-	if (step == EL0TEST_STEP_SYSCALL || step == EL0TEST_STEP_FP || step >= EL0TEST_STEPS)
+	if (step == EL0TEST_STEP_SYSCALL || step >= EL0TEST_STEP_FP)
 	{
 		el0test_failed("a fault with no test expecting one", step);
 	}
@@ -374,7 +332,6 @@ static uint32_t el0test_expected_class(const uint32_t step)
 	case EL0TEST_STEP_UNDEFINED:
 		return AARCH64_ESR_CLASS_UNKNOWN;
 	case EL0TEST_STEP_SYSCALL:
-	case EL0TEST_STEP_FP:
 	default:
 		return AARCH64_ESR_CLASS_SVC_A64;
 	}
@@ -396,7 +353,6 @@ static mem_t el0test_expected_address(
 		return TGT_VECTOR_PAGE_ADDRESS;
 	case EL0TEST_STEP_SYSCALL:
 	case EL0TEST_STEP_UNDEFINED:
-	case EL0TEST_STEP_FP:
 	default:
 		return 0;
 	}
@@ -420,31 +376,26 @@ static void el0test_create(
 	}
 }
 
-static void el0test_fp_fill(
-		const uint32_t seed,
-		const uint32_t fpcr,
-		const uint32_t fpsr)
+static void el0test_fp_fill(const el0test_fp_pattern_t * const pattern)
 {
 	uint32_t words[FP_BLOCK_REGISTER_WORDS];
 	for (uint32_t word = 0 ; word < FP_BLOCK_REGISTER_WORDS ; word++)
 	{
-		words[word] = el0test_fp_word(seed, word);
+		words[word] = pattern->seed + word * pattern->step;
 	}
 	aarch64_fpu_load_registers(words);
-	el0test_fp_write_control(fpcr, fpsr);
+	aarch64_fpu_set_fpcr(pattern->fpcr);
+	aarch64_fpu_set_fpsr(pattern->fpsr);
 }
 
-static bool_t el0test_fp_holds(
-		const uint32_t seed,
-		const uint32_t fpcr,
-		const uint32_t fpsr)
+static bool_t el0test_fp_holds(const el0test_fp_pattern_t * const pattern)
 {
 	uint32_t words[FP_BLOCK_REGISTER_WORDS];
 	aarch64_fpu_store_registers(words);
-	bool_t holds = el0test_fp_control_is(fpcr, fpsr);
+	bool_t holds = aarch64_fpu_get_fpcr() == pattern->fpcr && aarch64_fpu_get_fpsr() == pattern->fpsr;
 	for (uint32_t word = 0 ; word < FP_BLOCK_REGISTER_WORDS ; word++)
 	{
-		holds = holds && words[word] == el0test_fp_word(seed, word);
+		holds = holds && words[word] == pattern->seed + word * pattern->step;
 	}
 	return holds;
 }
@@ -516,6 +467,31 @@ static void el0test_fp_thread(
 	{
 		error_print("EL0 self-test: thread %s not created, error %d\n", name, (int)result);
 	}
+}
+
+static void el0test_fp_first(void)
+{
+	const tinker_pipe_t inbox = el0test_fp_inbox(EL0TEST_FP_PIPE_FIRST);
+	const tinker_pipe_t outbox = el0test_fp_outbox(EL0TEST_FP_PIPE_SECOND);
+	el0test_fp_expect(EL0TEST_FP_CHECK_FIRST_START, &el0test_fp_zero);
+	el0test_fp_fill(&el0test_fp_first_pattern);
+	el0test_fp_wake(outbox);
+	el0test_fp_wait(inbox);
+	el0test_fp_expect(EL0TEST_FP_CHECK_FIRST_AGAIN, &el0test_fp_first_pattern);
+	el0test_fp_wake(outbox);
+}
+
+static void el0test_fp_second(void)
+{
+	const tinker_pipe_t inbox = el0test_fp_inbox(EL0TEST_FP_PIPE_SECOND);
+	const tinker_pipe_t outbox = el0test_fp_outbox(EL0TEST_FP_PIPE_FIRST);
+	el0test_fp_wait(inbox);
+	el0test_fp_expect(EL0TEST_FP_CHECK_SECOND_START, &el0test_fp_zero);
+	el0test_fp_fill(&el0test_fp_second_pattern);
+	el0test_fp_wake(outbox);
+	el0test_fp_wait(inbox);
+	el0test_fp_expect(EL0TEST_FP_CHECK_SECOND_AGAIN, &el0test_fp_second_pattern);
+	el0test_fp_wake(el0test_fp_outbox(EL0TEST_FP_PIPE_THIRD));
 }
 
 static void el0test_fp_create(void)

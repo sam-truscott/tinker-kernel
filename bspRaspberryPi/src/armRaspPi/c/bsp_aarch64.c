@@ -13,6 +13,7 @@
 #include "aarch64.h"
 #include "aarch64_context.h"
 #include "aarch64_esr.h"
+#include "aarch64_fpu.h"
 #include "aarch64_mmu.h"
 #include "aarch64_vec.h"
 #include "bsp_aarch64.h"
@@ -156,12 +157,6 @@ static bool_t bsp_aarch64_selftest_handled(
 		const uint32_t esr,
 		tgt_context_t * const context);
 
-/* the one FP instruction in the kernel outside aarch64_fpu.S, named so that the soft-float check allows it, and not inlined so that it stays a symbol of its own */
-static void __attribute__((noinline)) aarch64_fpu_selftest_access(void)
-{
-	asm volatile("fmov d0, xzr");
-}
-
 static void bsp_aarch64_selftest(void);
 #endif
 
@@ -245,9 +240,10 @@ void ivt_initialise(void)
 
 /*
  * System calls (from EL0, and from the boot code at EL1) go to the kernel, and so do the faults of user code, which end
- * the thread, except for the first use of FP/SIMD, which gives the thread the registers. Every other exception stops the kernel: its own faults are bugs, and there are no interrupt sources until
- * stage 8. FIQ is masked on entry and never wanted. The fault address is only valid for aborts. ESR_EL1 and FAR_EL1
- * are read first: everything stays masked while the kernel handles an exception, so nothing can overwrite them.
+ * the thread, except for the first use of FP/SIMD, which gives the thread the registers. Every other exception stops
+ * the kernel: its own faults are bugs, and there are no interrupt sources until stage 8. FIQ is masked on entry and
+ * never wanted. The fault address is only valid for aborts. ESR_EL1 and FAR_EL1 are read first: everything stays
+ * masked while the kernel handles an exception, so nothing can overwrite them.
  */
 static void bsp_aarch64_vec_handler(
 		const aarch64_vec_t vector,
@@ -364,7 +360,7 @@ static void bsp_aarch64_selftest(void)
 	/* the kernel never uses FP/SIMD, so it is trapped at EL1 too whenever no thread has been given the registers */
 	tgt_fpu_disable();
 	bsp_aarch64_selftest_expect(AARCH64_ESR_CLASS_FP_ACCESS);
-	aarch64_fpu_selftest_access();
+	(void)aarch64_fpu_get_fpcr();
 	bsp_aarch64_selftest_check();
 
 	printp_out("Exception self-test passed\n");

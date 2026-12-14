@@ -17,6 +17,7 @@
 .balign 4
 
 .global aarch64_fpu_store_registers
+.type aarch64_fpu_store_registers, %function
 aarch64_fpu_store_registers:
 	stp q0, q1, [x0, #0]
 	stp q2, q3, [x0, #32]
@@ -35,28 +36,38 @@ aarch64_fpu_store_registers:
 	stp q28, q29, [x0, #448]
 	stp q30, q31, [x0, #480]
 	ret
+.size aarch64_fpu_store_registers, .-aarch64_fpu_store_registers
 
 .global aarch64_fpu_get_fpcr
+.type aarch64_fpu_get_fpcr, %function
 aarch64_fpu_get_fpcr:
 	mrs x0, fpcr
 	ret
+.size aarch64_fpu_get_fpcr, .-aarch64_fpu_get_fpcr
 
 .global aarch64_fpu_get_fpsr
+.type aarch64_fpu_get_fpsr, %function
 aarch64_fpu_get_fpsr:
 	mrs x0, fpsr
 	ret
+.size aarch64_fpu_get_fpsr, .-aarch64_fpu_get_fpsr
 
 .global aarch64_fpu_set_fpcr
+.type aarch64_fpu_set_fpcr, %function
 aarch64_fpu_set_fpcr:
 	msr fpcr, x0
 	ret
+.size aarch64_fpu_set_fpcr, .-aarch64_fpu_set_fpcr
 
 .global aarch64_fpu_set_fpsr
+.type aarch64_fpu_set_fpsr, %function
 aarch64_fpu_set_fpsr:
 	msr fpsr, x0
 	ret
+.size aarch64_fpu_set_fpsr, .-aarch64_fpu_set_fpsr
 
 .global aarch64_fpu_load_registers
+.type aarch64_fpu_load_registers, %function
 aarch64_fpu_load_registers:
 	ldp q0, q1, [x0, #0]
 	ldp q2, q3, [x0, #32]
@@ -75,3 +86,4 @@ aarch64_fpu_load_registers:
 	ldp q28, q29, [x0, #448]
 	ldp q30, q31, [x0, #480]
 	ret
+.size aarch64_fpu_load_registers, .-aarch64_fpu_load_registers

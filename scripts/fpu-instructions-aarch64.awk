@@ -12,6 +12,11 @@ BEGIN {
     exempt_count = 0
 }
 
+/^Disassembly of section/ {
+    symbol = ""
+    next
+}
+
 /^[0-9a-f]+ <.*>:$/ {
     symbol = $0
     sub(/^[0-9a-f]+ </, "", symbol)
@@ -28,7 +33,7 @@ $1 ~ /^ *[0-9a-f]+:$/ && $2 ~ /^[0-9a-f]+ *$/ {
     register_operand = 0
     token_count = split(operands, tokens, /[ ,{}\[\]!]+/)
     for (token = 1; token <= token_count; token++) {
-        if (tokens[token] ~ /^([vqdshb]([0-9]|[0-9][0-9])(\..*)?|fpcr|fpsr)$/) {
+        if (tokens[token] ~ /^([vqdshbzp]([0-9]|[0-9][0-9])(\..*)?|za[0-9]*(\..*)?|zt0|fpcr|fpsr)$/) {
             register_operand = 1
         }
     }
