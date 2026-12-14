@@ -74,5 +74,5 @@ void bsp_aarch64_board_setup(
 
 void bsp_enable_schedule_timer(void)
 {
-	bsp_aarch64_arm_scheduler_timer(&scheduler_timer, time_manager);
+	bsp_aarch64_start_scheduler_timer(&scheduler_timer, time_manager);
 }

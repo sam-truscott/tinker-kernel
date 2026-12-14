@@ -18,13 +18,9 @@
 #include "time/time_manager.h"
 
 /*
- * The BCM2711 peripherals are at 0xFE000000: UART0 (PL011) at 0xFE201000. Its interrupts go to a GIC-400, whose
- * distributor and CPU interface are at 0xFF841000 and 0xFF842000. The UART's is shared peripheral interrupt 121.
- *
- * The timers are the core's ARM generic timers, not the BCM2835 system timer (decision 7 of AARCH64_PLAN.md was
- * revisited with the user): QEMU 10.0's raspi4b has that timer's registers but never raises its interrupts at the GIC.
- * The scheduler's tick is the physical timer (private peripheral interrupt 14, ID 30), the alarm manager's the virtual
- * one (11, ID 27), and the clock is the physical counter.
+ * The BCM2711 peripherals are at 0xFE000000 and their interrupts go to a GIC-400 (UART0 is shared interrupt 121). The
+ * timers are the core's generic timers, as QEMU's raspi4b never raises the BCM2835 system timer's interrupts: the tick
+ * is the physical timer (private interrupt 14), the alarm manager's the virtual one (11).
  */
 #define UART_BASE 0xFE201000u
 #define GIC_DISTRIBUTOR_BASE 0xFF841000u
@@ -78,5 +74,5 @@ void bsp_aarch64_board_setup(
 
 void bsp_enable_schedule_timer(void)
 {
-	bsp_aarch64_arm_scheduler_timer(&scheduler_timer, time_manager);
+	bsp_aarch64_start_scheduler_timer(&scheduler_timer, time_manager);
 }

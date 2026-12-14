@@ -239,7 +239,7 @@ void * bsp_aarch64_map_registers(const mem_t address)
 	return (void*)registers;
 }
 
-void bsp_aarch64_arm_scheduler_timer(
+void bsp_aarch64_start_scheduler_timer(
 		const timer_t * const timer,
 		time_manager_t * const time_manager)
 {

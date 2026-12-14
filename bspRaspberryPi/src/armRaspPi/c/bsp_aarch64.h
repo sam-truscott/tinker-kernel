@@ -36,8 +36,8 @@ void bsp_aarch64_board_setup(
  */
 void * bsp_aarch64_map_registers(const mem_t address);
 
-/* sets the timer to expire one scheduler period from now (the board's bsp_enable_schedule_timer, which the scheduler calls again for each tick) */
-void bsp_aarch64_arm_scheduler_timer(
+/* sets the timer to expire one scheduler period from now: what the board's bsp_enable_schedule_timer does */
+void bsp_aarch64_start_scheduler_timer(
 		const timer_t * const timer,
 		time_manager_t * const time_manager);
 

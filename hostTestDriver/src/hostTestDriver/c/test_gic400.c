@@ -113,7 +113,7 @@ static void test_gic400_initialise(void)
 	test_gic400_clear();
 	*test_gic400_distributor_word(GICD_CTLR) = FILLED;
 	*test_gic400_cpu_word(GICC_CTLR) = 0;
-	test_gic400_create();
+	kernel_assert("the interrupt controller should be created", gic400_intc_create(mem_get_default_pool(), distributor, cpu_interface) != NULL);
 	kernel_assert("the distributor should be on", *test_gic400_distributor_word(GICD_CTLR) == 1u);
 	kernel_assert("the CPU interface should be on", *test_gic400_cpu_word(GICC_CTLR) == 1u);
 	kernel_assert("the priority mask should let the default priority through", *test_gic400_cpu_word(GICC_PMR) == 0xF0u);

@@ -18,11 +18,6 @@ static inline uint32_t in_u32(const uint32_t * const addr)
 	return *((const volatile uint32_t*)addr);
 }
 
-static inline uint8_t in_u8(const uint8_t * const addr)
-{
-	return *((const volatile uint8_t*)addr);
-}
-
 static inline void out_u8(
 		uint8_t * const addr,
 		const uint8_t value)
