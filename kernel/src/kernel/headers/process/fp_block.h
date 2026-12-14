@@ -13,9 +13,14 @@
 #include "tgt_types.h"
 #include "memory/mem_pool.h"
 
-/* the most double registers any supported FPU has (NEON: d0-d31), the block always has room for all of them */
+/*
+ * The most double registers any supported FPU has (NEON: d0-d31), the block always has room for all of them.
+ * An architecture with wider registers defines FP_BLOCK_REGISTER_WORDS itself (in tgt_mem.h).
+ */
+#ifndef FP_BLOCK_REGISTER_WORDS
 #define FP_BLOCK_DOUBLE_REGISTERS 32u
 #define FP_BLOCK_REGISTER_WORDS (FP_BLOCK_DOUBLE_REGISTERS * 2u)
+#endif
 
 /* round to nearest, no exception trapping */
 #define FP_BLOCK_FPSCR_DEFAULT 0u

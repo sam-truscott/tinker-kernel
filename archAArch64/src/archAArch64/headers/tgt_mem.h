@@ -13,6 +13,9 @@
 
 #define MMU_PAGE_SIZE 	4096
 
+/* v0-v31 are 128 bits each, twice the room that fp_block_t has by default */
+#define FP_BLOCK_REGISTER_WORDS 128u
+
 /* where the exception vectors are mapped, in the kernel-only (TTBR1) half of the address space */
 #define TGT_VECTOR_PAGE_ADDRESS 0xFFFFFFFFFFFF0000ull
 
