@@ -77,7 +77,9 @@ void fp_block_initialise(fp_block_t * const block)
 		return;
 	}
 	util_memset(block, 0, sizeof(fp_block_t));
+#ifndef FP_BLOCK_FPCR_FPSR
 	block->fpscr = FP_BLOCK_FPSCR_DEFAULT;
+#endif
 }
 
 fp_block_t * fp_block_create(mem_pool_info_t * const pool)

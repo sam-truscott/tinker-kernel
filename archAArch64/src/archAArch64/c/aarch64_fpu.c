@@ -19,12 +19,11 @@
  * the thread that runs doesn't own the registers (process/fp_block.c), and enabled for the owner. The first use by
  * another thread is the trap that gives it the registers. Everything that touches them is named aarch64_fpu_* and is
  * in aarch64_fpu.S, which scripts/check-kernel-soft-float.sh allows and nothing else.
- *
- * fp_block_t has the 32-bit ports' names: FPCR is kept in fpscr, the control register, and FPSR in fpexc, which
- * (like fpinst and fpinst2) is state of the VFP11 that AArch64 doesn't have.
  */
 
 #define AARCH64_CPACR_FPEN_ENABLED 0x300000ull
+
+_Static_assert(FP_BLOCK_REGISTER_WORDS * sizeof(uint32_t) == 512, "aarch64_fpu.S moves 32 registers of 16 bytes");
 
 /* all zero, which is also what loading it leaves the registers as */
 static const fp_block_t aarch64_fpu_zero_block;
@@ -47,7 +46,7 @@ bool_t tgt_fpu_is_access_trap(const tgt_context_t * const)
 	return aarch64_esr_get_class(aarch64_get_esr()) == AARCH64_ESR_CLASS_FP_ACCESS;
 }
 
-/* the isb makes the new access apply to the next instruction */
+/* the isb makes the new access apply to the next instruction, here and in tgt_fpu_disable */
 void tgt_fpu_enable(void)
 {
 	asm volatile("msr cpacr_el1, %[fpen]\n\tisb" : : [fpen]"r" (AARCH64_CPACR_FPEN_ENABLED) : "memory");
@@ -66,8 +65,8 @@ void tgt_fpu_save(fp_block_t * const block)
 		return;
 	}
 	aarch64_fpu_store_registers(block->registers);
-	block->fpscr = aarch64_fpu_get_fpcr();
-	block->fpexc = aarch64_fpu_get_fpsr();
+	block->fpcr = aarch64_fpu_get_fpcr();
+	block->fpsr = aarch64_fpu_get_fpsr();
 }
 
 void tgt_fpu_load(const fp_block_t * const block)
@@ -77,8 +76,8 @@ void tgt_fpu_load(const fp_block_t * const block)
 		return;
 	}
 	aarch64_fpu_load_registers(block->registers);
-	aarch64_fpu_set_fpcr(block->fpscr);
-	aarch64_fpu_set_fpsr(block->fpexc);
+	aarch64_fpu_set_fpcr(block->fpcr);
+	aarch64_fpu_set_fpsr(block->fpsr);
 }
 
 void tgt_fpu_zero(void)
