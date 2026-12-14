@@ -92,6 +92,8 @@
 #define AARCH64_MMU_SCTLR_M 0x1ull
 /* instruction fetches may be cached (the page's attributes still decide whether they are) */
 #define AARCH64_MMU_SCTLR_I 0x1000ull
+/* EL0 may clean the data cache and invalidate the instruction cache by address (DC CVAU, IC IVAU), to run code it wrote */
+#define AARCH64_MMU_SCTLR_UCI (1ull << 26)
 
 /*
  * RAM is normal memory. Peripherals are device memory so accesses stay in order and aren't merged or repeated,

@@ -29,6 +29,10 @@ void main(void)
 {
 	SAY("nx-test: code and data share a page\n");
 	scratch[0] = RETURN_INSTRUCTION;
+#if defined(__aarch64__)
+	/* the word is in the data cache, where instruction fetches don't look: write it back and drop the stale instructions */
+	asm volatile("dc cvau, %[word]\n\tdsb ish\n\tic ivau, %[word]\n\tdsb ish\n\tisb" : : [word]"r" (scratch) : "memory");
+#endif
 	((data_code_t*)(uintptr_t)scratch)();
 	SAY("nx-test: shared page ok\n");
 }

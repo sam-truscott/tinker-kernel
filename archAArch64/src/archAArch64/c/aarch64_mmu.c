@@ -165,7 +165,8 @@ void aarch64_enable_mmu(tgt_pg_tbl_t * const table)
 	/* whatever the firmware left in the caches (the data may be dirty) goes before they are used */
 	aarch64_cache_clean_invalidate_all();
 	asm volatile("ic iallu\n\tdsb nsh\n\tisb" : : : "memory");
-	asm volatile("msr sctlr_el1, %[sctlr]\n\tisb" : : [sctlr]"r" (sctlr | AARCH64_MMU_SCTLR_M | AARCH64_MMU_SCTLR_I) : "memory");
+	const mem_t enabled = sctlr | AARCH64_MMU_SCTLR_M | AARCH64_MMU_SCTLR_I | AARCH64_MMU_SCTLR_UCI;
+	asm volatile("msr sctlr_el1, %[sctlr]\n\tisb" : : [sctlr]"r" (enabled) : "memory");
 }
 
 void aarch64_set_translation_table_base(tgt_pg_tbl_t * const table)
