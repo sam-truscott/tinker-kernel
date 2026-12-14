@@ -18,7 +18,9 @@
 #include "scheduler/scheduler_private.h"
 #include "syscall/syscall_handler.h"
 #include "utils/util_memset.h"
+#if defined(IS_HOST_UNIT_TEST)
 #include "host_stubs.h"
+#endif /* IS_HOST_UNIT_TEST */
 
 #define SIZE (1024 * 128)
 /* the host driver reads a context as the syscall number then its parameters, and returns into the first word */
@@ -180,12 +182,16 @@ static void test_syscall_code_written(
 		process_t * const process)
 {
 	const mem_t virt = process_real_to_virt(process, process->region);
+#if defined(IS_HOST_UNIT_TEST)
 	const uint32_t calls = host_code_loaded_count;
+#endif /* IS_HOST_UNIT_TEST */
 	kernel_assert("a range in the process should be accepted",
 			test_syscall_code_written_call(handler, virt, sizeof(uint32_t)) == NO_ERROR);
+#if defined(IS_HOST_UNIT_TEST)
 	kernel_assert("the cache should be maintained once, on the real range",
 			host_code_loaded_count == calls + 1 && host_code_loaded_start == (const void*)process->region
 			&& host_code_loaded_size == sizeof(uint32_t));
+#endif /* IS_HOST_UNIT_TEST */
 	kernel_assert("an empty range should be refused",
 			test_syscall_code_written_call(handler, virt, 0) == PARAMETERS_INVALID);
 	kernel_assert("a range past the end of the mapping should be refused",
@@ -196,5 +202,7 @@ static void test_syscall_code_written(
 			test_syscall_code_written_call(handler, virt, (mem_t)-1) == PARAMETERS_OUT_OF_RANGE);
 	kernel_assert("an unmapped address should be refused",
 			test_syscall_code_written_call(handler, 0, sizeof(uint32_t)) == PARAMETERS_INVALID);
+#if defined(IS_HOST_UNIT_TEST)
 	kernel_assert("a refused range should not be maintained", host_code_loaded_count == calls + 1);
+#endif /* IS_HOST_UNIT_TEST */
 }

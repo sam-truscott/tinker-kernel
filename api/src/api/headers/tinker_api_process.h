@@ -116,11 +116,7 @@ int32_t tinker_get_pid(void);
 
 #define TINKER_CODE_WRITTEN_MAX_SIZE (1024u * 1024u)
 
-/*
- * Call after writing instructions to [start, start + size) and before running them: makes the CPU fetch the new
- * code. The whole range must be readable memory of the calling process, within one of its mappings, and no longer
- * than TINKER_CODE_WRITTEN_MAX_SIZE.
- */
+/* Call after writing code to [start, start + size), before running it: the range must be readable, in one of the caller's mappings, at most TINKER_CODE_WRITTEN_MAX_SIZE */
 return_t tinker_code_written(
 		const void * const start,
 		const mem_t size);
