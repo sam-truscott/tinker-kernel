@@ -30,7 +30,7 @@ static mem_t memcpy_word_size(
 
 /*
  * Words where the source and destination are misaligned by the same amount (the target may fault on, or be slow at,
- * unaligned and byte accesses, as the AArch64 kernel is with its caches off: a byte store there takes a microsecond),
+ * unaligned and byte accesses, device memory especially),
  * then the bytes left at either end. Forwards, as the bytes were, so a destination below an overlapping source is fine.
  */
 void memcpy(void * dst, const void * src, mem_t size)
