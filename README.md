@@ -30,7 +30,7 @@ be simple enough to port and possibly even verify. I used to try and read the Li
 
 # Quickstart
 
-This builds the Raspberry Pi 4 kernel (AArch64) with the hello world and newlib apps and runs it in QEMU. It has only run on QEMU, not on a real Pi 4 (see "Real hardware checklist").
+This builds the Raspberry Pi 4 kernel (AArch64) with the hello world and newlib apps and runs it in QEMU, then on a real Pi 4 ("On a real Pi 4" below).
 
 	# Check out the repo, then download the published toolchain image from GitHub Container Registry
 	docker pull ghcr.io/sam-truscott/tinker-kernel-toolchain:latest
@@ -58,6 +58,34 @@ This builds the Raspberry Pi 4 kernel (AArch64) with the hello world and newlib 
 	qemu-system-aarch64 -kernel kernel8.img -machine raspi4b -serial stdio -display none -no-reboot
 
 The debug kernel runs its self-tests first (see "AArch64 boot (Pi 3 and 4)"), then the apps print `hello world` and `hello world from newlib` and the kernel shell starts. `-machine raspi3b` and `armRaspPi3` give the Pi 3. The other AArch64 apps (memory permissions, floating point) are listed under "AArch64 userland".
+
+## On a real Pi 4
+
+`kernel8.img` from the steps above is the whole kernel: put it on a FAT formatted SD card that has the Raspberry Pi firmware boot files (`start4.elf`, `fixup4.dat`, `bcm2711-rpi-4-b.dtb` and the `overlays` directory), and add these lines to `config.txt`:
+
+	enable_uart=1
+	dtoverlay=disable-bt
+
+The console is the PL011 on GPIO 14 (TX) and 15 (RX), so connect a 3.3 V USB serial adapter and open it at 115200 baud, 8N1. `disable-bt` gives the PL011 to the header; without it the Pi 4's console is on the mini UART and nothing is printed. A debug build prints (the timestamps are seconds since the counter was reset, which is about when the kernel started):
+
+	Tinker v0.6dev: Raspberry Pi 4, EL1
+	Counter at entry: ...
+	MMU and caches on, vectors at FFFFFFFFFFFF0000
+	... the exception, EL0 and timer self-tests passing, then the apps' output
+	Tinker Shell: Ready
+
+For a release build (no self-tests, `-Os`), build the release kernel and apps and package the `release` paths:
+
+	./gradlew armRaspPi4ReleaseExecutable
+	scripts/build-aarch64-apps.sh
+
+	java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel8.img aarch64-elf small \
+	  bspRaspberryPi/build/exe/armRaspPi4/release/armRaspPi4 \
+	  elfLoaderTest/build/exe/elfLoaderTest/tinkerArmAArch64/release/elfLoaderTest \
+	  elfNewlibTest/build/exe/elfNewlibAArch64Test/release/elfNewlibAArch64Test \
+	  elfFpTest/build/exe/elfFpAArch64Test/release/elfFpAArch64Test
+
+`-PexceptionSelfTest` on the release kernel adds the self-tests back. The other apps' paths (memory permissions, the FP process tests, the undefined instruction test) are in `scripts/boot-aarch64-kernels.sh`. On a Pi 4 the debug kernel reaches `Tinker Shell: Ready` in about 0.9 s (0.5 s of it the timer self-test's sleep) and the release one in about 0.15 s.
 
 ## Pi 1 and Pi 2 (32-bit ARM)
 
