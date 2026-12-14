@@ -18,6 +18,10 @@ void test_aarch64_exceptions(void);
 
 void test_aarch64_mmu_memory(void);
 
+void test_arm_generic_timer(void);
+
+void test_gic400(void);
+
 void test_bcm2835_intc(void);
 
 void test_bcm2835_timer(void);

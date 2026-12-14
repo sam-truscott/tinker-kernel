@@ -91,6 +91,7 @@ static bool_t gic400_get(
 	return true;
 }
 
+/* nothing sends the software generated interrupts that need the source core in the end of interrupt, so the ID is enough */
 static void gic400_ack(
 		const uint32_t cause,
 		const void * const user_data)
