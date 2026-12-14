@@ -30,7 +30,7 @@
 #include "memory/mem_section_private.h"
 #include "shell/kshell.h"
 
-/* shared by the Pi 3 and 4; the interrupt controller, the timers and the clock are the board's (bsp_pi3.c) */
+/* shared by the Pi 3 and 4; the interrupt controller, the timers and the clock are the board's (bsp_pi3.c, bsp_pi4.c) */
 
 /* RAM up to here is mapped and usable, as on the 32 bit ports; everything past it is unmapped */
 #define BSP_AARCH64_MEMORY_END 0x02000000u
@@ -86,7 +86,7 @@ static bool_t bsp_aarch64_is_syscall(
 		&& (source == AARCH64_VEC_SOURCE_LOWER_A64 || source == AARCH64_VEC_SOURCE_CURRENT_SPX);
 }
 
-/* interrupts are unmasked only while user code runs, so one from EL1 can't happen: the boot code there is handled as a system call is */
+/* interrupts are unmasked only while user code runs, so one from EL1 can't happen: the SPx case covers boot code at EL1, handled as a system call is */
 static bool_t bsp_aarch64_is_irq(const aarch64_vec_t vector)
 {
 	const uint32_t source = aarch64_vec_get_source(vector);

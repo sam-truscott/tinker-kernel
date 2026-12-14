@@ -28,7 +28,7 @@
  *   - while it slept for several ticks, both workers got some of the CPU: equal priorities only share it if the tick
  *     pre-empts them
  *   - no worker found its registers changed, wherever the tick fell, so FP/SIMD is switched at any instruction
- * It reports on the console and stops the workers. The code is in the kernel's text, as every thread of the kernel process.
+ * It reports on the console and stops the workers.
  */
 
 #define TIMERTEST_MONITOR_PRIORITY 4
@@ -50,8 +50,6 @@ static volatile uint32_t timertest_progress[TIMERTEST_WORKERS];
 static volatile bool_t timertest_stop = false;
 static volatile bool_t timertest_registers_changed = false;
 
-static void timertest_fill(const uint32_t worker);
-
 static bool_t timertest_holds(const uint32_t worker);
 
 static void timertest_work(const uint32_t worker);
@@ -65,6 +63,16 @@ static uint32_t timertest_pattern(
 		const uint32_t word)
 {
 	return TIMERTEST_SEED + worker * TIMERTEST_WORKER_STEP + word * TIMERTEST_WORD_STEP;
+}
+
+static void timertest_fill(const uint32_t worker)
+{
+	uint32_t words[FP_BLOCK_REGISTER_WORDS];
+	for (uint32_t word = 0 ; word < FP_BLOCK_REGISTER_WORDS ; word++)
+	{
+		words[word] = timertest_pattern(worker, word);
+	}
+	aarch64_fpu_load_registers(words);
 }
 
 static void timertest_worker_first(void)
@@ -92,16 +100,6 @@ void bsp_aarch64_timertest_start(process_t * const kernel_process)
 	timertest_create(kernel_process, "timer_worker_1", &timertest_worker_first, TIMERTEST_WORKER_PRIORITY);
 	timertest_create(kernel_process, "timer_worker_2", &timertest_worker_second, TIMERTEST_WORKER_PRIORITY);
 	timertest_create(kernel_process, "timer_monitor", &timertest_monitor, TIMERTEST_MONITOR_PRIORITY);
-}
-
-static void timertest_fill(const uint32_t worker)
-{
-	uint32_t words[FP_BLOCK_REGISTER_WORDS];
-	for (uint32_t word = 0 ; word < FP_BLOCK_REGISTER_WORDS ; word++)
-	{
-		words[word] = timertest_pattern(worker, word);
-	}
-	aarch64_fpu_load_registers(words);
 }
 
 static bool_t timertest_holds(const uint32_t worker)

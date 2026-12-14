@@ -21,7 +21,7 @@ void bsp_aarch64_initialise(
 		const char * const board);
 
 /*
- * What each board gives the shared BSP, with bsp_enable_schedule_timer. The board sets up its interrupt controller,
+ * What each board gives the shared BSP, plus bsp_enable_schedule_timer. The board sets up its interrupt controller,
  * timers and clock once the kernel process exists (its devices are mapped into it), and delivers the UART's interrupt.
  */
 void bsp_aarch64_board_setup(

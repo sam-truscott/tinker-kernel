@@ -32,7 +32,7 @@ static inline uint32_t aarch64_syscall_param_register(const uint8_t param)
 
 /*
  * SPSR_EL1 of a thread: user code runs at EL0 using SP_EL0 (EL0t, M[3:0] = 0), in AArch64 state (M[4] = 0) with
- * D, A and I clear (so a timer interrupt pre-empts it) and F set: FIQ is never wanted, as on the 32-bit ports' kernel.
+ * D, A and I clear (so a timer interrupt pre-empts it) and F set: FIQ is never wanted.
  * Of a saved SPSR only the condition flags (N, Z, C and V) are the thread's own, so nothing else can make an exception
  * return land in a different mode or state.
  */
