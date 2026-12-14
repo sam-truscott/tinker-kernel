@@ -7,8 +7,7 @@
 #
 # The toolchains are installed in /opt/tinker and Gradle is pointed at it (toolchainDir), so
 # installTinkerArm run from a mounted checkout reinstalls the Tinker runtime into the image's
-# toolchain rather than <repo>/arm-eabi. aarch64-elf is stock (no Tinker runtime yet: the AArch64
-# port doesn't build).
+# toolchain rather than <repo>/arm-eabi, and installTinkerAArch64 does the same for aarch64-elf.
 
 ARG DEBIAN_VERSION=trixie
 
@@ -35,7 +34,7 @@ RUN chmod +x gradlew
 
 
 # The aarch64-elf toolchain is its own stage so it builds in parallel with arm-eabi and neither
-# invalidates the other's layers. Same layering as arm-eabi below, minus the Tinker runtime.
+# invalidates the other's layers. Same layering as arm-eabi below, including the Tinker runtime last.
 FROM toolchain-base AS toolchain-aarch64
 
 ENV PATH=/opt/tinker/aarch64-elf/bin:$PATH
@@ -54,7 +53,12 @@ RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallNewlibAArch6
 RUN ./gradlew --no-daemon -PCONBUILDS=j${JOBS:-$(nproc)} makeInstallGccStage3Aarch64
 RUN find /opt/tinker/aarch64-elf/bin /opt/tinker/aarch64-elf/libexec /opt/tinker/aarch64-elf/aarch64-elf/bin \
       -type f -perm -u+x -exec sh -c 'file -b "$1" | grep -q "^ELF" && strip --strip-unneeded "$1"' _ {} \;
-# Writable like arm-eabi, for when the Tinker runtime is ported
+# The runtime install needs the whole tree to build the API libraries (only the aarch64-elf toolchain is on PATH here)
+COPY . .
+RUN chmod +x gradlew
+RUN ./gradlew --no-daemon installTinkerAArch64
+
+# Writable so the Tinker runtime can be reinstalled when running as a non-root user
 RUN chmod -R a+rwX /opt/tinker
 
 
@@ -140,6 +144,7 @@ RUN mkdir -p /opt/gradle/caches \
                 /opt/tinker/arm-eabi/arm-eabi/lib/thumb/v7-a+simd/hard/crt0.o /usr/bin/qemu-system-arm \
                 /opt/tinker/aarch64-elf/bin/aarch64-elf-gcc /opt/tinker/aarch64-elf/bin/aarch64-elf-gdb \
                 /opt/tinker/aarch64-elf/bin/aarch64-elf-ld /opt/tinker/aarch64-elf/aarch64-elf/lib/libc.a \
+                /opt/tinker/aarch64-elf/aarch64-elf/lib/libtinker.a /opt/tinker/aarch64-elf/aarch64-elf/lib/crt0.o \
                 /opt/tinker/aarch64-elf/aarch64-elf/include/stdio.h /usr/bin/qemu-system-aarch64 /usr/bin/git /usr/bin/ssh \
                 /usr/local/bin/gradle /usr/bin/java; do \
       test -e "$tool" || { echo "missing $tool"; exit 1; }; \
