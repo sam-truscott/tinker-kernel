@@ -81,6 +81,8 @@
 	(AARCH64_MMU_TCR_T0SZ | AARCH64_MMU_TCR_SH0_INNER | AARCH64_MMU_TCR_T1SZ | AARCH64_MMU_TCR_SH1_INNER | AARCH64_MMU_TCR_TG1_4KB)
 
 #define AARCH64_MMU_SCTLR_M 0x1ull
+/* instruction fetches may be cached (the page's attributes still decide whether they are) */
+#define AARCH64_MMU_SCTLR_I 0x1000ull
 
 /*
  * RAM is normal memory. Peripherals are device memory so accesses stay in order and aren't merged or repeated,

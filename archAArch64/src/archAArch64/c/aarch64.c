@@ -71,6 +71,11 @@ void tgt_wait_for_interrupt(void)
 	asm volatile("wfi");
 }
 
+void tgt_code_loaded(void)
+{
+	asm volatile("dsb ish\n\tic iallu\n\tdsb ish\n\tisb" : : : "memory");
+}
+
 mem_t tgt_get_frame_pointer(void)
 {
 	mem_t frame_pointer;

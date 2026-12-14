@@ -19,6 +19,7 @@
 #include "console/print_out.h"
 #include "config.h"
 #include "board_support.h"
+#include "tgt.h"
 
 /* no PT_LOAD segment found: every segment the loader accepts is below the kernel address space */
 #define LOADER_NO_ADDRESS (~(mem_t)0)
@@ -278,6 +279,7 @@ return_t load_elf(
 				buffer,
 				load_size,
 				&proc);
+		tgt_code_loaded();
 		loader_free_parts(loader->pool, first_part);
 	}
 	else
