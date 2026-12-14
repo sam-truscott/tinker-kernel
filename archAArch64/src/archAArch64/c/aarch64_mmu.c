@@ -149,6 +149,7 @@ void aarch64_enable_mmu(tgt_pg_tbl_t * const table)
 	mem_t sctlr;
 	asm volatile("mrs %[sctlr], sctlr_el1" : [sctlr]"=r" (sctlr));
 	asm volatile(
+			"dsb sy\n\t"
 			"msr mair_el1, %[mair]\n\t"
 			"msr tcr_el1, %[tcr]\n\t"
 			"msr ttbr0_el1, %[ttbr0]\n\t"
@@ -169,8 +170,8 @@ void aarch64_enable_mmu(tgt_pg_tbl_t * const table)
 
 void aarch64_set_translation_table_base(tgt_pg_tbl_t * const table)
 {
-	/* the memory clobber makes the page table writes land before the switch */
-	asm volatile("msr ttbr0_el1, %[base]\n\tisb" : : [base]"r" ((mem_t)table) : "memory");
+	/* the walker only sees the page table writes once they are complete, so they must be before the switch */
+	asm volatile("dsb ishst\n\tmsr ttbr0_el1, %[base]\n\tisb" : : [base]"r" ((mem_t)table) : "memory");
 	aarch64_invalidate_all_tlbs();
 }
 

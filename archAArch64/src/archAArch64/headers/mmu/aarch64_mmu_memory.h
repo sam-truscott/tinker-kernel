@@ -70,15 +70,24 @@
 /*
  * TCR_EL1: a 39 bit address space for both halves, 4KB granules (TG1 is encoded differently from TG0) and 32 bit
  * physical addresses (IPS 0), which covers all the RAM and peripherals mapped so far. The table walks are
- * non-cacheable while the caches are off, so the page tables the CPU writes are what the walker reads.
+ * write-back cacheable and inner shareable, as the tables are ordinary RAM written through the data cache: the walker
+ * sees them without any cache maintenance, only a barrier after they are written.
  */
+#define AARCH64_MMU_TCR_WALK_WB 1ull /* IRGN and ORGN: write-back, read and write allocate */
 #define AARCH64_MMU_TCR_T0SZ (64ull - AARCH64_MMU_VA_BITS)
+#define AARCH64_MMU_TCR_IRGN0_WB (AARCH64_MMU_TCR_WALK_WB << 8)
+#define AARCH64_MMU_TCR_ORGN0_WB (AARCH64_MMU_TCR_WALK_WB << 10)
 #define AARCH64_MMU_TCR_SH0_INNER (AARCH64_MMU_SH_INNER << 12)
 #define AARCH64_MMU_TCR_T1SZ ((64ull - AARCH64_MMU_VA_BITS) << 16)
+#define AARCH64_MMU_TCR_IRGN1_WB (AARCH64_MMU_TCR_WALK_WB << 24)
+#define AARCH64_MMU_TCR_ORGN1_WB (AARCH64_MMU_TCR_WALK_WB << 26)
 #define AARCH64_MMU_TCR_SH1_INNER (AARCH64_MMU_SH_INNER << 28)
 #define AARCH64_MMU_TCR_TG1_4KB (2ull << 30)
+#define AARCH64_MMU_TCR_WALKS \
+	(AARCH64_MMU_TCR_IRGN0_WB | AARCH64_MMU_TCR_ORGN0_WB | AARCH64_MMU_TCR_SH0_INNER \
+	| AARCH64_MMU_TCR_IRGN1_WB | AARCH64_MMU_TCR_ORGN1_WB | AARCH64_MMU_TCR_SH1_INNER)
 #define AARCH64_MMU_TCR_EL1 \
-	(AARCH64_MMU_TCR_T0SZ | AARCH64_MMU_TCR_SH0_INNER | AARCH64_MMU_TCR_T1SZ | AARCH64_MMU_TCR_SH1_INNER | AARCH64_MMU_TCR_TG1_4KB)
+	(AARCH64_MMU_TCR_T0SZ | AARCH64_MMU_TCR_T1SZ | AARCH64_MMU_TCR_TG1_4KB | AARCH64_MMU_TCR_WALKS)
 
 #define AARCH64_MMU_SCTLR_M 0x1ull
 /* instruction fetches may be cached (the page's attributes still decide whether they are) */

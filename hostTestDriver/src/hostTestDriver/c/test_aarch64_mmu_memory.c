@@ -52,7 +52,10 @@ static void test_aarch64_mmu_registers(void)
 	kernel_assert("39 bit addresses in TTBR1", ((AARCH64_MMU_TCR_EL1 >> 16) & 0x3Full) == 25u);
 	kernel_assert("4KB granule for TTBR0", ((AARCH64_MMU_TCR_EL1 >> 14) & 0x3ull) == 0u);
 	kernel_assert("4KB granule for TTBR1", ((AARCH64_MMU_TCR_EL1 >> 30) & 0x3ull) == 2u);
-	kernel_assert("table walks aren't cached while the caches are off", (AARCH64_MMU_TCR_EL1 & 0xF00ull) == 0u);
+	kernel_assert("TTBR0 walks are write-back cacheable", ((AARCH64_MMU_TCR_EL1 >> 8) & 0xFull) == 0x5u);
+	kernel_assert("TTBR0 walks are inner shareable", ((AARCH64_MMU_TCR_EL1 >> 12) & 0x3ull) == AARCH64_MMU_SH_INNER);
+	kernel_assert("TTBR1 walks are write-back cacheable", ((AARCH64_MMU_TCR_EL1 >> 24) & 0xFull) == 0x5u);
+	kernel_assert("TTBR1 walks are inner shareable", ((AARCH64_MMU_TCR_EL1 >> 28) & 0x3ull) == AARCH64_MMU_SH_INNER);
 	kernel_assert("32 bit physical addresses", ((AARCH64_MMU_TCR_EL1 >> 32) & 0x7ull) == 0u);
 }
 
