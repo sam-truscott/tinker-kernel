@@ -20,6 +20,20 @@ uint8_t aarch64_get_exception_level(void)
 	return (uint8_t)(current_el >> 2);
 }
 
+mem_t aarch64_get_counter(void)
+{
+	mem_t count;
+	asm volatile("isb\n\tmrs %[count], cntpct_el0" : [count]"=r" (count) : : "memory");
+	return count;
+}
+
+mem_t aarch64_get_counter_frequency(void)
+{
+	mem_t frequency;
+	asm volatile("mrs %[frequency], cntfrq_el0" : [frequency]"=r" (frequency));
+	return frequency;
+}
+
 uint32_t aarch64_get_daif(void)
 {
 	mem_t daif;

@@ -190,6 +190,18 @@ static bool_t bsp_aarch64_selftest_handled(
 static void bsp_aarch64_selftest(void);
 #endif
 
+static void bsp_aarch64_print_counter(void)
+{
+	const mem_t frequency = aarch64_get_counter_frequency();
+	if (frequency == 0u)
+	{
+		printp_out("Counter: no frequency set\n");
+		return;
+	}
+	const mem_t count = aarch64_get_counter();
+	printp_out("Counter at entry: %P ticks at %P Hz, %d ms since it was reset\n", count, frequency, (int)((count * 1000u) / frequency));
+}
+
 void bsp_aarch64_initialise(
 		const mem_t uart_base,
 		const char * const board)
@@ -198,6 +210,7 @@ void bsp_aarch64_initialise(
 	early_uart_init((const uint8_t *)uart_base);
 	uart_address = uart_base;
 	printp_out("Tinker %s: %s, EL%d\n", KERNEL_VERSION, board, (int)aarch64_get_exception_level());
+	bsp_aarch64_print_counter();
 	ivt_initialise();
 	bsp_aarch64_enable_mmu(uart_base);
 	printp_out("MMU on, vectors at %P\n", (mem_t)TGT_VECTOR_PAGE_ADDRESS);
