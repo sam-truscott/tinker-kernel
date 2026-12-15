@@ -11,6 +11,7 @@ Tinker Kernel build environment
   qemu           /usr/bin/qemu-system-arm, /usr/bin/qemu-system-aarch64
   gradle         ./gradlew in the repo (or /usr/local/bin/gradle), GRADLE_USER_HOME=/opt/gradle
   java           /usr/bin/java (OpenJDK 21)
+  gh             /usr/bin/gh (GitHub CLI; run `gh auth login` or set GH_TOKEN)
 
   ./gradlew armRaspPi4DebugExecutable    Pi 4 kernel (AArch64) -> bspRaspberryPi/build/exe/armRaspPi4/debug/armRaspPi4
   ./gradlew armRaspPi2DebugExecutable    Pi 2 kernel -> bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2
