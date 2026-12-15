@@ -108,10 +108,10 @@ LABEL org.opencontainers.image.source=https://github.com/sam-truscott/tinker-ker
 # The -dev packages pull in the runtime libraries the cross gcc and gdb are linked against.
 # qemu-system-arm provides qemu-system-aarch64 as well. git needs openssh-client for ssh remotes,
 # gnupg for signed commits, less for its pager and an editor for commit messages (all of which
-# --no-install-recommends would otherwise leave out).
+# --no-install-recommends would otherwise leave out). gh is the GitHub CLI, for pull requests.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      build-essential ca-certificates git gnupg less libexpat1-dev libgmp-dev libisl-dev libmpc-dev \
+      build-essential ca-certificates gh git gnupg less libexpat1-dev libgmp-dev libisl-dev libmpc-dev \
       libmpfr-dev libreadline-dev nano openjdk-21-jdk-headless openssh-client procps qemu-system-arm \
       zlib1g-dev \
  && rm -rf /var/lib/apt/lists/*
@@ -145,7 +145,7 @@ RUN mkdir -p /opt/gradle/caches \
                 /opt/tinker/aarch64-elf/bin/aarch64-elf-gcc /opt/tinker/aarch64-elf/bin/aarch64-elf-gdb \
                 /opt/tinker/aarch64-elf/bin/aarch64-elf-ld /opt/tinker/aarch64-elf/aarch64-elf/lib/libc.a \
                 /opt/tinker/aarch64-elf/aarch64-elf/lib/libtinker.a /opt/tinker/aarch64-elf/aarch64-elf/lib/crt0.o \
-                /opt/tinker/aarch64-elf/aarch64-elf/include/stdio.h /usr/bin/qemu-system-aarch64 /usr/bin/git /usr/bin/ssh \
+                /opt/tinker/aarch64-elf/aarch64-elf/include/stdio.h /usr/bin/qemu-system-aarch64 /usr/bin/git /usr/bin/ssh /usr/bin/gh \
                 /usr/local/bin/gradle /usr/bin/java; do \
       test -e "$tool" || { echo "missing $tool"; exit 1; }; \
     done \
@@ -154,7 +154,8 @@ RUN mkdir -p /opt/gradle/caches \
  && aarch64-elf-gcc --version \
  && aarch64-elf-gdb --version \
  && qemu-system-arm --version \
- && qemu-system-aarch64 --version
+ && qemu-system-aarch64 --version \
+ && gh --version
 
 WORKDIR /work
 CMD ["bash"]
