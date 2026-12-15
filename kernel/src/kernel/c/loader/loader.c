@@ -76,6 +76,8 @@ static bool_t loader_segment_overlaps(
 		const Elf_Phdr * const segment,
 		const unsigned segment_index);
 
+static bool_t loader_segment_count_allowed(el_ctx * const ctx);
+
 static bool_t loader_segment_allowed(const mem_t vaddr, const mem_t size)
 {
 	return vaddr > bsp_get_usable_memory_end()
@@ -138,6 +140,12 @@ return_t load_elf(
 	if (EL_OK != status)
 	{
 		debug_print(ELF_LOADER, "Loader: Failed to init ELF context: %d\n", status);
+		return INVALID_ELF;
+	}
+
+	if (!loader_segment_count_allowed(&ctx))
+	{
+		debug_print(ELF_LOADER, "Loader: Rejecting ELF with more than %d segments\n", LOADER_MAX_SEGMENTS);
 		return INVALID_ELF;
 	}
 
@@ -291,6 +299,24 @@ return_t load_elf(
 		mem_free(loader->pool, buffer);
 	}
 	return ret;
+}
+
+/* the other loops walk every segment for each segment, so the count has to be bounded first */
+static bool_t loader_segment_count_allowed(el_ctx * const ctx)
+{
+	Elf_Phdr segment;
+	unsigned index = 0;
+	unsigned count = 0;
+	while (el_findphdr(ctx, &segment, PT_LOAD, &index) == EL_OK && index != (unsigned)-1)
+	{
+		count++;
+		if (count > LOADER_MAX_SEGMENTS)
+		{
+			return false;
+		}
+		index++;
+	}
+	return true;
 }
 
 /* the segment's flags plus those of every segment it shares the page with */

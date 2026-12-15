@@ -9,6 +9,7 @@
 
 #include "loader/test_loader.h"
 
+#include "config.h"
 #include "kernel_assert.h"
 #include "loader/loader.h"
 #include "process/process_list.h"
@@ -30,6 +31,9 @@
 #define TEST_ELF_SEGMENT_OFFSET 128u
 #define TEST_ELF_SEGMENT_SIZE 16u
 #define TEST_ELF_PAGE 4096u
+#define TEST_ELF_PHDR_OFFSET 64u
+#define TEST_ELF_PHDR_SIZE 56u
+#define TEST_ELF_MANY_SIZE (TEST_ELF_PHDR_OFFSET + (TEST_ELF_PHDR_SIZE * (LOADER_MAX_SEGMENTS + 1u)) + 16u)
 #define TEST_ELF_PRIORITY 2
 #define TEST_ELF_NAME_MAX 32
 #define TEST_SIZE (1024 * 128)
@@ -85,6 +89,16 @@ static void test_loader_refused(
 		const uint64_t memsz);
 
 static void test_loader_64(
+		proc_list_t * const list,
+		loader_t * const loader,
+		const process_t * const creator);
+
+static void test_loader_many_segments(
+		uint8_t * const image,
+		const uint32_t size,
+		const uint32_t count);
+
+static void test_loader_segment_limit(
 		proc_list_t * const list,
 		loader_t * const loader,
 		const process_t * const creator);
@@ -241,7 +255,53 @@ static void test_loader_64(
 	test_loader_put(aligned, 112, 0x8000000000000001ull, 8);
 	kernel_assert("a huge alignment should be refused",
 			load_elf(loader, creator, aligned, sizeof(aligned), "aligned", TEST_ELF_PRIORITY, 0) == INVALID_ELF);
+	test_loader_segment_limit(list, loader, creator);
 	host_usable_memory_end = 0;
+}
+
+/* the 64-bit image with count PT_LOAD headers, one page apart, none with file data */
+static void test_loader_many_segments(
+		uint8_t * const image,
+		const uint32_t size,
+		const uint32_t count)
+{
+	util_memset(image, 0, size);
+	test_loader_image(image, TEST_ELF_CLASS_64, TEST_ELF_MACHINE, TEST_ELF_VADDR, TEST_ELF_SEGMENT_SIZE);
+	test_loader_put(image, 56, count, 2);
+	for (uint32_t segment = 0 ; segment < count ; segment++)
+	{
+		const uint32_t header = TEST_ELF_PHDR_OFFSET + (segment * TEST_ELF_PHDR_SIZE);
+		const uint64_t vaddr = TEST_ELF_VADDR + ((uint64_t)segment * TEST_ELF_PAGE);
+		test_loader_put(image, header, 1, 4);
+		test_loader_put(image, header + 4, 5, 4);
+		test_loader_put(image, header + 8, size, 8);
+		test_loader_put(image, header + 16, vaddr, 8);
+		test_loader_put(image, header + 24, vaddr, 8);
+		test_loader_put(image, header + 32, 0, 8);
+		test_loader_put(image, header + 40, TEST_ELF_SEGMENT_SIZE, 8);
+		test_loader_put(image, header + 48, TEST_ELF_PAGE, 8);
+	}
+}
+
+static void test_loader_segment_limit(
+		proc_list_t * const list,
+		loader_t * const loader,
+		const process_t * const creator)
+{
+	uint8_t image[TEST_ELF_MANY_SIZE];
+	test_loader_many_segments(image, sizeof(image), LOADER_MAX_SEGMENTS);
+	kernel_assert("an executable with the most segments should load",
+			load_elf(loader, creator, image, sizeof(image), "elfmax", TEST_ELF_PRIORITY, 0) == NO_ERROR);
+	process_t * const process = test_loader_find(list, creator, "elfmax");
+	kernel_assert("the process with the most segments should be listed", process != NULL);
+	process_thread_exit(process, process_get_main_thread(process));
+	process_exit(process);
+	proc_delete_proc(list, process);
+
+	test_loader_many_segments(image, sizeof(image), LOADER_MAX_SEGMENTS + 1);
+	kernel_assert("an executable with too many segments should be refused",
+			load_elf(loader, creator, image, sizeof(image), "elftoo", TEST_ELF_PRIORITY, 0) == INVALID_ELF);
+	kernel_assert("a refused executable should not be listed", test_loader_find(list, creator, "elftoo") == NULL);
 }
 
 #endif

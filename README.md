@@ -424,7 +424,7 @@ These are the things I need to address in a rough order:
 * Kernel: Syscalls cast priorities to 8 bits (`priority_t`) before the ceiling check, so an out-of-range value silently becomes a different priority instead of `PARAMETERS_OUT_OF_RANGE`
 * Kernel: The unwind paths added for allocation failures (`process_create`, `thread_create`, `arm_map_memory`) are mostly untested; only a few host tests force a failure
 * BSP: `bsp_pi.c` and `bsp_pi2.c` are largely duplicated - share the common parts
-* Loader: `loader_segment_overlaps` compares every `PT_LOAD` header with every other, reading each from the ELF, and the header count is only bounded by the file size - cap it (e.g. `LOADER_MAX_SEGMENTS`) before the loop if an untrusted ELF can reach `load_elf`
+* Loader: `loader_segment_overlaps` and `loader_page_flags` compare every `PT_LOAD` header with every other, reading each from the ELF. Done: `load_elf` counts the `PT_LOAD` headers first and refuses an ELF with more than `LOADER_MAX_SEGMENTS` (16, `config.h`), so those loops are bounded; covered by `test_loader_segment_limit` (host only). The counting pass and `el_init` still walk every program header, which is linear in the 16-bit `e_phnum`
 * Loader: a zero-size `PT_LOAD` segment still produces a zero-size part - check `mem_sec_create` and the MMU accept it, or skip it
 * Loader: `loader_page_flags` ends its loop on an `(unsigned)-1` sentinel from `el_findphdr` rather than a count
 * Arch: `arm_map_memory` doesn't reject a range that runs past 4GB, so the 32-bit address casts wrap onto low addresses (the rollback wraps the same way)

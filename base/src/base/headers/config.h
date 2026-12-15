@@ -165,6 +165,11 @@
 #define MAX_NAMED_OBJECTS_PER_PROCESS 64
 
 /**
+ * The maximum number of PT_LOAD segments the loader accepts in an ELF
+ */
+#define LOADER_MAX_SEGMENTS 16
+
+/**
  * The stack size for timers TODO replace with argument?
  */
 #define TIMER_STACK_SIZE 1024
