@@ -2,8 +2,8 @@
 # Installs the parts of an LLVM release tarball (LLVM-<version>-Linux-<arch>.tar.zst) that Tinker uses:
 # clang (with its resource directory: headers and the host's sanitizer runtimes), lld, the binutils
 # replacements and clangd (for editors). The rest of the release (flang, mlir, lldb, the static
-# libraries, ...) is most of its 11GB and is never extracted. The bare-metal runtimes are built afterwards (install-compiler-rt.sh,
-# newlib/install-newlib-llvm.sh).
+# libraries, ...) is most of its 11GB and is never extracted. The bare-metal runtimes are built
+# afterwards (install-compiler-rt.sh, newlib/install-newlib.sh).
 #
 # usage: install-llvm.sh <release tarball> <install dir>
 set -euo pipefail

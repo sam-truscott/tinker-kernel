@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks the LLVM toolchain image (Dockerfile.llvm) works before it's published: for each runtime variant,
+# Checks the toolchain image (Dockerfile) works before it's published: for each runtime variant,
 # with the flags the Tinker builds use, clang selects the variant, links compiler-rt's builtins into a
 # freestanding program and newlib into a hosted one, and the soft-float variants contain no FP/SIMD
 # instruction while the hard-float one uses VFP registers for arguments. Then host clang with the
@@ -95,8 +95,8 @@ for test_case in "${cases[@]}"; do
 		clang "${flag_list[@]}" -Os -nostartfiles -Wl,-e,main "$work/newlib.c" "$work/stubs.c" -o "$work/newlib.elf"
 		checked+=("$work/newlib.elf")
 	else
-		# the general-registers-only AArch64 builds have aarch64's newlib (FP/SIMD) on their path, as gcc's single
-		# AArch64 multilib does: it links, but isn't free of FP/SIMD
+		# the general-registers-only AArch64 builds have aarch64's newlib (FP/SIMD) on their path: it links, but
+		# isn't free of FP/SIMD
 		clang "${flag_list[@]}" -Os -nostartfiles -Wl,-e,main -DNO_FLOAT "$work/newlib.c" "$work/stubs.c" -o "$work/newlib.elf"
 	fi
 	llvm-size "$work/newlib.elf" | tail -1

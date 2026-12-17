@@ -1,37 +1,25 @@
 name: Toolchain image
 
-# Builds the toolchain images natively for amd64 and arm64 (emulating the gcc build would take far too
-# long), then publishes one multi-arch tag of each to GHCR from master: the gcc toolchain (Dockerfile) as
-# :latest, which CI uses, and the LLVM toolchain that is to replace it (Dockerfile.llvm) as :llvm. PRs
-# that touch a toolchain only build them, to check they still build.
+# Builds the toolchain image (Dockerfile: LLVM) natively for amd64 and arm64, then publishes one multi-arch image
+# to GHCR from master, tagged :latest and :llvm (which CI uses). PRs that touch the toolchain only build it, to
+# check it still builds.
 on:
   workflow_dispatch:
   push:
     branches: [master]
     paths: &toolchain-paths
       - Dockerfile
-      - Dockerfile.llvm
       - .dockerignore
       - docker/**
       - .github/workflows/toolchain-image.yml
-      - binutils/build.gradle
-      - gcc/build.gradle
-      - newlib/build.gradle
-      - newlib/install-newlib-llvm.sh
+      - newlib/**
       - llvmToolchain/**
       - scripts/fpu-instructions.awk
       - scripts/fpu-instructions-aarch64.awk
-      - libtinker/**
-      - kernel/build.gradle
-      - libelf/build.gradle
-      - gdb/build.gradle
       - gradle/wrapper/**
-      - settings.gradle
-      - build.gradle
-      - api/**
-      - base/**
-      - archArm/**
-      - archAArch64/**
+      - gradle/downloader.gradle
+      - gradle/toolchain-root.gradle
+      - gradle.properties
   pull_request:
     paths: *toolchain-paths
 
@@ -48,19 +36,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        toolchain: [gcc, llvm]
-        platform: [linux/amd64, linux/arm64]
         include:
           - platform: linux/amd64
             runner: ubuntu-24.04
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
-          - toolchain: gcc
-            dockerfile: Dockerfile
-            cache: buildcache
-          - toolchain: llvm
-            dockerfile: Dockerfile.llvm
-            cache: buildcache-llvm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
     permissions:
@@ -83,10 +63,10 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ${{ matrix.dockerfile }}
+          file: Dockerfile
           platforms: ${{ matrix.platform }}
-          cache-from: type=registry,ref=${{ env.IMAGE }}:${{ matrix.cache }}-${{ matrix.runner }}
-          cache-to: ${{ env.PUSH == 'true' && format('type=registry,ref={0}:{1}-{2},mode=max', env.IMAGE, matrix.cache, matrix.runner) || '' }}
+          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache-llvm-${{ matrix.runner }}
+          cache-to: ${{ env.PUSH == 'true' && format('type=registry,ref={0}:buildcache-llvm-{1},mode=max', env.IMAGE, matrix.runner) || '' }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=${{ env.PUSH }}
 
       - name: Export digest
@@ -99,7 +79,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: env.PUSH == 'true'
         with:
-          name: digests-${{ matrix.toolchain }}-${{ matrix.runner }}
+          name: digests-${{ matrix.runner }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
           retention-days: 1
@@ -107,18 +87,6 @@ jobs:
   merge:
     if: github.event_name != 'pull_request'
     needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - toolchain: gcc
-            tag: latest
-            sha-prefix: sha-
-            description: Tinker Kernel arm-eabi and aarch64-elf toolchains, JDK and QEMU
-          - toolchain: llvm
-            tag: llvm
-            sha-prefix: llvm-sha-
-            description: Tinker Kernel LLVM toolchain (clang, lld, compiler-rt, newlib), JDK and QEMU
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -127,7 +95,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: ${{ runner.temp }}/digests
-          pattern: digests-${{ matrix.toolchain }}-*
+          pattern: digests-*
           merge-multiple: true
 
       - uses: docker/setup-buildx-action@v3
@@ -143,8 +111,9 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=raw,value=${{ matrix.tag }},enable={{is_default_branch}}
-            type=sha,prefix=${{ matrix.sha-prefix }}
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=llvm,enable={{is_default_branch}}
+            type=sha,prefix=llvm-sha-
 
       - name: Publish multi-arch tags
         working-directory: ${{ runner.temp }}/digests
@@ -152,6 +121,6 @@ jobs:
           docker buildx imagetools create \
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
             --annotation "index:org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
-            --annotation "index:org.opencontainers.image.description=${{ matrix.description }}" \
+            --annotation "index:org.opencontainers.image.description=Tinker Kernel toolchain (LLVM: clang, lld, compiler-rt, newlib), JDK and QEMU" \
             $(printf '${{ env.IMAGE }}@sha256:%s ' *)
           docker buildx imagetools inspect "${{ env.IMAGE }}:${{ steps.meta.outputs.version }}"

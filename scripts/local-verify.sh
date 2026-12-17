@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Local equivalent of .github/workflows/build.yml: builds the kernels and apps, runs the host unit tests,
 # packages kernel.img and boots every kernel in QEMU. Keep it in step with build.yml (same apps, same patterns).
-# Run from a login shell so the cross-compilers are on PATH:  wsl -d Debian -- bash -lc 'cd ~/git/tinker-kernel-fp && scripts/local-verify.sh'
+# Run in the toolchain image, from the checkout:  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/work \
+#   ghcr.io/sam-truscott/tinker-kernel-toolchain:llvm bash -lc scripts/local-verify.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

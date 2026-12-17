@@ -1,5 +1,5 @@
-apply plugin: 'assembler'
 apply plugin: 'c'
+apply from: rootProject.file('gradle/downloader.gradle')
 
 task downloadNewlib(type: Downloader) {
     sourceUrl = 'https://sourceware.org/pub/newlib/newlib-4.6.0.20260123.tar.gz'
@@ -14,144 +14,25 @@ task untarNewlib (type: Copy) {
 
 untarNewlib.dependsOn downloadNewlib
 
-/* -------------------------------- arm-eabi --------------------------- */
-
-task setupNewlibArm (type: BuildSetup) {
-    root = getProjectDir().getAbsolutePath()
-    target = 'arm-eabi'
-}
-
-setupNewlibArm.dependsOn untarNewlib
-
-task configureNewlibArm (type:Exec) {
-  workingDir getProjectDir().getAbsolutePath() + "//build-arm-eabi"
-  commandLine 'bash',
-    '-c',
-    'rm -rf *;\
-    CFLAGS_FOR_TARGET=\'-Os\' ../src/newlib-4.6.0.20260123/configure --prefix=' + rootProject.ext.toolchainRoot + '/arm-eabi --target=arm-eabi --enable-multilib --disable-newlib-atexit-dynamic-alloc --disable-werror --disable-newlib-supplied-syscalls --disable-libgloss'
-}
-
-configureNewlibArm.dependsOn setupNewlibArm
-
-task makeNewlibArm (type:Exec) {
-    workingDir getProjectDir().getAbsolutePath() + "//build-arm-eabi"
-    commandLine 'bash',
-        '-c',
-        'CFLAGS_FOR_TARGET=\'-Os\' ' + project.getProperties().get("MAKE") + ' -' + project.getProperties().get("CONBUILDS")
-}
-
-makeNewlibArm.dependsOn configureNewlibArm
-
-task makeInstallNewlibArm (type:Exec) {
-    workingDir getProjectDir().getAbsolutePath() + "//build-arm-eabi"
-    commandLine 'bash',
-        '-c',
-        'make install'
-}
-
-makeInstallNewlibArm.dependsOn makeNewlibArm
-
-/* -------------------------------- aarch64-elf --------------------------- */
-
-task setupNewlibAArch64 (type: BuildSetup) {
-    root = getProjectDir().getAbsolutePath()
-    target = 'aarch64-elf'
-}
-
-setupNewlibAArch64.dependsOn untarNewlib
-
-task configureNewlibAArch64 (type:Exec) {
-  workingDir getProjectDir().getAbsolutePath() + "//build-aarch64-elf"
-  commandLine 'bash',
-    '-c',
-    'rm -rf *;\
-    CFLAGS_FOR_TARGET=\'-Os\' ../src/newlib-4.6.0.20260123/configure --prefix=' + rootProject.ext.toolchainRoot + '/aarch64-elf --target=aarch64-elf --disable-multilib --disable-newlib-atexit-dynamic-alloc --disable-werror --disable-newlib-supplied-syscalls --disable-libgloss'
-}
-
-configureNewlibAArch64.dependsOn setupNewlibAArch64
-
-task makeNewlibAArch64 (type:Exec) {
-    workingDir getProjectDir().getAbsolutePath() + "//build-aarch64-elf"
-    commandLine 'bash',
-        '-c',
-        'CFLAGS_FOR_TARGET=\'-Os\' ' + project.getProperties().get("MAKE") + ' -' + project.getProperties().get("CONBUILDS")
-}
-
-makeNewlibAArch64.dependsOn configureNewlibAArch64
-
-task makeInstallNewlibAArch64 (type:Exec) {
-    workingDir getProjectDir().getAbsolutePath() + "//build-aarch64-elf"
-    commandLine 'bash',
-        '-c',
-        'make install'
-}
-
-makeInstallNewlibAArch64.dependsOn makeNewlibAArch64
-
-/* -------------------------------- llvm --------------------------- */
-
 /* newlib for each runtime variant of the LLVM toolchain (llvmToolchain/variants.sh), built with its clang: run
    after llvmToolchain's installLlvm and makeInstallCompilerRt */
-task makeInstallNewlibLlvm (type:Exec) {
+task makeInstallNewlib (type:Exec) {
     workingDir getProjectDir().getAbsolutePath()
     commandLine 'bash',
-        'install-newlib-llvm.sh',
+        'install-newlib.sh',
         'src/newlib-4.6.0.20260123',
         'build-llvm',
         rootProject.ext.toolchainRoot + '/llvm',
         project.getProperties().get("CONBUILDS")
 }
 
-makeInstallNewlibLlvm.dependsOn untarNewlib
-
-/* -------------------------------- clean --------------------------- */
+makeInstallNewlib.dependsOn untarNewlib
 
 task cleanNewLib(type:Exec) {
 	commandLine 'bash',
 		'-c',
-		'rm -rf build-arm-eabi;\
-		 rm -rf build-aarch64-elf;\
-		 rm -rf build-llvm;\
-		 rm -rf src//newlib-*;\
-         rm -rf *.tar.gz'
+		'rm -rf build-llvm src/newlib-* *.tar.gz'
 }
 
 cleanNewLib.outputs.upToDateWhen {false}
 clean.finalizedBy(cleanNewLib)
-
-// Downloads sourceUrl and checks it against the release's published SHA-512 (its sha512.sum)
-class Downloader extends DefaultTask {
-    @Input
-    String sourceUrl
-
-    @Input
-    String sha512
-
-    @OutputFile
-    File target
-
-    @TaskAction
-    void download() {
-        ant.get(src: sourceUrl, dest: target)
-        def digest = java.security.MessageDigest.getInstance('SHA-512')
-        target.eachByte(65536) { buffer, length -> digest.update(buffer, 0, length) }
-        def actual = digest.digest().encodeHex().toString()
-        if (actual != sha512.toLowerCase()) {
-            target.delete()
-            throw new GradleException("${target.name} doesn't match its published SHA-512: expected ${sha512}, got ${actual}")
-        }
-    }
-}
-
-class BuildSetup extends DefaultTask {
-    @Input
-    String root
-    @Input
-    String target
-
-    @TaskAction
-    void setup() {
-        java.io.File path = new File(root + "//build-" + target)
-        path.mkdirs();
-    }
-}

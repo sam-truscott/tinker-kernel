@@ -22,7 +22,7 @@ jobs:
     name: Build and boot in QEMU
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    container: ghcr.io/sam-truscott/tinker-kernel-toolchain:latest
+    container: ghcr.io/sam-truscott/tinker-kernel-toolchain:llvm
     defaults:
       run:
         shell: bash
@@ -73,7 +73,8 @@ jobs:
       - name: Host unit tests
         run: |
           ./gradlew --no-daemon hostTestDriverDebugExecutable
-          # A failed assert panics, which aborts on the host (non-zero exit); the timeout only guards against a test that hangs
+          # A failed assert panics, which aborts on the host (non-zero exit), as does a sanitizer (ASan, UBSan) finding; the
+          # timeout only guards against a test that hangs
           timeout 300 hostTestDriver/build/exe/hostTestDriver/debug/hostTestDriver 2>&1 | tee host-tests.log
           if grep -qE "ASSERT FAILED|KERNEL PANIC" host-tests.log; then
             echo "::error::Host unit tests failed"
@@ -93,12 +94,12 @@ jobs:
             elfFpExitTestDebugExecutable elfFpExitNeonTestDebugExecutable
 
       # The AArch64 apps (hello world, newlib, memory permissions, FP/SIMD) in debug and release. The script installs the AArch64
-      # runtime (libtinker, crt0) into the image first, as the image only has it once it has been rebuilt with it
+      # runtime (libtinker, crt0) into the image first, as the image has none
       - name: Build AArch64 apps
         run: GRADLE_ARGS=--no-daemon scripts/build-aarch64-apps.sh
 
       # The Pi 1 newlib app is software floating point (no VFP/NEON instruction anywhere), the Pi 2 one uses the FPU with the
-      # hard-float ABI and the hard-float multilib of newlib, libtinker and libgcc
+      # hard-float ABI and the armv7a_hard_neon runtime variant (newlib, libtinker, compiler-rt's builtins)
       - name: Newlib app floating point
         run: |
           scripts/check-app-float.sh soft "$NEWLIB_SOFT_APP"
@@ -159,7 +160,7 @@ jobs:
                 'fp-trap-test: passed d0-d31' 'fp-trap-test: timer preemption passed d0-d31'
                 'fp-trap-test: process early passed d0-d31' 'fp-trap-test: process late passed d0-d31')
             fi
-            java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
+            java -jar "$UTIL_BUILDER" kernel.img llvm small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
             BOOT_FAIL_REGEX=$fail scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
               ': hello world$' 'hello world from newlib' 'malloc test passed' "$newlib_fp_line" \
               'nx-test: shared page ok' \
@@ -181,7 +182,7 @@ jobs:
               app=$FP_EXIT_NEON_APP
               registers=d0-d31
             fi
-            java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "$app"
+            java -jar "$UTIL_BUILDER" kernel.img llvm small "bspRaspberryPi/build/exe/$kernel" "$app"
             BOOT_FAIL_REGEX='FAILED' scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
               "fp-trap-test: thread exit while owner passed $registers"
             echo "::endgroup::"

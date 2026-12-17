@@ -1,13 +1,14 @@
-Tinker Kernel build environment
--------------------------------
-  arm-eabi-gcc   /opt/tinker/arm-eabi/bin/arm-eabi-gcc
-  arm-eabi-gdb   /opt/tinker/arm-eabi/bin/arm-eabi-gdb
-  binutils       /opt/tinker/arm-eabi/bin/arm-eabi-{as,ld,ar,objdump,objcopy,nm,readelf}
-  newlib         /opt/tinker/arm-eabi/arm-eabi/lib/libc.a (soft-float; the other multilibs, e.g. thumb/v7-a+simd/hard, are in
-                 subdirectories of lib), /opt/tinker/arm-eabi/arm-eabi/include
-  aarch64-elf    /opt/tinker/aarch64-elf/bin/aarch64-elf-{gcc,gdb,as,ld,ar,objdump,objcopy,nm,readelf}; newlib in
-                 /opt/tinker/aarch64-elf/aarch64-elf/{lib,include} (a single lp64 multilib) with the Tinker runtime beside libc.a
-                 (libtinker.a, crt0.o)
+Tinker Kernel build environment (LLVM)
+--------------------------------------
+  clang/lld      /opt/tinker/llvm/bin/{clang,ld.lld} (LLVM 23.1.8): clang --target=arm-none-eabi or --target=aarch64-none-elf,
+                 linking with lld (/opt/tinker/llvm/bin/<triple>.cfg); clang is the host compiler too, with the sanitizers
+  clangd         /opt/tinker/llvm/bin/clangd (reads compile_commands.json: ./gradlew compileCommands)
+  binutils       /opt/tinker/llvm/bin/llvm-{ar,ranlib,nm,objcopy,objdump,readelf,size,strip,addr2line}
+  runtimes       /opt/tinker/llvm/lib/clang-runtimes/<variant>/{include,lib}: compiler-rt builtins (libclang_rt.builtins.a)
+                 and newlib, per variant: arm-none-eabi/{armv6_soft,armv7a_soft,armv7a_hard_neon},
+                 aarch64-none-elf/{aarch64,aarch64_nofp}. clang picks them from the compiler flags (multilib.yaml there);
+                 clang <flags> -print-multi-directory shows which
+  gdb            /usr/bin/gdb-multiarch (ARM and AArch64)
   qemu           /usr/bin/qemu-system-arm, /usr/bin/qemu-system-aarch64
   gradle         ./gradlew in the repo (or /usr/local/bin/gradle), GRADLE_USER_HOME=/opt/gradle
   java           /usr/bin/java (OpenJDK 21)
@@ -15,11 +16,11 @@ Tinker Kernel build environment
 
   ./gradlew armRaspPi4DebugExecutable    Pi 4 kernel (AArch64) -> bspRaspberryPi/build/exe/armRaspPi4/debug/armRaspPi4
   ./gradlew armRaspPi2DebugExecutable    Pi 2 kernel -> bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2
-  ./gradlew installTinkerArm             reinstall libtinker.a/crt0.o (soft-float and hard-float) after changing the Tinker API
-  ./gradlew installTinkerAArch64         the same for aarch64-elf (one copy, no multilibs)
-  The Pi 4 kernel runs from a packaged image (it reads an application table after its text; the README Quickstart packages it with the
-  AArch64 apps): java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel8.img aarch64-elf small <kernel ELF> [app ELFs]
+  ./gradlew installTinkerArm             reinstall libtinker.a/crt0.o into armv6_soft and armv7a_hard_neon after changing the API
+  ./gradlew installTinkerAArch64         the same for the aarch64 variant
+  ./gradlew compileCommands              compile_commands.json for clangd, from the last AArch64 debug build
+  The Pi 4 kernel runs from a packaged image (it reads an application table after its text; the README Quickstart packages it
+  with the AArch64 apps): java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel8.img llvm small <kernel ELF> [app ELFs]
   qemu-system-aarch64 -machine raspi4b -kernel kernel8.img -serial stdio -display none -no-reboot
-  qemu-system-arm -machine raspi2b -kernel bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 -serial stdio -display none -no-reboot
 
   This message: cat /opt/tinker/README
