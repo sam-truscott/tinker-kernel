@@ -1,4 +1,4 @@
-# Picks the runtime variants (llvm/variants.sh) under lib/clang-runtimes from a program's compiler
+# Picks the runtime variants (llvmToolchain/variants.sh) under lib/clang-runtimes from a program's compiler
 # flags, the way gcc picks a multilib: see https://clang.llvm.org/docs/Multilib.html.
 # clang -print-multi-flags-experimental <flags> shows the flags matched against, and
 # clang -print-multi-directory <flags> the variant selected. Every matching variant is used, the
