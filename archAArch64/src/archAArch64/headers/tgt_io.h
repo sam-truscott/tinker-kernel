@@ -19,14 +19,14 @@
 	static inline void out_##N(T * const addr, T value) \
 	{ \
 		*((volatile T *)(addr)) = value; \
-		asm volatile ("dmb sy" : : : "memory"); \
+		__asm__ volatile ("dmb sy" : : : "memory"); \
 	}
 
 #define in_(N,T) \
 	static inline T in_##N(const T * const addr) __attribute__((always_inline));\
 	static inline T in_##N(const T * const addr) \
 	{ \
-		asm volatile ("dmb sy" : : : "memory"); \
+		__asm__ volatile ("dmb sy" : : : "memory"); \
 		return *((const volatile T*)(addr)); \
 	}
 

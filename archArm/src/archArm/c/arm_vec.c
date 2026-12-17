@@ -19,49 +19,49 @@
  */
 
 #define SWITCH_TO_SYSTEM_MODE \
-	asm volatile("mrs r0, cpsr"); \
-	asm volatile("mov r2, r0"); \
-	asm volatile("mov r1, #0xFFFFFF80"); \
-	asm volatile("and r0, r0, r1"); \
-	asm volatile("mov r1, #0xDF"); \
-	asm volatile("orr r0, r0, r1"); \
-	asm volatile("msr cpsr, r0");
+	__asm__ volatile("mrs r0, cpsr"); \
+	__asm__ volatile("mov r2, r0"); \
+	__asm__ volatile("mov r1, #0xFFFFFF80"); \
+	__asm__ volatile("and r0, r0, r1"); \
+	__asm__ volatile("mov r1, #0xDF"); \
+	__asm__ volatile("orr r0, r0, r1"); \
+	__asm__ volatile("msr cpsr, r0");
 
 #define SWITCH_BACK \
-	asm volatile("msr cpsr, r2");
+	__asm__ volatile("msr cpsr, r2");
 
 /* the kernel is not pre-emptible: keep FIQ masked, as the first instruction of every stub */
 #define EXCEPTION_MASK_FIQ \
-	asm volatile("cpsid f");
+	__asm__ volatile("cpsid f");
 
 #define EXCEPTION_START_COMMON \
-	asm volatile("stmfd sp!,{r0-r12,lr}");				/* store all the registers */ \
-	asm volatile("mrs r0, spsr"); 						/* get the spsr */ \
-	asm volatile("push {r0}"); 							/* store the spsr */ \
+	__asm__ volatile("stmfd sp!,{r0-r12,lr}");				/* store all the registers */ \
+	__asm__ volatile("mrs r0, spsr"); 						/* get the spsr */ \
+	__asm__ volatile("push {r0}"); 							/* store the spsr */ \
 	SWITCH_TO_SYSTEM_MODE								/* switch to system mode so we can get r13(sp), r14(lr) */ \
-	asm volatile("mov r3, sp"); \
-	asm volatile("mov r4, lr"); \
+	__asm__ volatile("mov r3, sp"); \
+	__asm__ volatile("mov r4, lr"); \
 	SWITCH_BACK \
-	asm volatile("push {r3, r4}");						/* store sp, lr */ \
-	asm volatile("mov r1, sp");\
+	__asm__ volatile("push {r3, r4}");						/* store sp, lr */ \
+	__asm__ volatile("mov r1, sp");\
 	register uint32_t context asm ("r1");
 
 
 #define EXCEPTION_START_VECTOR \
 	EXCEPTION_MASK_FIQ \
-	asm volatile("sub lr, lr, #4"); 					/* update return addr */ \
+	__asm__ volatile("sub lr, lr, #4"); 					/* update return addr */ \
 	EXCEPTION_START_COMMON
 
 #define EXCEPTION_END \
-	asm volatile("nop"); \
-	asm volatile("pop {r3, r4}"); \
+	__asm__ volatile("nop"); \
+	__asm__ volatile("pop {r3, r4}"); \
 	SWITCH_TO_SYSTEM_MODE \
-	asm volatile("mov sp, r3");							/* get the sp and pc back */ \
-	asm volatile("mov lr, r4");	\
+	__asm__ volatile("mov sp, r3");							/* get the sp and pc back */ \
+	__asm__ volatile("mov lr, r4");	\
 	SWITCH_BACK \
-	asm volatile("pop {r0}");							/* get the spsr back */ \
-	asm volatile("msr SPSR_cxsf, r0");					/* restore spsr */ \
-	asm volatile("ldm sp!, {r0-r12,pc}^");				/* return! */
+	__asm__ volatile("pop {r0}");							/* get the spsr back */ \
+	__asm__ volatile("msr SPSR_cxsf, r0");					/* restore spsr */ \
+	__asm__ volatile("ldm sp!, {r0-r12,pc}^");				/* return! */
 
 static arm_vec_handler_t * vector_table[8];
 
@@ -187,7 +187,7 @@ mem_t tgt_get_vector_page(void)
 void arm_vec_use_high_vectors(void)
 {
 	uint32_t sctlr;
-	asm volatile("mrc p15, 0, %[r], c1, c0, 0" : [r]"=r" (sctlr));
+	__asm__ volatile("mrc p15, 0, %[r], c1, c0, 0" : [r]"=r" (sctlr));
 	sctlr |= ARM_SCTLR_HIGH_VECTORS;
-	asm volatile("mcr p15, 0, %[r], c1, c0, 0" :: [r]"r" (sctlr) : "memory");
+	__asm__ volatile("mcr p15, 0, %[r], c1, c0, 0" :: [r]"r" (sctlr) : "memory");
 }

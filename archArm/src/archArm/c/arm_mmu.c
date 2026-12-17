@@ -133,12 +133,12 @@ static bool_t arm_lvl1_has_execute(const uint32_t lvl1);
 
 static inline void arm_set_cp15_c1(const uint32_t sctlr)
 {
-	asm volatile("mcr p15, 0, %[sctlr], c1, c0, 0" :: [sctlr]"r" (sctlr) : "memory");
+	__asm__ volatile("mcr p15, 0, %[sctlr], c1, c0, 0" :: [sctlr]"r" (sctlr) : "memory");
 }
 
 static inline void arm_set_translation_control(const uint32_t ctl)
 {
-	asm volatile("mcr p15, 0, %[ctl], c2, c0, 2" :: [ctl]"r" (ctl) : "memory");
+	__asm__ volatile("mcr p15, 0, %[ctl], c2, c0, 2" :: [ctl]"r" (ctl) : "memory");
 }
 
 static bool_t arm_lvl1_in_use(const uint32_t lvl1);
@@ -722,7 +722,7 @@ static return_t arm_unmap_range(
 void arm_invalidate_all_tlbs(void)
 {
 	const uint32_t zero = 0;
-	asm volatile(
+	__asm__ volatile(
 			"mcr p15, 0, %[zero], c8, c5, 0\n\t"	/* instruction */
 			"mcr p15, 0, %[zero], c8, c6, 0\n\t"	/* data */
 			"mcr p15, 0, %[zero], c8, c7, 0"		/* unified */
@@ -743,47 +743,47 @@ void arm_enable_mmu(const bool_t cache)
 
 void arm_set_domain_access_register(const uint32_t dar)
 {
-	asm volatile("mcr p15, 0, %[dar], c3, c0, 0" :: [dar]"r" (dar) : "memory");
+	__asm__ volatile("mcr p15, 0, %[dar], c3, c0, 0" :: [dar]"r" (dar) : "memory");
 }
 
 void arm_set_translation_table_base(tgt_pg_tbl_t * const base)
 {
 	/* the memory clobber makes the page table writes land before the switch */
-	asm volatile("mcr p15, 0, %[base], c2, c0, 0" :: [base]"r" (base) : "memory");
+	__asm__ volatile("mcr p15, 0, %[base], c2, c0, 0" :: [base]"r" (base) : "memory");
 	arm_set_translation_control(0);
 }
 
 tgt_pg_tbl_t * arm_get_translation_table_base(void)
 {
 	uint32_t ttbr;
-	asm volatile("mrc p15, 0, %[ttbr], c2, c0, 0" : [ttbr]"=r" (ttbr));
+	__asm__ volatile("mrc p15, 0, %[ttbr], c2, c0, 0" : [ttbr]"=r" (ttbr));
 	return (tgt_pg_tbl_t*)(ttbr & ARM_TTBR_BASE_MASK);
 }
 
 uint32_t arm_get_cp15_c1(void)
 {
 	uint32_t r;
-	asm volatile("mrc p15, 0, %[ps], c1, c0, 0" : [ps]"=r" (r));
+	__asm__ volatile("mrc p15, 0, %[ps], c1, c0, 0" : [ps]"=r" (r));
 	return r;
 }
 
 uint32_t arm_get_data_fault_address(void)
 {
 	uint32_t r;
-	asm volatile("mrc p15, 0, %[far], c6, c0, 0" : [far]"=r" (r));
+	__asm__ volatile("mrc p15, 0, %[far], c6, c0, 0" : [far]"=r" (r));
 	return r;
 }
 
 uint32_t arm_get_data_fault_status(void)
 {
 	uint32_t r;
-	asm volatile("mrc p15, 0, %[fsr], c5, c0, 0" : [fsr]"=r" (r));
+	__asm__ volatile("mrc p15, 0, %[fsr], c5, c0, 0" : [fsr]"=r" (r));
 	return r;
 }
 
 uint32_t arm_get_instruction_fault_status(void)
 {
 	uint32_t status;
-	asm volatile("mrc p15, 0, %[fsr], c5, c0, 1" : [fsr]"=r" (status));
+	__asm__ volatile("mrc p15, 0, %[fsr], c5, c0, 1" : [fsr]"=r" (status));
 	return status;
 }

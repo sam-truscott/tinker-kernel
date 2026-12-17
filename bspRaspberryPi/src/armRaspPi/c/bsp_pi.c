@@ -433,6 +433,6 @@ void tgt_code_loaded(
 
 void tgt_wait_for_interrupt(void)
 {
-	asm volatile("MOV r0, #0");
-	asm volatile("MCR p15, 0, r0, c7, c0, 4");
+	__asm__ volatile("MOV r0, #0");
+	__asm__ volatile("MCR p15, 0, r0, c7, c0, 4");
 }

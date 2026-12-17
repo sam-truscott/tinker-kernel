@@ -21,66 +21,66 @@
 static mem_t aarch64_get_cache_type(void)
 {
 	mem_t ctr;
-	asm volatile("mrs %[ctr], ctr_el0" : [ctr]"=r" (ctr));
+	__asm__ volatile("mrs %[ctr], ctr_el0" : [ctr]"=r" (ctr));
 	return ctr;
 }
 
 uint8_t aarch64_get_exception_level(void)
 {
 	mem_t current_el;
-	asm volatile("mrs %[el], CurrentEL" : [el]"=r" (current_el));
+	__asm__ volatile("mrs %[el], CurrentEL" : [el]"=r" (current_el));
 	return (uint8_t)(current_el >> 2);
 }
 
 mem_t aarch64_get_counter(void)
 {
 	mem_t count;
-	asm volatile("isb\n\tmrs %[count], cntpct_el0" : [count]"=r" (count) : : "memory");
+	__asm__ volatile("isb\n\tmrs %[count], cntpct_el0" : [count]"=r" (count) : : "memory");
 	return count;
 }
 
 mem_t aarch64_get_counter_frequency(void)
 {
 	mem_t frequency;
-	asm volatile("mrs %[frequency], cntfrq_el0" : [frequency]"=r" (frequency));
+	__asm__ volatile("mrs %[frequency], cntfrq_el0" : [frequency]"=r" (frequency));
 	return frequency;
 }
 
 uint32_t aarch64_get_daif(void)
 {
 	mem_t daif;
-	asm volatile("mrs %[daif], daif" : [daif]"=r" (daif));
+	__asm__ volatile("mrs %[daif], daif" : [daif]"=r" (daif));
 	return (uint32_t)daif;
 }
 
 uint32_t aarch64_get_esr(void)
 {
 	mem_t esr;
-	asm volatile("mrs %[esr], esr_el1" : [esr]"=r" (esr));
+	__asm__ volatile("mrs %[esr], esr_el1" : [esr]"=r" (esr));
 	return (uint32_t)esr;
 }
 
 mem_t aarch64_get_far(void)
 {
 	mem_t far;
-	asm volatile("mrs %[far], far_el1" : [far]"=r" (far));
+	__asm__ volatile("mrs %[far], far_el1" : [far]"=r" (far));
 	return far;
 }
 
 /* the isb makes sure the next exception uses the new table */
 void aarch64_set_vector_base(const mem_t vector_base)
 {
-	asm volatile("msr vbar_el1, %[base]\n\tisb" : : [base]"r" (vector_base) : "memory");
+	__asm__ volatile("msr vbar_el1, %[base]\n\tisb" : : [base]"r" (vector_base) : "memory");
 }
 
 void tgt_disable_external_interrupts(void)
 {
-	asm volatile("msr daifset, #0xf" : : : "memory");
+	__asm__ volatile("msr daifset, #0xf" : : : "memory");
 }
 
 void tgt_wait_for_interrupt(void)
 {
-	asm volatile("wfi");
+	__asm__ volatile("wfi");
 }
 
 /*
@@ -101,27 +101,27 @@ void tgt_code_loaded(
 	const mem_t end = (mem_t)start + size;
 	for (mem_t address = (mem_t)start & ~(data_line - 1u) ; address < end ; address += data_line)
 	{
-		asm volatile("dc cvau, %[address]" : : [address]"r" (address) : "memory");
+		__asm__ volatile("dc cvau, %[address]" : : [address]"r" (address) : "memory");
 	}
-	asm volatile("dsb ish" : : : "memory");
+	__asm__ volatile("dsb ish" : : : "memory");
 	for (mem_t address = (mem_t)start & ~(instruction_line - 1u) ; address < end ; address += instruction_line)
 	{
-		asm volatile("ic ivau, %[address]" : : [address]"r" (address) : "memory");
+		__asm__ volatile("ic ivau, %[address]" : : [address]"r" (address) : "memory");
 	}
-	asm volatile("dsb ish\n\tisb" : : : "memory");
+	__asm__ volatile("dsb ish\n\tisb" : : : "memory");
 }
 
 mem_t tgt_get_frame_pointer(void)
 {
 	mem_t frame_pointer;
-	asm volatile("mov %[fp], x29" : [fp]"=r" (frame_pointer));
+	__asm__ volatile("mov %[fp], x29" : [fp]"=r" (frame_pointer));
 	return frame_pointer;
 }
 
 mem_t tgt_get_stack_pointer(void)
 {
 	mem_t stack_pointer;
-	asm volatile("mov %[sp], sp" : [sp]"=r" (stack_pointer));
+	__asm__ volatile("mov %[sp], sp" : [sp]"=r" (stack_pointer));
 	return stack_pointer;
 }
 
@@ -132,7 +132,7 @@ mem_t tgt_get_stack_pointer(void)
 void tgt_initialise(void)
 {
 	tgt_fpu_disable();
-	asm volatile("msr cntkctl_el1, xzr\n\tisb" : : : "memory");
+	__asm__ volatile("msr cntkctl_el1, xzr\n\tisb" : : : "memory");
 }
 
 /*

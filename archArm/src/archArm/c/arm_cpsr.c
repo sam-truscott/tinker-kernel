@@ -12,13 +12,13 @@
 uint32_t arm_get_cpsr(void)
 {
 	uint32_t r;
-	asm volatile("mrs %[ps], cpsr" : [ps]"=r" (r));
+	__asm__ volatile("mrs %[ps], cpsr" : [ps]"=r" (r));
 	return r;
 }
 
 void arm_set_cpsr(const uint32_t r)
 {
-    asm volatile("msr cpsr, %[ps]" : : [ps]"r" (r));
+    __asm__ volatile("msr cpsr, %[ps]" : : [ps]"r" (r));
 }
 
 void arm_enable_irq(void)

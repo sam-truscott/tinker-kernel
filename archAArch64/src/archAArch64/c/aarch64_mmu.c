@@ -140,14 +140,14 @@ static void aarch64_link_window(void)
 /* the barrier makes the table writes visible to the walker, and the isb makes the instructions after it use the new TLB */
 static void aarch64_invalidate_all_tlbs(void)
 {
-	asm volatile("dsb ishst\n\ttlbi vmalle1\n\tdsb ish\n\tisb" : : : "memory");
+	__asm__ volatile("dsb ishst\n\ttlbi vmalle1\n\tdsb ish\n\tisb" : : : "memory");
 }
 
 void aarch64_enable_mmu(tgt_pg_tbl_t * const table)
 {
 	mem_t sctlr;
-	asm volatile("mrs %[sctlr], sctlr_el1" : [sctlr]"=r" (sctlr));
-	asm volatile(
+	__asm__ volatile("mrs %[sctlr], sctlr_el1" : [sctlr]"=r" (sctlr));
+	__asm__ volatile(
 			"dsb sy\n\t"
 			"msr mair_el1, %[mair]\n\t"
 			"msr tcr_el1, %[tcr]\n\t"
@@ -162,22 +162,22 @@ void aarch64_enable_mmu(tgt_pg_tbl_t * const table)
 			: "memory");
 	aarch64_invalidate_all_tlbs();
 	/* whatever the firmware left in the instruction cache goes before the cache is used */
-	asm volatile("ic iallu\n\tdsb nsh\n\tisb" : : : "memory");
+	__asm__ volatile("ic iallu\n\tdsb nsh\n\tisb" : : : "memory");
 	const mem_t enabled = sctlr | AARCH64_MMU_SCTLR_M | AARCH64_MMU_SCTLR_CACHES;
-	asm volatile("msr sctlr_el1, %[sctlr]\n\tisb" : : [sctlr]"r" (enabled) : "memory");
+	__asm__ volatile("msr sctlr_el1, %[sctlr]\n\tisb" : : [sctlr]"r" (enabled) : "memory");
 }
 
 void aarch64_set_translation_table_base(tgt_pg_tbl_t * const table)
 {
 	/* the walker only sees the page table writes once they are complete, so they must be before the switch */
-	asm volatile("dsb ishst\n\tmsr ttbr0_el1, %[base]\n\tisb" : : [base]"r" ((mem_t)table) : "memory");
+	__asm__ volatile("dsb ishst\n\tmsr ttbr0_el1, %[base]\n\tisb" : : [base]"r" ((mem_t)table) : "memory");
 	aarch64_invalidate_all_tlbs();
 }
 
 tgt_pg_tbl_t * aarch64_get_translation_table_base(void)
 {
 	mem_t ttbr;
-	asm volatile("mrs %[ttbr], ttbr0_el1" : [ttbr]"=r" (ttbr));
+	__asm__ volatile("mrs %[ttbr], ttbr0_el1" : [ttbr]"=r" (ttbr));
 	return (tgt_pg_tbl_t*)(ttbr & AARCH64_MMU_ADDRESS_MASK);
 }
 

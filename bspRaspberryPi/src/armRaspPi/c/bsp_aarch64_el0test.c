@@ -172,14 +172,14 @@ static void el0test_read_kernel(void)
 /* the code of the test itself is read-only to user mode */
 static void el0test_write_read_only(void)
 {
-	asm volatile("str wzr, [%[address]]" : : [address]"r" ((mem_t)&el0test_write_read_only) : "memory");
+	__asm__ volatile("str wzr, [%[address]]" : : [address]"r" ((mem_t)&el0test_write_read_only) : "memory");
 }
 
 /* the stack is user memory the process can write, so only UXN stops it being executed */
 static void el0test_execute_data(void)
 {
 	mem_t stack_pointer;
-	asm volatile("mov %[sp], sp" : [sp]"=r" (stack_pointer));
+	__asm__ volatile("mov %[sp], sp" : [sp]"=r" (stack_pointer));
 	((void (*)(void))stack_pointer)();
 }
 
@@ -190,7 +190,7 @@ static void el0test_read_vectors(void)
 
 static void el0test_undefined(void)
 {
-	asm volatile("udf #0");
+	__asm__ volatile("udf #0");
 }
 
 /* only the first failure is kept, as the later ones follow from it */
