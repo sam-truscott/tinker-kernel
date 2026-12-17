@@ -149,6 +149,26 @@ Inside the container `toolchainDir` is already set to `/opt/tinker`. The Tinker 
 
 Each interactive shell prints where the tools are (`/opt/tinker/README`, from `docker/README`).
 
+## LLVM toolchain
+
+LLVM is to replace gcc (the builds don't use it yet, see `docs/llvm.md`). `Dockerfile.llvm` installs it into `/opt/tinker/llvm`, published as `ghcr.io/sam-truscott/tinker-kernel-toolchain:llvm`:
+
+- clang, lld and the LLVM binutils (`llvm-objdump`, `llvm-objcopy`, `llvm-ar`, ...) from the prebuilt LLVM release, pinned by SHA-512 in `llvmToolchain/build.gradle`. There is no binutils: `<triple>.cfg` files beside clang make it link with lld, the host's included (clang is the host compiler too, with the sanitizers).
+- compiler-rt's builtins (what `-lgcc` was) and newlib, built with that clang for each variant in `llvmToolchain/variants.sh`, in `lib/clang-runtimes/<variant>/{include,lib}`:
+  - `arm-none-eabi/armv6_soft`: Pi 1, soft-float (softfp uses it too)
+  - `arm-none-eabi/armv7a_soft`: Pi 2 soft-float and softfp
+  - `arm-none-eabi/armv7a_hard_neon`: Pi 2 hard-float ABI (VFPv4/NEON)
+  - `aarch64-none-elf/aarch64`: AArch64 with FP/SIMD
+  - `aarch64-none-elf/aarch64_nofp`: builtins only, for `-mgeneral-regs-only` (newlib's headers come from `aarch64`)
+- gdb-multiarch, QEMU, a JDK and gh, as in the gcc image.
+
+Like gcc's multilibs, clang picks the variant from the compiler flags (`lib/clang-runtimes/multilib.yaml`); `clang <flags> -print-multi-directory` shows which. Use `--target=arm-none-eabi` or `--target=aarch64-none-elf`, the triples the `.cfg` files cover.
+
+    docker build -f Dockerfile.llvm -t tinker-toolchain-llvm .
+    docker run --rm -it -v "$PWD":/work tinker-toolchain-llvm
+
+Without Docker, `./gradlew installLlvm makeInstallCompilerRt makeInstallNewlibLlvm` (in that order; needs zstd, cmake, ninja, make and the host's libc headers) installs it into `<toolchainDir>/llvm`. The image build ends with `docker/llvm-smoke-test.sh`, which compiles and links for every variant and checks their floating point.
+
 ## VS Code dev container
 
 `.devcontainer/devcontainer.json` uses the published image (to build it locally instead, see the comment in that file) and needs Docker plus the Dev Containers extension. From WSL, open the repo with Remote-WSL first and then "Reopen in Container", so the checkout stays on the WSL filesystem.
