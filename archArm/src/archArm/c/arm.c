@@ -63,9 +63,6 @@ return_t tgt_initialise_process(process_t * const process)
     return ok;
 }
 
-#pragma GCC push_options
-#pragma GCC optimize ("-O0")
-
 static void __attribute__((naked)) arm_bootstrap(
 		thread_entry_point * const entry,
 		uint32_t exit_function,
@@ -91,7 +88,7 @@ static void __attribute__((naked)) arm_bootstrap(
 	__asm__ volatile("str r1, [fp, #-12]");		/* and this? */
 	__asm__ volatile("str r2, [fp, #-16]");
 
-	__asm__ volatile("mrs %r7, cpsr");			/* get cpsr */
+	__asm__ volatile("mrs r7, cpsr");			/* get cpsr */
 	__asm__ volatile("mov r8, #0xFFFFFF60");	/* blat out the mode and enable IRQ, keeping F (FIQ masked) */
 	__asm__ volatile("and r7, r7, r8");			/* and cpsr and mode wipe */
 	__asm__ volatile("orr r7, r7, #0x10");		/* set the mode */
@@ -110,12 +107,7 @@ static void __attribute__((naked)) arm_bootstrap(
 
 	__asm__ volatile("sub sp, fp, #4");
 	__asm__ volatile("pop {fp, lr}");
-	(void)sp;
-	(void)entry;
-	(void)exit_function;
 }
-
-#pragma GCC pop_options
 
 return_t tgt_initialise_context(
         const thread_t * thread,

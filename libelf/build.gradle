@@ -11,17 +11,16 @@ model {
             binaries.withType(SharedLibraryBinarySpec) {
                 buildable = false
             }
-            binaries {
-                all {
-                    cCompiler.args "-Wno-error",
-                    "-Wno-pedantic",
-                    "-Wno-type-limits",
-                    "-Wno-sign-compare",
-                    "-Wno-int-conversion",
-                    "-Wno-unused-variable",
-                    "-Wno-incompatible-pointer-types"
-                }
-            }
         }
     }
 }
+
+/* third-party: its warnings are not errors. The root build.gradle adds these after the common flags, as clang takes the
+   last of -Wfoo and -Wno-foo (gcc took the explicit one wherever it was) */
+ext.thirdPartyWarnings = ["-Wno-error",
+    "-Wno-pedantic",
+    "-Wno-type-limits",
+    "-Wno-sign-compare",
+    "-Wno-int-conversion",
+    "-Wno-unused-variable",
+    "-Wno-incompatible-pointer-types"]

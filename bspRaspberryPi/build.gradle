@@ -6,7 +6,7 @@ model {
             armRaspPi(NativeExecutableSpec) {
 	    	targetPlatform "tinkerArm6"
 	        binaries.all {
-	            linker.args "-lgcc",
+	            linker.args "-lclang_rt.builtins",
 	                 "-T",
 	                 projectDir.path + "/src/armRaspPi/resources/linker.ld"
 	        }
@@ -37,7 +37,7 @@ model {
             armRaspPi2(NativeExecutableSpec) {
 	    	targetPlatform "tinkerArm7"
 	        binaries.all {
-	            linker.args "-lgcc",
+	            linker.args "-lclang_rt.builtins",
 	                 "-T",
 	                 projectDir.path + "/src/armRaspPi/resources/linker.ld"
 	        }

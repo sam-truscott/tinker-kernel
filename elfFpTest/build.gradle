@@ -21,7 +21,7 @@ model {
             binaries.all {
                 cCompiler.args "-mfpu=vfp", "-mfloat-abi=softfp", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=vfp"
-                linker.args "-lgcc",
+                linker.args "-lclang_rt.builtins",
                      "-T",
                      projectDir.path + "/src/elfFpTest/resources/linker.ld"
             }
@@ -38,7 +38,7 @@ model {
             binaries.all {
                 cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DFP_TEST_D32", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=neon-vfpv4"
-                linker.args "-lgcc",
+                linker.args "-lclang_rt.builtins",
                      "-T",
                      projectDir.path + "/src/elfFpTest/resources/linker.ld"
             }
@@ -61,7 +61,7 @@ model {
             binaries.all {
                 cCompiler.args "-mfpu=vfp", "-mfloat-abi=softfp", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=vfp"
-                linker.args "-lgcc",
+                linker.args "-lclang_rt.builtins",
                      "-T",
                      projectDir.path + "/src/elfFpTest/resources/linker.ld"
             }
@@ -81,7 +81,7 @@ model {
             binaries.all {
                 cCompiler.args "-mfpu=vfp", "-mfloat-abi=softfp", "-DFP_PROCESS_LATE", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=vfp"
-                linker.args "-lgcc",
+                linker.args "-lclang_rt.builtins",
                      "-T",
                      projectDir.path + "/src/elfFpTest/resources/linker.ld"
             }
@@ -104,7 +104,7 @@ model {
             binaries.all {
                 cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DFP_TEST_D32", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=neon-vfpv4"
-                linker.args "-lgcc",
+                linker.args "-lclang_rt.builtins",
                      "-T",
                      projectDir.path + "/src/elfFpTest/resources/linker.ld"
             }
@@ -127,7 +127,7 @@ model {
             binaries.all {
                 cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DFP_TEST_D32", "-DFP_PROCESS_LATE", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=neon-vfpv4"
-                linker.args "-lgcc",
+                linker.args "-lclang_rt.builtins",
                      "-T",
                      projectDir.path + "/src/elfFpTest/resources/linker.ld"
             }
@@ -150,7 +150,7 @@ model {
             binaries.all {
                 cCompiler.args "-mfpu=vfp", "-mfloat-abi=softfp", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=vfp"
-                linker.args "-lgcc",
+                linker.args "-lclang_rt.builtins",
                      "-T",
                      projectDir.path + "/src/elfFpTest/resources/linker.ld"
             }
@@ -170,7 +170,7 @@ model {
             binaries.all {
                 cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DFP_TEST_D32", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=neon-vfpv4"
-                linker.args "-lgcc",
+                linker.args "-lclang_rt.builtins",
                      "-T",
                      projectDir.path + "/src/elfFpTest/resources/linker.ld"
             }
@@ -191,7 +191,7 @@ model {
         elfUndefinedTest(NativeExecutableSpec) {
             targetPlatform "tinkerArm6"
             binaries.all {
-                linker.args "-lgcc",
+                linker.args "-lclang_rt.builtins",
                      "-T",
                      projectDir.path + "/src/elfFpTest/resources/linker.ld"
             }

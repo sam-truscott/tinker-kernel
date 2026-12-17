@@ -16,6 +16,8 @@
  * generic coprocessor encodings (p10). Every function that touches them is named arm_fpu_* so
  * scripts/check-kernel-soft-float.sh can tell them apart from stray FP code.
  */
+/* clang warns that ARMv7 reserves cp10 and cp11 for VFP and NEON, which is what these accesses are */
+#pragma clang diagnostic ignored "-Winline-asm"
 #define CPACR_CP10_CP11_FULL_ACCESS 0x00F00000u
 #define CPACR_D32DIS (1u << 30)
 #define CPACR_ASEDIS (1u << 31)

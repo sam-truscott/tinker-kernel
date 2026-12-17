@@ -17,7 +17,7 @@ model {
                 /* the platform links with -nostdlib, so add the toolchain's crt0 and libraries back
                    (a plain arm-eabi-gcc link gets these by default) */
                 linker.args "-l:crt0.o",
-                     "-Wl,--start-group", "-lc", "-ltinker", "-lgcc", "-Wl,--end-group",
+                     "-lc", "-ltinker", "-lclang_rt.builtins",
                      "-T",
                      projectDir.path + "/src/elfNewlibTest/resources/linker.ld"
             }
@@ -28,7 +28,7 @@ model {
                 cCompiler.args "-DNEWLIB_FP_HARDWARE"
                 linker.args "-Wl,-Map=" + buildDir.path + "/elfNewlibHwFpTest.map",
                      "-l:crt0.o",
-                     "-Wl,--start-group", "-lc", "-ltinker", "-lgcc", "-Wl,--end-group",
+                     "-lc", "-ltinker", "-lclang_rt.builtins",
                      "-T",
                      projectDir.path + "/src/elfNewlibTest/resources/linker.ld"
             }
