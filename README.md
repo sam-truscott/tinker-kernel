@@ -456,11 +456,10 @@ These are the things I need to address in a rough order:
 * Kernel: Privilege is binary (kernel vs user) - drivers needing `mmap` must be the kernel process, at odds with user-space drivers
 * Arch: `archAArch64` shares nothing with `archArm`: the exception vectors, the ESR decode, the MMU, the thread contexts, the syscall path, user mode and FP/SIMD switching are real. The BCM2835 interrupt controller and timer work on the Pi 3 (stage 8), and the GIC-400 and generic timers on the Pi 4 (stage 8b; `driverIntcGic400`, `driverTimerArmGeneric`), and the caches are on (stage 11). The core is 64-bit clean (stage 2: syscall parameters, memory parts, sizes and counts are `mem_t`, addresses print with `%p`/`%P`), and the MMU is real (stage 5: `aarch64_mmu.c`), but the virtual address layout is still the 32-bit one: `KERNEL_ADDRESS_SPACE`, `USER_ADDRESS_SPACE` and `MAX_VIRTUAL_ADDRESS` in `config.h` stay as they are, as AArch64 processes use the lower 4GB of the 512GB that `TTBR0_EL1` translates
 * Kernel: `tinker_time_t` holds `int32_t` seconds, so the system time wraps after 68 years of uptime on every target; the app table `utilBuilder` writes has 32-bit words on every target, so `kernel_initialise` reads it with `uint32_t`, not `mem_t`
-* Toolchain: Upgrade newlib from 2.5.0 (2016) - Tinker no longer patches newlib, so it is mostly a version, URL and SHA-512 change in `newlib/build.gradle`
-  * Extend `elfNewlibTest` first so it covers more than printf/malloc (stdio, `exit`/`abort`, time, `errno`), otherwise a libc regression goes unnoticed
-  * Drop the `-w -Wno-implicit-*` `CFLAGS_FOR_TARGET` hacks if the new release builds cleanly with gcc 16
-  * `crt0` should call `__libc_init_array` (static constructors); newer newlib may also want more stubs (`getentropy`, `_init`/`_fini`)
-  * Check the `--disable-libgloss` / `--disable-newlib-supplied-syscalls` flags still apply, and `struct _reent`/`errno` handling (newer newlib can make them thread-local or smaller)
+* Toolchain: newlib follow-ups after the 4.6 upgrade
+  * Extend `elfNewlibTest` so it covers more than printf/malloc (stdio, `exit`/`abort`, time, `errno`), otherwise a libc regression goes unnoticed
+  * `crt0` should call `__libc_init_array` (static constructors); `libtinker` has no `_getentropy` stub, so apps using `arc4random`/`getentropy` fail to link
+  * `installTinkerArm`/`installTinkerAArch64` write a gcc `specs` file that makes gcc stop passing `-march` to the assembler for `.S` files, so rebuilding newlib over an installed toolchain fails (`arm/v5te` multilibs); delete `lib/gcc/<target>/<version>/specs` first, then rerun the install. The installer should stop clobbering gcc's assembler spec
 * Doc: Doc it with doxygen
 * CI: Claude review agents on PRs (security, simplicity, size, code guidelines)
   * Agents in `.claude/agents/` so they work locally in Claude Code as well as in CI
