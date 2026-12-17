@@ -92,33 +92,6 @@ allprojects {
 	    }
 	    /* native and cross toolchains */
 	    toolChains {
-	        /* Cross compilers */
-	        /* host clang for the unit tests (hostTestDriver), with the address and undefined behaviour sanitizers */
-	        hostClang(Clang) {
-	            target("tinkerLocal") {
-	                cppCompiler.executable = "clang"
-	                cCompiler.executable = "clang"
-	                assembler.executable = "clang"
-	                linker.executable = "clang"
-	                staticLibArchiver.executable = "llvm-ar"
-	                cCompiler.withArguments { args ->
-	                    args << "-I" + projectDir + "/../hostTestDriver/src/hostTestDriver/headers"
-	                    args << "-w"
-	                    args << "-DUNIT_TESTS"
-	                    args << "-DIS_HOST_UNIT_TEST"
-	                    args << "-UKERNEL_SHELL"
-	                    args << "-UKERNEL_SHELL_DEBUG"
-	                    args << "-DUSE_DL_PREFIX"
-	                    args << "-DDEBUG_VALUE=0xFFFFFFEFu"
-	                    args << "-fsanitize=address,undefined"
-	                    args << "-fno-omit-frame-pointer"
-	                    args << "-fno-sanitize-recover=all" /* a finding fails the run */
-	                }
-	                linker.withArguments { args ->
-	                    args << "-fsanitize=address,undefined"
-	                }
-	            }
-	        }
 	        /* The flags pick the runtime variants in lib/clang-runtimes (llvmToolchain/multilib.yaml); -Werror makes a missing
 	           one an error. Gradle passes -nostdinc and the include directories it finds by running the compiler with
 	           compilerProbeArgs: without them they are the host's (glibc) rather than the variant's (newlib) */
@@ -279,6 +252,30 @@ allprojects {
 	                    args << "-nostartfiles"
 			    args << "-nodefaultlibs"
 			    args << "-nostdlib"
+	                }
+	            }
+	            /* host clang for the unit tests (hostTestDriver), with the address and undefined behaviour sanitizers */
+	            target("tinkerLocal") {
+	                cppCompiler.executable = "clang"
+	                cCompiler.executable = "clang"
+	                assembler.executable = "clang"
+	                linker.executable = "clang"
+	                staticLibArchiver.executable = "llvm-ar"
+	                cCompiler.withArguments { args ->
+	                    args << "-I" + projectDir + "/../hostTestDriver/src/hostTestDriver/headers"
+	                    args << "-w"
+	                    args << "-DUNIT_TESTS"
+	                    args << "-DIS_HOST_UNIT_TEST"
+	                    args << "-UKERNEL_SHELL"
+	                    args << "-UKERNEL_SHELL_DEBUG"
+	                    args << "-DUSE_DL_PREFIX"
+	                    args << "-DDEBUG_VALUE=0xFFFFFFEFu"
+	                    args << "-fsanitize=address,undefined"
+	                    args << "-fno-omit-frame-pointer"
+	                    args << "-fno-sanitize-recover=all" /* a finding fails the run */
+	                }
+	                linker.withArguments { args ->
+	                    args << "-fsanitize=address,undefined"
 	                }
 	            }
 	        }
