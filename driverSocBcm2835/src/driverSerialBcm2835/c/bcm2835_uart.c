@@ -59,19 +59,17 @@ typedef struct bcm2835_user_data
  * int32_t delay: number of cycles to delay
  *
  * This just loops <delay> times in a way that the compiler
- * wont optimize away.
+ * wont optimize away. The loop counts its operand down, so it is in/out.
  */
-#pragma GCC push_options
-#pragma GCC optimize ("O0")
 static inline void delay(const uint32_t count)
 {
-    asm volatile(
+    mem_t remaining = count;
+    __asm__ volatile(
     		"__delay_%=:"
-    		"subs %[count],"
-    		"%[count], #1; bne __delay_%=\n"
-	     : : [count]"r"(count) : "cc");
+    		"subs %[remaining],"
+    		"%[remaining], #1; bne __delay_%=\n"
+	     : [remaining]"+r"(remaining) : : "cc");
 }
-#pragma GCC pop_options
 
 static bool_t early_available = false;
 static uint8_t * early_base = NULL;
