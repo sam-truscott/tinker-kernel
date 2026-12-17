@@ -28,3 +28,5 @@ kernel.img
 kernel8.img
 .devcontainer/devcontainer-lock.json
 host-tests.log
+compile_commands.json
+.cache

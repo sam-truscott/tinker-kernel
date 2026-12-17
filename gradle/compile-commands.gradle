@@ -1,0 +1,43 @@
+// compile_commands.json (for clangd) from the C compile tasks of one platform and build type: each source file with the
+// arguments Gradle last passed for it (build/tmp/<task>/options.txt, so build first). A file built by more than one
+// component is listed once.
+//   ./gradlew armRaspPi4DebugExecutable compileCommands                      (tinkerArmAArch64, debug: the default)
+//   ./gradlew armRaspPi2DebugExecutable compileCommands -PcompileCommandsPlatform=tinkerArm7
+import groovy.json.JsonOutput
+
+tasks.register('compileCommands') {
+    group = 'IDE'
+    description = 'Writes compile_commands.json for one platform (-PcompileCommandsPlatform) and build type (-PcompileCommandsBuildType)'
+    doLast {
+        def platform = (findProperty('compileCommandsPlatform') ?: 'tinkerArmAArch64').toString()
+        def buildType = (findProperty('compileCommandsBuildType') ?: 'debug').toString()
+        // compile<Component>[<Platform>]<BuildType><StaticLibrary|Executable><SourceSet> (shared libraries are never built)
+        def ofBuildType = ~/(?i).*${buildType}(StaticLibrary|Executable).*/
+        def entries = [:]
+        def notBuilt = []
+        allprojects.each { project ->
+            project.tasks.withType(CCompile).each { task ->
+                if (task.targetPlatform.get().name != platform || !(task.name ==~ ofBuildType)) {
+                    return
+                }
+                def options = new File(task.temporaryDir, 'options.txt')
+                if (!options.exists()) {
+                    notBuilt << task.path
+                    return
+                }
+                def arguments = ['clang'] + options.readLines().findAll { it }.collect { it.replaceAll(/^"(.*)"$/, '$1') }
+                task.source.files.sort().each { file ->
+                    entries.putIfAbsent(file.absolutePath, [directory: task.temporaryDir.absolutePath, file: file.absolutePath,
+                                                            arguments: arguments + [file.absolutePath]])
+                }
+            }
+        }
+        if (entries.isEmpty()) {
+            throw new GradleException("compileCommands: nothing has been built for ${platform} ${buildType}")
+        }
+        file('compile_commands.json').text = JsonOutput.prettyPrint(JsonOutput.toJson(entries.values())) + '\n'
+        logger.lifecycle("compileCommands: ${entries.size()} files for ${platform} ${buildType}" +
+                (notBuilt ? ", ${notBuilt.size()} compile tasks not built yet (--info lists them)" : ''))
+        notBuilt.each { logger.info("compileCommands: ${it} has not run") }
+    }
+}

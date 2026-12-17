@@ -24,7 +24,7 @@
       // The Pi 4 kernel and the two apps as kernel8.img (the kernel reads the app table after its text, so it is run from an image)
       "label": "Package Pi 4 image",
       "type": "shell",
-      "command": "java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel8.img aarch64-elf small bspRaspberryPi/build/exe/armRaspPi4/debug/armRaspPi4 elfLoaderTest/build/exe/elfLoaderTest/tinkerArmAArch64/debug/elfLoaderTest elfNewlibTest/build/exe/elfNewlibAArch64Test/debug/elfNewlibAArch64Test",
+      "command": "java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel8.img llvm small bspRaspberryPi/build/exe/armRaspPi4/debug/armRaspPi4 elfLoaderTest/build/exe/elfLoaderTest/tinkerArmAArch64/debug/elfLoaderTest elfNewlibTest/build/exe/elfNewlibAArch64Test/debug/elfNewlibAArch64Test",
       "dependsOn": ["Build Pi 4 kernel (debug)", "Build AArch64 apps (debug)", "Build utilBuilder"],
       "dependsOrder": "sequence",
       "problemMatcher": []

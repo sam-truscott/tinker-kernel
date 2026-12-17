@@ -23,6 +23,7 @@ ELF_LOADER          0x00020000
 */
 
 apply from: 'gradle/toolchain-root.gradle'
+apply from: 'gradle/compile-commands.gradle'
 
 allprojects {
 	model {
