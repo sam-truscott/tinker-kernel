@@ -35,13 +35,13 @@ int32_t hash_basic_integer(const void * ptr, const uint32_t size)
 
 int32_t hash_basic_string(const void * ptr, const uint32_t size)
 {
-	int32_t h = 0;
+	uint32_t h = 0;
 	int32_t off = 0;
 	char * val = (char*)ptr;
 
 	for (uint32_t i = 0; i < size; i++)
 	{
-		h = 31*h + val[off++];
+		h = 31*h + (uint32_t)val[off++];
 	}
-	return h;
+	return (int32_t)h;
 }
