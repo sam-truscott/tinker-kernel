@@ -41,6 +41,7 @@ SECTIONS{
     /* data */
     .data : {
         *(.data.*)
+        *(.got .got.plt)
         *(.got2)
         *(.fixup)
     }

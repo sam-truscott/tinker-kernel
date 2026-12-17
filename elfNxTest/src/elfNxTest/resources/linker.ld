@@ -16,6 +16,7 @@ SECTIONS{
 
     .data ALIGN (0x1000) : {
         *(.data*)
+        *(.got .got.plt)
         *(.bss*)
         *(COMMON)
     }
