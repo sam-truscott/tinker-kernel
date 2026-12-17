@@ -121,7 +121,7 @@ It is built by the host clang with the address and undefined behaviour sanitizer
 	
 # Toolchain
 
-The kernel, apps and host unit tests are built with LLVM: clang, lld and the LLVM binutils (`llvm-objdump`, `llvm-objcopy`, `llvm-ar`, ...). The `Dockerfile` installs it into `/opt/tinker/llvm`, published as `ghcr.io/sam-truscott/tinker-kernel-toolchain` (`:latest` and `:llvm`). `docs/llvm.md` has the details (variants, upgrading, what differs from gcc).
+The kernel, apps and host unit tests are built with LLVM: clang, lld and the LLVM binutils (`llvm-objdump`, `llvm-objcopy`, `llvm-ar`, ...). The `Dockerfile` installs it into `/opt/tinker/llvm`, published as `ghcr.io/sam-truscott/tinker-kernel-toolchain` (`:latest`). `docs/llvm.md` has the details (variants, upgrading, what differs from gcc).
 
 - clang, lld, clangd and the LLVM binutils from the prebuilt LLVM release, pinned by SHA-512 in `llvmToolchain/build.gradle`. There is no binutils: `<triple>.cfg` files beside clang make it link with lld, the host's included (clang is the host compiler too, with the sanitizers).
 - compiler-rt's builtins (`-lclang_rt.builtins`) and newlib, built with that clang for each variant in `llvmToolchain/variants.sh`, in `lib/clang-runtimes/<variant>/{include,lib}`:
@@ -152,7 +152,7 @@ Without Docker, `./gradlew installLlvm makeInstallCompilerRt makeInstallNewlib` 
 
 - Runs as a non-root `vscode` user remapped to your UID, so build outputs in the checkout stay owned by you.
 - The Gradle cache is kept in the `tinker-gradle-caches` volume across container rebuilds.
-- clangd (the `vscode-clangd` extension) reads `compile_commands.json`: build, then `./gradlew compileCommands` (AArch64 debug; `-PcompileCommandsPlatform=tinkerArm7` or `tinkerArm6`, `-PcompileCommandsBuildType=release` for others). cpptools is there for the debugger, its IntelliSense off.
+- clangd (the `vscode-clangd` extension) reads `compile_commands.json`: build, then `./gradlew compileCommands` (AArch64 debug; `-PcompileCommandsPlatform=tinkerArm7` or `tinkerArm6`, `-PcompileCommandsBuildType=release` for others). cpptools is there for the debugger, its IntelliSense off. `./gradlew staticAnalysis` runs the clang analyzer over the same files.
 - `.vscode/tasks.json` builds the Pi 4 debug kernel (the default build task), packages it as `kernel8.img` and runs it in QEMU (the quickstart above, building utilBuilder first). The Pi 2 build and run tasks are still there.
 - `.vscode/launch.json` "Debug Pi 4 kernel in QEMU" builds and packages the kernel, starts QEMU halted waiting for gdb on port 1234 with the serial console in the task terminal, attaches `gdb-multiarch`, and stops QEMU when debugging ends. "Debug Pi 2 kernel in QEMU" does the same for the Pi 2.
 
@@ -401,7 +401,8 @@ These are the things I need to address in a rough order:
 ## Smaller follow-ups
 
 * Kernel: the registry's debug prints (`registry.c`, `%s` of `name`) read a 64 character name that fills `MAX_SHARED_OBJECT_NAME_LENGTH` without a terminator past its end, and `print_out_print_string` has no bound; AddressSanitizer reports it in `test_registry_wait_long_name_cycle`, so the host unit tests fail until it is fixed (only with the `REGISTRY` debug flag on a target)
-* Tests: gcc's `-fanalyzer` went with gcc; `clang --analyze` or clang-tidy over `compile_commands.json` could replace it
+* Tests: `./gradlew staticAnalysis` (the clang analyzer, after a build; replaces gcc's `-fanalyzer`) is not blocking in CI yet. About 16 of its findings are one pattern: `kernel_assert`/`kernel_assert_cond` panic in another translation unit, so the analyzer assumes the pointer may still be null afterwards (`thread.c`, `process.c`, `mem_pool.c`, `mem_section.c`, `object_table.c`). Making them `static inline` in the header with a `noreturn` `kernel_panic` would teach it, then the step can block
+* Driver: `arm_generic_ticks_to_ns` (`arm_generic_timer_ticks.h`) divides by `frequency` without a zero guard (analyzer: `core.DivideZero`)
 * Kernel: `util_i_to_a` uses a variable length array (`rev_buffer[buffer_length]`) and negates `INT_MIN`
 * Arch: Reset and reserved exceptions taken in a privileged mode don't panic - only aborts (`bsp_abort`) and undefined instructions check the mode, so a kernel fault of those kinds is treated like a user one
 * Arch: FIQ is masked and unsupported on the 32-bit ports

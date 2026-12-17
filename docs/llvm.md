@@ -4,7 +4,7 @@ Read it when working on the toolchain image, the compiler flags or the build scr
 
 ## The toolchain
 
-- `Dockerfile`, published as `tinker-kernel-toolchain:latest` and `:llvm` (CI uses `:llvm`). `llvmToolchain/build.gradle` installs the prebuilt LLVM release (`installLlvm`: clang, lld, clangd, the LLVM binutils) and builds compiler-rt's builtins (`makeInstallCompilerRt`); `newlib/build.gradle` builds newlib (`makeInstallNewlib`). Both use the `Downloader` in `gradle/downloader.gradle`.
+- `Dockerfile`, published as `tinker-kernel-toolchain:latest` (CI uses it). `llvmToolchain/build.gradle` installs the prebuilt LLVM release (`installLlvm`: clang, lld, clangd, the LLVM binutils) and builds compiler-rt's builtins (`makeInstallCompilerRt`); `newlib/build.gradle` builds newlib (`makeInstallNewlib`). Both use the `Downloader` in `gradle/downloader.gradle`.
 - Upgrading LLVM: `llvmVersion` and the three SHA-512s in `llvmToolchain/build.gradle`. GitHub only publishes SHA-256 (the release asset digest and the provenance in `<tarball>.jsonl`), so check the download against those before taking its SHA-512; the source tarball is also GPG signed (`releases.llvm.org/release-keys.asc`).
 - Variants: `llvmToolchain/variants.sh` (what is built, with which flags) and `llvmToolchain/multilib.yaml` (which flags select it) must agree. Every matching variant is used, the later ones first, which is how `-mgeneral-regs-only` AArch64 builds get `aarch64_nofp`'s builtins and `aarch64`'s newlib headers. With no matching variant (e.g. a bare `--target=arm-none-eabi`, which is ARMv4T) clang warns `-Wmissing-multilib` and links without a variant's `libc` or headers (an error under `-Werror`, which the link flags have). That includes hard-float flag sets other than exactly `-march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard`.
 - `aarch64_nofp`'s builtins are built `-mabi=aapcs-soft` (`-mgeneral-regs-only` can't compile the floating point helpers); for the integer helpers the calls are the same, and lld links them with `-mgeneral-regs-only` code.
@@ -27,4 +27,4 @@ Read it when working on the toolchain image, the compiler flags or the build scr
 
 ## Not done
 
-- gcc's `-fanalyzer` has no replacement yet: `clang --analyze` or clang-tidy over `compile_commands.json` are the candidates.
+- `./gradlew <a build> staticAnalysis [-PcompileCommandsPlatform=tinkerArm7] [-PcompileCommandsBuildType=release]` runs `clang --analyze` over the files the last build compiled (each with its own arguments, so `-Werror` fails on a finding; libelf and dlmalloc are skipped). It replaces gcc's `-fanalyzer`; clang-tidy is not installed.

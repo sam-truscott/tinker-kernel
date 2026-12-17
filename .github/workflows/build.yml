@@ -22,7 +22,7 @@ jobs:
     name: Build and boot in QEMU
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    container: ghcr.io/sam-truscott/tinker-kernel-toolchain:llvm
+    container: ghcr.io/sam-truscott/tinker-kernel-toolchain:latest
     defaults:
       run:
         shell: bash
@@ -69,6 +69,11 @@ jobs:
       # The kernel stays soft-float and relies on lazy FPU switching, so only arm_fpu_* may use VFP/NEON
       - name: Kernels are soft-float
         run: scripts/check-kernel-soft-float.sh
+
+      # Not blocking yet: it reports kernel_assert-guarded pointers as possible null dereferences (README, Smaller follow-ups)
+      - name: Static analysis (clang analyzer, AArch64 debug)
+        continue-on-error: true
+        run: ./gradlew --no-daemon staticAnalysis
 
       - name: Host unit tests
         run: |

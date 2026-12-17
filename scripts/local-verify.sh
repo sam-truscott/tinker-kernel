@@ -2,7 +2,7 @@
 # Local equivalent of .github/workflows/build.yml: builds the kernels and apps, runs the host unit tests,
 # packages kernel.img and boots every kernel in QEMU. Keep it in step with build.yml (same apps, same patterns).
 # Run in the toolchain image, from the checkout:  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/work \
-#   ghcr.io/sam-truscott/tinker-kernel-toolchain:llvm bash -lc scripts/local-verify.sh
+#   ghcr.io/sam-truscott/tinker-kernel-toolchain:latest bash -lc scripts/local-verify.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -1,7 +1,7 @@
 name: Toolchain image
 
 # Builds the toolchain image (Dockerfile: LLVM) natively for amd64 and arm64, then publishes one multi-arch image
-# to GHCR from master, tagged :latest and :llvm (which CI uses). PRs that touch the toolchain only build it, to
+# to GHCR from master, tagged :latest (which CI uses). PRs that touch the toolchain only build it, to
 # check it still builds.
 on:
   workflow_dispatch:
@@ -112,8 +112,7 @@ jobs:
           images: ${{ env.IMAGE }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=llvm,enable={{is_default_branch}}
-            type=sha,prefix=llvm-sha-
+            type=sha,prefix=sha-
 
       - name: Publish multi-arch tags
         working-directory: ${{ runner.temp }}/digests
