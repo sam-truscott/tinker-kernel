@@ -15,7 +15,7 @@ The Pi 3 kernel takes timer and UART interrupts through the BCM2835 controller (
 ./gradlew installTinkerAArch64 elfNewlibAArch64TestDebugExecutable # AArch64 userland (the other apps: see "AArch64 userland")
 ```
 
-Needs `aarch64-elf-gcc` on `PATH`. Debug builds run the self-tests, release ones with `-PexceptionSelfTest`. `scripts/boot-aarch64-kernels.sh` builds and boots all four kernels on QEMU, and `scripts/build-aarch64-apps.sh` builds all the apps. The kernel is packaged with `utilBuilder` into `kernel8.img` (see the README Quickstart for the Pi 4).
+Built by clang for `aarch64-none-elf` (the toolchain image, `docs/llvm.md`). Debug builds run the self-tests, release ones with `-PexceptionSelfTest`. `scripts/boot-aarch64-kernels.sh` builds and boots all four kernels on QEMU, and `scripts/build-aarch64-apps.sh` builds all the apps. The kernel is packaged with `utilBuilder` into `kernel8.img` (see the README Quickstart for the Pi 4).
 
 ## Layout
 
@@ -26,7 +26,7 @@ Needs `aarch64-elf-gcc` on `PATH`. Debug builds run the self-tests, release ones
 - `driverSocBcm2835/` – the Pi 3 uses its timer, serial and intc drivers; the Pi 4 uses only the serial driver.
 - `hostTestDriver/` – host unit tests: the ARM and AArch64 MMU attribute helpers (`test_aarch64_mmu_memory.c`), the BCM2835 and GIC-400 drivers against blocks of memory standing in for their registers, and the generic timer's tick conversions.
 - The AArch64 apps are separate `…AArch64Test` components of `elfLoaderTest/`, `elfNewlibTest/`, `elfNxTest/` and `elfFpTest/`.
-- `build.gradle` platform `tinkerArmAArch64`: ARMv8-a, aarch64-elf, `-mgeneral-regs-only -mstrict-align`.
+- `build.gradle` platform `tinkerArmAArch64`: ARMv8-a, `aarch64-none-elf`, `-mgeneral-regs-only -mstrict-align`.
 
 ## Real hardware status
 
@@ -78,12 +78,12 @@ Needs `aarch64-elf-gcc` on `PATH`. Debug builds run the self-tests, release ones
 ## AArch64 userland
 
 - The apps are the `elf…AArch64Test` components: `elfLoaderTest`, `elfNewlibAArch64Test`, `elfWriteCodeAArch64Test`, `elfExecHeapAArch64Test`, `elfSharedPageAArch64Test`, `elfFpAArch64Test`, `elfFpProcessAArch64Test`, `elfFpProcessLateAArch64Test`, `elfFpExitAArch64Test` and `elfUndefinedAArch64Test`. They need `installTinkerAArch64` first. `scripts/build-aarch64-apps.sh` builds them all.
-- After a change to the Tinker API (`api`, `base`, `archArm`, `archAArch64`, `libtinker`), rerun `installTinkerArm` and `installTinkerAArch64`. The published image has the AArch64 runtime only once it is rebuilt; the AArch64 CI steps install it themselves.
+- After a change to the Tinker API (`api`, `base`, `archArm`, `archAArch64`, `libtinker`), rerun `installTinkerArm` and `installTinkerAArch64`. The image has no Tinker runtime; `installTinkerAArch64` puts it in the `aarch64` variant, and the AArch64 CI steps run it.
 - The kernel is built `-mgeneral-regs-only`; the apps aren't. The FP/SIMD apps pass `-march=armv8-a+fp+simd`, and `build.gradle` then drops `-mgeneral-regs-only` for them. Hard-float is the only AArch64 ABI.
 - The apps link with `-Wl,-z,max-page-size=4096`. The default 64 KB page size pads segments past the 4 KB pages the kernel maps.
 - Each app declares its libraries in the order api, base, then `archAArch64`, because binary-level `lib` dependencies link before a source set's own.
 - libtinker's syscall stubs use newlib's types (`ssize_t`, `size_t`, `off_t`, `ptrdiff_t`). An `int` return would leave the top half of `x0` undefined for a 64-bit caller.
-- The FP apps' inline asm has no clobber list on purpose. Naming v8 to v15 would make gcc save and restore them around the asm, which zeroes the values a test is checking.
+- The FP apps' inline asm has no clobber list on purpose. Naming v8 to v15 would make the compiler save and restore them around the asm, which zeroes the values a test is checking.
 - `scripts/check-app-float.sh` accepts an AArch64 ELF only as `hard`. `soft` would decode the strings the linker script puts in the executable segment as FP/SIMD instructions.
 - The `Fatal Fault: process: <app>` lines from the permission apps are expected. `scripts/boot-aarch64-kernels.sh` has the expected lines for each app.
 - `elfFpExitAArch64Test` must be the only app in its image.

@@ -2,11 +2,11 @@ apply plugin: 'c'
 
 /*
  * The newlib example, built twice from the same source:
- *  - elfNewlibTest: Pi 1, software floating point (no VFP instructions), links the toolchain's default (soft-float) libc.a
+ *  - elfNewlibTest: Pi 1, software floating point (no VFP instructions), links the armv6_soft runtime variant
  *  - elfNewlibHwFpTest: Pi 2, hardware floating point with the hard-float ABI. The tinkerArm7Hard platform (root
- *    build.gradle) is -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard, which makes gcc link the hard-float multilib of
- *    newlib, libgcc and libtinker (arm-eabi/lib/thumb/v7-a+simd/hard); the toolchain must have been built with the newlib
- *    multilibs (newlib/build.gradle). The link map lets scripts/check-app-float.sh check which libraries were linked.
+ *    build.gradle) is -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard, which makes clang link the armv7a_hard_neon
+ *    variant of newlib, compiler-rt's builtins and libtinker (lib/clang-runtimes/arm-none-eabi/armv7a_hard_neon). The
+ *    link map lets scripts/check-app-float.sh check which libraries were linked.
  * The other platforms pass -mfloat-abi=soft unless the component's own flags give another one.
  */
 model {
@@ -14,8 +14,7 @@ model {
         elfNewlibTest(NativeExecutableSpec) {
             targetPlatform "tinkerArm6"
             binaries.all {
-                /* the platform links with -nostdlib, so add the toolchain's crt0 and libraries back
-                   (a plain arm-eabi-gcc link gets these by default) */
+                /* the platform links with -nostdlib, so add the runtime variant's crt0 and libraries back */
                 linker.args "-l:crt0.o",
                      "-lc", "-ltinker", "-lclang_rt.builtins",
                      "-T",
@@ -40,10 +39,10 @@ model {
                 }
             }
         }
-        /* The AArch64 build of the same source: hardware floating point, the only kind aarch64-elf has (its single lp64
-           multilib of newlib, libgcc and libtinker, which installTinkerAArch64 installs). The -march with +fp+simd is
-           what lets this app, unlike the kernel and its libraries, use the FP/SIMD registers (see the root build.gradle).
-           4KB pages in the ELF: ld's AArch64 default is 64KB, which would pad every segment out to it. */
+        /* The AArch64 build of the same source: hardware floating point, the aarch64 runtime variant (newlib, compiler-rt's
+           builtins and libtinker, which installTinkerAArch64 installs). The -march with +fp+simd is what lets this app,
+           unlike the kernel and its libraries, use the FP/SIMD registers and selects that variant (see the root
+           build.gradle). 4KB pages in the ELF: lld's AArch64 default is 64KB, which would pad every segment out to it. */
         elfNewlibAArch64Test(NativeExecutableSpec) {
             targetPlatform "tinkerArmAArch64"
             binaries.all {

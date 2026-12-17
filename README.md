@@ -52,15 +52,15 @@ This builds the Raspberry Pi 4 kernel (AArch64) with the hello world and newlib 
 	# In the shell started above: build the Pi 4 debug kernel
 	./gradlew armRaspPi4DebugExecutable armRaspPi4ReleaseExecutable
 
-	# Build the AArch64 hello world and newlib apps. installTinkerAArch64 puts the Tinker runtime (libtinker, crt0)
-	# in the image's aarch64-elf toolchain; it is a reinstall in an image that was built with it
+	# Build the AArch64 hello world and newlib apps. installTinkerAArch64 (run by the script) puts the Tinker runtime
+	# (libtinker, crt0) in the image's toolchain
 	scripts/build-aarch64-apps.sh
 
 	# Build the kernel image builder app
 	cd utilBuilder && ./gradlew --no-daemon packageJar && cd ..
 
 	# Package the kernel and the apps as kernel8.img, the name the Pi 3 and 4 firmware loads
-	java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel8.img aarch64-elf small \
+	java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel8.img llvm small \
 	  bspRaspberryPi/build/exe/armRaspPi4/release/armRaspPi4 \
 	  elfLoaderTest/build/exe/elfLoaderTest/tinkerArmAArch64/release/elfLoaderTest \
 	  elfNewlibTest/build/exe/elfNewlibAArch64Test/release/elfNewlibAArch64Test \
@@ -92,10 +92,10 @@ For a release build with every AArch64 app (the hello world, newlib, memory perm
 
 ## Pi 1 and Pi 2 (32-bit ARM)
 
-The same steps with the `arm-eabi` toolchain (it is on the image's `PATH` as well), for the Pi 2 and its hello world (no libc) and newlib apps with hardware floating point:
+The same steps for the Pi 2 and its hello world (no libc) and newlib apps with hardware floating point:
 
-	./gradlew armRaspPi2DebugExecutable elfLoaderTestTinkerArm6DebugExecutable elfNewlibHwFpTestDebugExecutable
-	java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel.img arm-eabi small \
+	./gradlew installTinkerArm armRaspPi2DebugExecutable elfLoaderTestTinkerArm6DebugExecutable elfNewlibHwFpTestDebugExecutable
+	java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel.img llvm small \
 	  bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 \
 	  elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/debug/elfLoaderTest \
 	  elfNewlibTest/build/exe/elfNewlibHwFpTest/debug/elfNewlibHwFpTest
@@ -117,57 +117,34 @@ and with the target compiler as opposed to the host compiler. However, for debug
 
     ./gradlew hostTestDriverDebugExecutable
 	
-You'll need a gcc available on the PATH for this to build.
+It is built by the host clang with the address and undefined behaviour sanitizers (in the image); a finding aborts the run.
 	
-# Toolchains
+# Toolchain
 
-GCC is the compiler used by default.
+The kernel, apps and host unit tests are built with LLVM: clang, lld and the LLVM binutils (`llvm-objdump`, `llvm-objcopy`, `llvm-ar`, ...). The `Dockerfile` installs it into `/opt/tinker/llvm`, published as `ghcr.io/sam-truscott/tinker-kernel-toolchain` (`:latest` and `:llvm`). `docs/llvm.md` has the details (variants, upgrading, what differs from gcc).
 
-## Building the toolchain
-
-I've added gradle tasks to build a stage-3 gcc compiler with support for C and C++.
-
-You can run these manually but I'd recommend using the docker image.
-
-Then execute:
-
-    PATH=$PATH:~/git/tinker-kernel/arm-eabi/bin
-    ./gradlew makeInstallBintutilsArm makeInstallGccStage1Arm makeInstallNewlibArm makeInstallGccStage3Arm installTinkerArm makeInstallGdbArm
-
-    PATH=$PATH:~/git/tinker-kernel/aarch64-elf/bin
-    ./gradlew makeInstallBintutilsAArch64 makeInstallGccStage1Aarch64 makeInstallNewlibAArch64 makeInstallGccStage3Aarch64 makeInstallGdbAArch64
-
-## Docker image
-
-The `Dockerfile` builds the arm-eabi toolchain above (including `installTinkerArm` and gdb) and the stock aarch64-elf toolchain (binutils, gcc, newlib, gdb; its own build stage, so the two build in parallel and cache separately) into `/opt/tinker`, along with a JDK, host gcc and `qemu-system-arm` (which also provides `qemu-system-aarch64`), so the kernel, test programs and utilBuilder can be built and run under QEMU without building the toolchain.
-
-    docker build -t tinker-toolchain .        # or: docker pull ghcr.io/sam-truscott/tinker-kernel-toolchain
-    docker run --rm -it -v "$PWD":/work tinker-toolchain
-    ./gradlew armRaspPi4DebugExecutable       # inside the container
-
-Inside the container `toolchainDir` is already set to `/opt/tinker`. The Tinker runtime is installed as it was when the image was built; after changing the API run `./gradlew installTinkerArm` (it only changes the container, not the image). The container runs as root, so add `--user "$(id -u):$(id -g)"` to keep build outputs owned by you.
-
-Each interactive shell prints where the tools are (`/opt/tinker/README`, from `docker/README`).
-
-## LLVM toolchain
-
-LLVM is to replace gcc (the builds don't use it yet, see `docs/llvm.md`). `Dockerfile.llvm` installs it into `/opt/tinker/llvm`, published as `ghcr.io/sam-truscott/tinker-kernel-toolchain:llvm`:
-
-- clang, lld and the LLVM binutils (`llvm-objdump`, `llvm-objcopy`, `llvm-ar`, ...) from the prebuilt LLVM release, pinned by SHA-512 in `llvmToolchain/build.gradle`. There is no binutils: `<triple>.cfg` files beside clang make it link with lld, the host's included (clang is the host compiler too, with the sanitizers).
-- compiler-rt's builtins (what `-lgcc` was) and newlib, built with that clang for each variant in `llvmToolchain/variants.sh`, in `lib/clang-runtimes/<variant>/{include,lib}`:
+- clang, lld, clangd and the LLVM binutils from the prebuilt LLVM release, pinned by SHA-512 in `llvmToolchain/build.gradle`. There is no binutils: `<triple>.cfg` files beside clang make it link with lld, the host's included (clang is the host compiler too, with the sanitizers).
+- compiler-rt's builtins (`-lclang_rt.builtins`) and newlib, built with that clang for each variant in `llvmToolchain/variants.sh`, in `lib/clang-runtimes/<variant>/{include,lib}`:
   - `arm-none-eabi/armv6_soft`: Pi 1, soft-float (softfp uses it too)
   - `arm-none-eabi/armv7a_soft`: Pi 2 soft-float and softfp
   - `arm-none-eabi/armv7a_hard_neon`: Pi 2 hard-float ABI (VFPv4/NEON)
   - `aarch64-none-elf/aarch64`: AArch64 with FP/SIMD
   - `aarch64-none-elf/aarch64_nofp`: builtins only, for `-mgeneral-regs-only` (newlib's headers come from `aarch64`)
-- gdb-multiarch, QEMU, a JDK and gh, as in the gcc image.
+- gdb-multiarch, QEMU, a JDK and gh.
 
-Like gcc's multilibs, clang picks the variant from the compiler flags (`lib/clang-runtimes/multilib.yaml`); `clang <flags> -print-multi-directory` shows which. Use `--target=arm-none-eabi` or `--target=aarch64-none-elf`, the triples the `.cfg` files cover.
+clang picks the variant from the compiler flags (`lib/clang-runtimes/multilib.yaml`); `clang <flags> -print-multi-directory` shows which. Use `--target=arm-none-eabi` or `--target=aarch64-none-elf`, the triples the `.cfg` files cover. `installTinkerArm` and `installTinkerAArch64` put the Tinker runtime (`libtinker.a`, `crt0.o`, headers) into the `armv6_soft`, `armv7a_hard_neon` and `aarch64` variants.
 
-    docker build -f Dockerfile.llvm -t tinker-toolchain-llvm .
-    docker run --rm -it -v "$PWD":/work tinker-toolchain-llvm
+## Docker image
 
-Without Docker, `./gradlew installLlvm makeInstallCompilerRt makeInstallNewlibLlvm` (in that order; needs zstd, cmake, ninja, make and the host's libc headers) installs it into `<toolchainDir>/llvm`. The image build ends with `docker/llvm-smoke-test.sh`, which compiles and links for every variant and checks their floating point.
+    docker build -t tinker-toolchain .        # or: docker pull ghcr.io/sam-truscott/tinker-kernel-toolchain
+    docker run --rm -it -v "$PWD":/work tinker-toolchain
+    ./gradlew armRaspPi4DebugExecutable       # inside the container
+
+Inside the container `toolchainDir` is already set to `/opt/tinker`. The image has no Tinker runtime; `./gradlew installTinkerArm`/`installTinkerAArch64` install it (into the container, not the image), and again after changing the API. The container runs as root, so add `--user "$(id -u):$(id -g)"` to keep build outputs owned by you. The image build ends with `docker/llvm-smoke-test.sh`, which compiles and links for every variant and checks their floating point.
+
+Each interactive shell prints where the tools are (`/opt/tinker/README`, from `docker/README`).
+
+Without Docker, `./gradlew installLlvm makeInstallCompilerRt makeInstallNewlib` (in that order; needs zstd, cmake, ninja, make and the host's libc headers) installs it into `<toolchainDir>/llvm`.
 
 ## VS Code dev container
 
@@ -175,9 +152,9 @@ Without Docker, `./gradlew installLlvm makeInstallCompilerRt makeInstallNewlibLl
 
 - Runs as a non-root `vscode` user remapped to your UID, so build outputs in the checkout stay owned by you.
 - The Gradle cache is kept in the `tinker-gradle-caches` volume across container rebuilds.
-- `.vscode/c_cpp_properties.json` has Pi 4 (AArch64), Pi 2 and Pi 1 IntelliSense configurations using the image's `aarch64-elf-gcc` and `arm-eabi-gcc` (these paths only exist inside the container).
+- clangd (the `vscode-clangd` extension) reads `compile_commands.json`: build, then `./gradlew compileCommands` (AArch64 debug; `-PcompileCommandsPlatform=tinkerArm7` or `tinkerArm6`, `-PcompileCommandsBuildType=release` for others). cpptools is there for the debugger, its IntelliSense off.
 - `.vscode/tasks.json` builds the Pi 4 debug kernel (the default build task), packages it as `kernel8.img` and runs it in QEMU (the quickstart above, building utilBuilder first). The Pi 2 build and run tasks are still there.
-- `.vscode/launch.json` "Debug Pi 4 kernel in QEMU" builds and packages the kernel, starts QEMU halted waiting for gdb on port 1234 with the serial console in the task terminal, attaches `aarch64-elf-gdb`, and stops QEMU when debugging ends. "Debug Pi 2 kernel in QEMU" does the same with `arm-eabi-gdb`.
+- `.vscode/launch.json` "Debug Pi 4 kernel in QEMU" builds and packages the kernel, starts QEMU halted waiting for gdb on port 1234 with the serial console in the task terminal, attaches `gdb-multiarch`, and stops QEMU when debugging ends. "Debug Pi 2 kernel in QEMU" does the same for the Pi 2.
 
 # Loading / Packaging
 
@@ -200,7 +177,7 @@ The intention is that the kernel is started by firmware or bootloader like u-boo
 
 The utilBuilder program can be used to package the kernel and user-land services and programs.
 
-We need to tell it the output file 'kernel.img', the format 'arm-eabi' and endianness 'small', the kernel ELF and then a list of all the user-land process ELFs (which can be empty).
+We need to tell it the output file 'kernel.img', the tool prefix 'llvm' (it runs llvm-objcopy and llvm-readelf) and endianness 'small', the kernel ELF and then a list of all the user-land process ELFs (which can be empty).
 
 Firstly, utilBuilder must be built. It's a separate Gradle build (JDK 11 or newer) with its own wrapper:
 
@@ -214,7 +191,7 @@ Then build the kernel and the test 'hello world' program and package them:
     # Execute from inside the tinker directory
     ./gradlew armRaspPi2DebugExecutable elfLoaderTestTinkerArm6DebugExecutable
 
-    java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel.img arm-eabi small \
+    java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel.img llvm small \
         bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 \
         elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/debug/elfLoaderTest
 
@@ -235,9 +212,9 @@ To boot the image in QEMU it must be loaded at 0x8000 like the Pi firmware does,
 
 The app prints `hello world` and exits. The kernel shell's `procs` command lists running processes; apps are named after their file.
 
-The AArch64 kernels are packaged the same way, with `aarch64-elf` as the architecture and `kernel8.img` as the name the Pi 3 and 4 firmware loads (at 0x80000). QEMU loads a raw AArch64 image given with `-kernel` at the same address (`-bios` doesn't work for it). Applications follow the kernel as on the 32-bit ports; the kernel alone:
+The AArch64 kernels are packaged the same way, with `kernel8.img` as the name the Pi 3 and 4 firmware loads (at 0x80000). QEMU loads a raw AArch64 image given with `-kernel` at the same address (`-bios` doesn't work for it). Applications follow the kernel as on the 32-bit ports; the kernel alone:
 
-    java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel8.img aarch64-elf small \
+    java -jar utilBuilder/build/libs/utilBuilder-bin-1.0.0.jar kernel8.img llvm small \
         bspRaspberryPi/build/exe/armRaspPi3/debug/armRaspPi3
     qemu-system-aarch64 -kernel kernel8.img -machine raspi3b -serial stdio -display none -no-reboot
 
@@ -247,9 +224,9 @@ The following is an example process that can be loaded into the kernel.
 
     ./gradlew elfLoaderTestTinkerArm6ReleaseExecutable
 
-We can check the layout of the process with objdump.
+We can check the layout of the process with llvm-objdump.
 
-    arm-eabi-objdump -x elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/release/elfLoaderTest
+    llvm-objdump -x elfLoaderTest/build/exe/elfLoaderTest/tinkerArm6/release/elfLoaderTest
 
 To load the elf it needs to be packaged into the kernel image with utilBuilder (see above) or loaded via a syscall from another process (such as an init process).
 
@@ -303,7 +280,7 @@ or
     qemu-system-arm -kernel bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2 -gdb tcp::1234 -no-reboot -no-shutdown -machine raspi2b -serial stdio -display none
 
     # Start a debugger
-    arm-eabi-gdb bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2
+    gdb-multiarch bspRaspberryPi/build/exe/armRaspPi2/debug/armRaspPi2
     # Connect to the debugger
     target remote localhost:1234
     # Set a breakpoint at the start
@@ -311,10 +288,10 @@ or
     # Start the kernel
     continue
 
-The AArch64 kernels are started with `qemu-system-aarch64` from a packaged image, not the bare ELF: the kernel reads the application table that follows its text, which an ELF doesn't have (see "Packaging Builds"). Debug it with `aarch64-elf-gdb` on the same ELF:
+The AArch64 kernels are started with `qemu-system-aarch64` from a packaged image, not the bare ELF: the kernel reads the application table that follows its text, which an ELF doesn't have (see "Packaging Builds"). Debug it with `gdb-multiarch` on the same ELF:
 
     qemu-system-aarch64 -kernel kernel8.img -gdb tcp::1234 -S -no-reboot -no-shutdown -machine raspi4b -serial stdio -display none
-    aarch64-elf-gdb bspRaspberryPi/build/exe/armRaspPi4/debug/armRaspPi4
+    gdb-multiarch bspRaspberryPi/build/exe/armRaspPi4/debug/armRaspPi4
     (gdb) target remote localhost:1234
     (gdb) b kernel_main
     (gdb) continue
@@ -423,6 +400,9 @@ These are the things I need to address in a rough order:
 
 ## Smaller follow-ups
 
+* Kernel: the registry's debug prints (`registry.c`, `%s` of `name`) read a 64 character name that fills `MAX_SHARED_OBJECT_NAME_LENGTH` without a terminator past its end, and `print_out_print_string` has no bound; AddressSanitizer reports it in `test_registry_wait_long_name_cycle`, so the host unit tests fail until it is fixed (only with the `REGISTRY` debug flag on a target)
+* Tests: gcc's `-fanalyzer` went with gcc; `clang --analyze` or clang-tidy over `compile_commands.json` could replace it
+* Kernel: `util_i_to_a` uses a variable length array (`rev_buffer[buffer_length]`) and negates `INT_MIN`
 * Arch: Reset and reserved exceptions taken in a privileged mode don't panic - only aborts (`bsp_abort`) and undefined instructions check the mode, so a kernel fault of those kinds is treated like a user one
 * Arch: FIQ is masked and unsupported on the 32-bit ports
   * Every exception mode (FIQ, IRQ, undefined, abort, SVC) shares one stack (`__ivtse` in `boot.S`/`boot2.S`), so an exception taken while another mode is on it overwrites it
@@ -503,8 +483,7 @@ These are the things I need to address in a rough order:
 * utilBuilder: App names are written as US-ASCII, so a non-ASCII name becomes `?`; duplicate names aren't detected; a Windows style path on Linux isn't reduced to its file name; `PayloadTest` takes `ENTRY_SIZE` from `Payload` so a wrong constant isn't caught (hard-code 36), and it doesn't check the name padding is all zero or a non-ASCII name
 * CI: The boot checks match the abort line and the `Fatal Fault: process: <app>` line separately, so another process's permission abort satisfies the first; matching the pair across lines would tie them together
 * Apps: `elfNxTest/linker.ld` has no rule for `.ARM.exidx`/`.eh_frame` (orphans if a release build emits them), `elfLoaderTest/linker.ld` only matches `*(.data.*)` so a plain `.data` would be an orphan, and the `elfNxTest` apps are only built for `tinkerArm6` (and AArch64)
-* Apps: CI (`build.yml`) and `scripts/local-verify.sh` build the 32-bit apps in debug only. The `elfFp*Test` apps used to fail every release build with `-Werror=inline` in `fp_test_common.h`; it now ignores `-Winline` and they build in release on both architectures, and `scripts/boot-aarch64-kernels.sh` boots the AArch64 release apps, but the 32-bit release apps aren't built by CI yet
-* AArch64 apps: the published toolchain image has to be rebuilt and republished once (the `Dockerfile` installs the AArch64 runtime now; the rebuild is triggered by the merge of the change to `Dockerfile`/`docker/`, and the Dockerfile's aarch64-elf stage itself has only been tried as a simulation of its `installTinkerAArch64` step, not as a full image build). Until then CI's `scripts/build-aarch64-apps.sh` installs the runtime into the image's toolchain itself, which works with the old and the new image
+* Apps: CI (`build.yml`) and `scripts/local-verify.sh` build the 32-bit apps in debug only. The `elfFp*Test` apps build in release on both architectures, and `scripts/boot-aarch64-kernels.sh` boots the AArch64 release apps, but the 32-bit release apps aren't built by CI yet
 * AArch64 apps: only QEMU, which does not model the caches. The loader cleans the data cache and invalidates the instruction cache for the code it writes before the app runs (`tgt_code_loaded`), and `elfSharedPageTest` does the same for the word it writes itself; none of that can be seen on QEMU
 * libtinker: `_write` passes a `size_t` length to `tinker_debug` as an `int` and still returns the full length, and `_sbrk` passes its `ptrdiff_t` increment to `tinker_sbrk` as an `int32_t`, so a write or a break change over 2GB is truncated on AArch64 (the casts are no-ops on the 32-bit ports, where this was always so); nothing asks for that much, and a guard would change the 32-bit stubs too, so it is left for a decision
 
@@ -524,12 +503,11 @@ These are the things I need to address in a rough order:
 * Toolchain: newlib follow-ups after the 4.6 upgrade
   * Extend `elfNewlibTest` so it covers more than printf/malloc (stdio, `exit`/`abort`, time, `errno`), otherwise a libc regression goes unnoticed
   * `crt0` should call `__libc_init_array` (static constructors); `libtinker` has no `_getentropy` stub, so apps using `arc4random`/`getentropy` fail to link
-  * `installTinkerArm`/`installTinkerAArch64` write a gcc `specs` file that makes gcc stop passing `-march` to the assembler for `.S` files, so rebuilding newlib over an installed toolchain fails (`arm/v5te` multilibs); delete `lib/gcc/<target>/<version>/specs` first, then rerun the install. The installer should stop clobbering gcc's assembler spec
 * Doc: Doc it with doxygen
 * CI: Claude review agents on PRs (security, simplicity, size, code guidelines)
   * Agents in `.claude/agents/` so they work locally in Claude Code as well as in CI
   * One workflow (Claude Code GitHub Action) runs them in parallel on the PR diff and posts a single combined review with inline comments
-  * Size agent is given real `arm-eabi-size` numbers for the base and PR release kernels
+  * Size agent is given real `llvm-size` numbers for the base and PR release kernels
   * Guidelines agent covers the CLAUDE.md rules the compiler can't; enforce the rest with flags (e.g. `-Wvla`, `-Wstack-usage`)
   * Advisory only, never a required check; run on request (`review` label or `@claude review` comment), not on every push
   * Treat PR content as untrusted: `pull_request` (not `pull_request_target`), read-only code access plus commenting, only for my PRs/comments

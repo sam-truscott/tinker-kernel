@@ -9,7 +9,7 @@ Not loaded automatically. Read the one you need before working in that area (or 
 - [docs/arm32.md](docs/arm32.md) – Pi 1/Pi 2: `archArm`, boot files, 32-bit build and gotchas.
 - [docs/aarch64.md](docs/aarch64.md) – AArch64 port: status and real-hardware coverage, layout, boot, memory/MMU, exceptions, interrupts and timers, self-tests, userland apps.
 - [docs/floating-point.md](docs/floating-point.md) – lazy FP/SIMD switching, `fp_owner`, the kernel-never-uses-FP rule and its checks.
-- [docs/llvm.md](docs/llvm.md) – the LLVM toolchain image (layout, variants, upgrading) and what moving the builds from gcc to clang changes.
+- [docs/llvm.md](docs/llvm.md) – the LLVM toolchain (image, runtime variants, upgrading) and the clang/Gradle build gotchas.
 
 ## Instruction
 - You are here to review code (i.e. security, correctness) first, and recommend changes (via edits/commits on a branch). This is my hobby.
@@ -18,13 +18,13 @@ Not loaded automatically. Read the one you need before working in that area (or 
 
 ## Build
 
-Gradle (multi-project, native `c` + `assembler` plugins, wrapper at the repo root). Cross-compilers must be on `PATH`: `arm-eabi-gcc` for 32-bit ARM, `aarch64-elf-gcc` for AArch64. Both can be built into `arm-eabi/` and `aarch64-elf/` via the `binutils`/`gcc`/`newlib`/`gdb` projects (see README; these dirs are gitignored). Development happens in WSL (Debian, `~/git/tinker-kernel`); the toolchain `bin` dirs are added to `PATH` in `~/.profile`, so run builds from a login shell (`wsl -d Debian -- bash -lc './gradlew ...'`). The same toolchains are in the `ghcr.io/sam-truscott/tinker-kernel-toolchain` image (`/opt/tinker`, the dev container), which is where to build if they aren't on `PATH`. `armRaspPi2DebugExecutable` builds there.
+Gradle (multi-project, native `c` + `assembler` plugins, wrapper at the repo root). The toolchain is LLVM (clang `--target=arm-none-eabi`/`aarch64-none-elf`, lld, `llvm-*` binutils, compiler-rt builtins and newlib per runtime variant) in `<toolchainDir>/llvm`, on `PATH`. It is in the `ghcr.io/sam-truscott/tinker-kernel-toolchain` image (`/opt/tinker`, the dev container), which is where to build; `llvmToolchain`/`newlib` can install it elsewhere (README "Toolchain"). Development happens in WSL (Debian, `~/git/tinker-kernel`), building in that image (`docker run ... ghcr.io/sam-truscott/tinker-kernel-toolchain:latest`).
 
 ```bash
 ./gradlew armRaspPi2DebugExecutable armRaspPi2ReleaseExecutable   # Pi 2 kernel
 ./gradlew armRaspPiDebugExecutable                                # Pi 1 kernel
 ./gradlew armRaspPi3DebugExecutable armRaspPi3ReleaseExecutable   # AArch64 kernel; armRaspPi4 likewise (docs/aarch64.md)
-./gradlew hostTestDriverDebugExecutable                           # unit tests on host gcc
+./gradlew hostTestDriverDebugExecutable                           # unit tests on host clang, ASan + UBSan
 ./gradlew elfNewlibTestDebugExecutable                            # userland hello world (newlib); AArch64 apps: docs/aarch64.md
 ```
 
@@ -32,7 +32,7 @@ Output lands in `<project>/build/exe/...`. `utilBuilder` is a separate Gradle bu
 
 ## Layout
 
-- `build.gradle` – shared compiler flags, build types (debug/release), toolchains and platforms: `tinkerArm6` (ARMv6, ARM1176), `tinkerArm7` (ARMv7-a, soft-float), `tinkerArmAArch64` (ARMv8-a, aarch64-elf, `-mgeneral-regs-only -mstrict-align`), and `tinkerLocal` (host gcc, for unit tests). `settings.gradle` lists subprojects.
+- `build.gradle` – shared compiler flags, build types (debug/release), toolchains and platforms: `tinkerArm6` (ARMv6, ARM1176), `tinkerArm7` (ARMv7-a, soft-float), `tinkerArmAArch64` (ARMv8-a, aarch64-none-elf, `-mgeneral-regs-only -mstrict-align`), and `tinkerLocal` (host clang with the sanitizers, for unit tests), all targets of the one `Clang` toolchain. `./gradlew compileCommands` writes `compile_commands.json` (clangd). `settings.gradle` lists subprojects.
 - `kernel/` – arch/board-independent core: `process`, `scheduler`, `memory` (dlmalloc mspaces), `objects` (pipes, semaphores, shm, timers, registry), `interrupts`, `syscall`, `loader` (ELF), `shell`, `console`, `time`, `utils`. Also builds the `kernelTests` library (the unit tests, run by `hostTestDriver`; `UNIT_TESTS` is not defined for the target kernels).
 - `api/`, `base/` – userland-facing syscall API and shared base types/headers.
 - `archArm/` – 32-bit ARM support. `archAArch64/` – the AArch64 port; it shares nothing with `archArm`.
@@ -40,7 +40,7 @@ Output lands in `<project>/build/exe/...`. `utilBuilder` is a separate Gradle bu
 - `driverSocBcm2835/` – timer, serial, intc drivers (Pi 1, Pi 2, Pi 3; the Pi 4 uses only the serial driver). `driverIntcGic400/` – GIC-400 (Pi 4). `driverTimerArmGeneric/` – ARM generic timers and clock (Pi 4, AArch64 only).
 - `libelf/` (third-party ISC), `elfLoaderTest/`, `elfNewlibTest/`, `elfNxTest/`, `elfFpTest/` – ELF parsing and test userland programs (the AArch64 ones are separate `…AArch64Test` components).
 - `hostTestDriver/` – runs the unit tests on the host (kernel tests, MMU attribute helpers, the drivers against fake registers).
-- `binutils/`, `gcc/`, `newlib/`, `gdb/` – tasks that download/build the cross toolchains. `utilBinToH/`, `utilBuilder/` – helper tools.
+- `llvmToolchain/`, `newlib/` – tasks that install LLVM and build compiler-rt's builtins and newlib for each runtime variant. `utilBinToH/`, `utilBuilder/` – helper tools.
 - `Dockerfile`, `docker/`, `.devcontainer/`, `.vscode/` – toolchain + QEMU image (installed to `/opt/tinker` via the `toolchainDir` Gradle property, published to GHCR by `.github/workflows/toolchain-image.yml`) and the VS Code dev container using it. `.github/workflows/build.yml` builds, unit-tests and boots every PR in QEMU (via `scripts/qemu-boot-test.sh`, `scripts/build-aarch64-apps.sh` and `scripts/boot-aarch64-kernels.sh`) and is a required check on master.
 
 Source convention per subproject: `src/<name>/{c,headers,asm,resources}`.

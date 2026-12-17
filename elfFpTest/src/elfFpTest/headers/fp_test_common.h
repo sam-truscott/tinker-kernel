@@ -16,9 +16,6 @@
  * app covers v0-v31 whole (128 bits), and FPCR and FPSR stand in for FPSCR (the rounding mode is in the same bits).
  */
 
-/* a release build (-Oz) leaves the larger helpers as calls, which -Winline (an error here) reports for an inline function */
-#pragma GCC diagnostic ignored "-Winline"
-
 #include <stdint.h>
 #include "tinker_api_process.h"
 #include "tinker_api_time.h"
@@ -152,7 +149,7 @@ static inline uint32_t read_all_registers_or(void)
 /*
  * A register's low half holds pattern + its number in its low word and the complement of that in its high word, and
  * its high half the complement of the low half. There is no clobber list: v8-v15 are callee-saved, so naming them
- * would make gcc restore them when it returns from here.
+ * would make the compiler restore them when it returns from here.
  */
 static inline void fill_all_registers(const uint32_t pattern)
 {
