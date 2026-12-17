@@ -11,13 +11,15 @@ apply plugin: 'c'
  *    must be the only FPU user in their boot, so the boot tests run them alone
  *  - elfUndefinedTest executes an undefined instruction and must be aborted
  * The platforms pass -mfloat-abi=soft, so the FPU options are given in the component's own flags.
+ * The register checks (fp_test_common.h) set and read the FPU registers in inline asm and expect compiler generated
+ * code between their statements to leave them alone, which clang's vectorisers (on at -Oz) don't: they are off here.
  */
 model {
     components {
         elfFpTest(NativeExecutableSpec) {
             targetPlatform "tinkerArm6"
             binaries.all {
-                cCompiler.args "-mfpu=vfp", "-mfloat-abi=softfp"
+                cCompiler.args "-mfpu=vfp", "-mfloat-abi=softfp", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=vfp"
                 linker.args "-lgcc",
                      "-T",
@@ -34,7 +36,7 @@ model {
         elfFpNeonTest(NativeExecutableSpec) {
             targetPlatform "tinkerArm7"
             binaries.all {
-                cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DFP_TEST_D32"
+                cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DFP_TEST_D32", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=neon-vfpv4"
                 linker.args "-lgcc",
                      "-T",
@@ -57,7 +59,7 @@ model {
         elfFpProcessTest(NativeExecutableSpec) {
             targetPlatform "tinkerArm6"
             binaries.all {
-                cCompiler.args "-mfpu=vfp", "-mfloat-abi=softfp"
+                cCompiler.args "-mfpu=vfp", "-mfloat-abi=softfp", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=vfp"
                 linker.args "-lgcc",
                      "-T",
@@ -77,7 +79,7 @@ model {
         elfFpProcessLateTest(NativeExecutableSpec) {
             targetPlatform "tinkerArm6"
             binaries.all {
-                cCompiler.args "-mfpu=vfp", "-mfloat-abi=softfp", "-DFP_PROCESS_LATE"
+                cCompiler.args "-mfpu=vfp", "-mfloat-abi=softfp", "-DFP_PROCESS_LATE", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=vfp"
                 linker.args "-lgcc",
                      "-T",
@@ -100,7 +102,7 @@ model {
         elfFpProcessNeonTest(NativeExecutableSpec) {
             targetPlatform "tinkerArm7"
             binaries.all {
-                cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DFP_TEST_D32"
+                cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DFP_TEST_D32", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=neon-vfpv4"
                 linker.args "-lgcc",
                      "-T",
@@ -123,7 +125,7 @@ model {
         elfFpProcessNeonLateTest(NativeExecutableSpec) {
             targetPlatform "tinkerArm7"
             binaries.all {
-                cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DFP_TEST_D32", "-DFP_PROCESS_LATE"
+                cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DFP_TEST_D32", "-DFP_PROCESS_LATE", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=neon-vfpv4"
                 linker.args "-lgcc",
                      "-T",
@@ -146,7 +148,7 @@ model {
         elfFpExitTest(NativeExecutableSpec) {
             targetPlatform "tinkerArm6"
             binaries.all {
-                cCompiler.args "-mfpu=vfp", "-mfloat-abi=softfp"
+                cCompiler.args "-mfpu=vfp", "-mfloat-abi=softfp", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=vfp"
                 linker.args "-lgcc",
                      "-T",
@@ -166,7 +168,7 @@ model {
         elfFpExitNeonTest(NativeExecutableSpec) {
             targetPlatform "tinkerArm7"
             binaries.all {
-                cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DFP_TEST_D32"
+                cCompiler.args "-mfpu=neon-vfpv4", "-mfloat-abi=softfp", "-DFP_TEST_D32", "-fno-vectorize", "-fno-slp-vectorize"
                 assembler.args "-mfpu=neon-vfpv4"
                 linker.args "-lgcc",
                      "-T",
@@ -209,8 +211,9 @@ model {
         elfFpAArch64Test(NativeExecutableSpec) {
             targetPlatform "tinkerArmAArch64"
             binaries.all {
-                cCompiler.args "-march=armv8-a+fp+simd"
-                linker.args "-lgcc",
+                cCompiler.args "-march=armv8-a+fp+simd", "-fno-vectorize", "-fno-slp-vectorize"
+                linker.args "-march=armv8-a+fp+simd",
+                     "-lclang_rt.builtins",
                      "-Wl,-z,max-page-size=4096",
                      "-T",
                      projectDir.path + "/src/elfFpTest/resources/linker.ld"
@@ -232,8 +235,9 @@ model {
         elfFpProcessAArch64Test(NativeExecutableSpec) {
             targetPlatform "tinkerArmAArch64"
             binaries.all {
-                cCompiler.args "-march=armv8-a+fp+simd"
-                linker.args "-lgcc",
+                cCompiler.args "-march=armv8-a+fp+simd", "-fno-vectorize", "-fno-slp-vectorize"
+                linker.args "-march=armv8-a+fp+simd",
+                     "-lclang_rt.builtins",
                      "-Wl,-z,max-page-size=4096",
                      "-T",
                      projectDir.path + "/src/elfFpTest/resources/linker.ld"
@@ -255,8 +259,9 @@ model {
         elfFpProcessLateAArch64Test(NativeExecutableSpec) {
             targetPlatform "tinkerArmAArch64"
             binaries.all {
-                cCompiler.args "-march=armv8-a+fp+simd", "-DFP_PROCESS_LATE"
-                linker.args "-lgcc",
+                cCompiler.args "-march=armv8-a+fp+simd", "-DFP_PROCESS_LATE", "-fno-vectorize", "-fno-slp-vectorize"
+                linker.args "-march=armv8-a+fp+simd",
+                     "-lclang_rt.builtins",
                      "-Wl,-z,max-page-size=4096",
                      "-T",
                      projectDir.path + "/src/elfFpTest/resources/linker.ld"
@@ -278,8 +283,9 @@ model {
         elfFpExitAArch64Test(NativeExecutableSpec) {
             targetPlatform "tinkerArmAArch64"
             binaries.all {
-                cCompiler.args "-march=armv8-a+fp+simd"
-                linker.args "-lgcc",
+                cCompiler.args "-march=armv8-a+fp+simd", "-fno-vectorize", "-fno-slp-vectorize"
+                linker.args "-march=armv8-a+fp+simd",
+                     "-lclang_rt.builtins",
                      "-Wl,-z,max-page-size=4096",
                      "-T",
                      projectDir.path + "/src/elfFpTest/resources/linker.ld"
@@ -301,7 +307,7 @@ model {
         elfUndefinedAArch64Test(NativeExecutableSpec) {
             targetPlatform "tinkerArmAArch64"
             binaries.all {
-                linker.args "-lgcc",
+                linker.args "-lclang_rt.builtins",
                      "-Wl,-z,max-page-size=4096",
                      "-T",
                      projectDir.path + "/src/elfFpTest/resources/linker.ld"

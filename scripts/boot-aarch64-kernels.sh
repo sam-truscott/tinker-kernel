@@ -24,7 +24,7 @@ boot() {
     local machine=$2
     shift 2
     echo "== Boot $kernel on $machine"
-    java -jar "$UTIL_BUILDER" kernel8.img aarch64-elf small "bspRaspberryPi/build/exe/$kernel"
+    java -jar "$UTIL_BUILDER" kernel8.img llvm small "bspRaspberryPi/build/exe/$kernel"
     BOOT_FAIL_REGEX='FAILED|failed' scripts/qemu-boot-test.sh kernel8.img "$machine" 60 "$@"
 }
 
@@ -53,7 +53,7 @@ boot_apps() {
     shift 3
     echo "== Boot $kernel on $machine with the $type apps"
     mapfile -t apps < <(apps_of "$type")
-    java -jar "$UTIL_BUILDER" kernel8.img aarch64-elf small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
+    java -jar "$UTIL_BUILDER" kernel8.img llvm small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
     BOOT_FAIL_REGEX='FAILED|failed' scripts/qemu-boot-test.sh kernel8.img "$machine" 90 "$@" \
         ': hello world$' 'hello world from newlib' 'malloc test passed' 'fp test passed \(hardware\)' \
         'nx-test: shared page ok' \
@@ -74,7 +74,7 @@ boot_exit_app() {
     local machine=$2
     local type=$3
     echo "== Boot $kernel on $machine with the $type FP exit app (alone)"
-    java -jar "$UTIL_BUILDER" kernel8.img aarch64-elf small "bspRaspberryPi/build/exe/$kernel" \
+    java -jar "$UTIL_BUILDER" kernel8.img llvm small "bspRaspberryPi/build/exe/$kernel" \
         "elfFpTest/build/exe/elfFpExitAArch64Test/$type/elfFpExitAArch64Test"
     BOOT_FAIL_REGEX='FAILED|failed' scripts/qemu-boot-test.sh kernel8.img "$machine" 60 \
         'fp-trap-test: thread exit while owner passed v0-v31'

@@ -57,7 +57,7 @@ model {
         elfWriteCodeAArch64Test(NativeExecutableSpec) {
             targetPlatform "tinkerArmAArch64"
             binaries.all {
-                linker.args "-lgcc",
+                linker.args "-lclang_rt.builtins",
                      "-Wl,-z,max-page-size=4096",
                      "-T",
                      projectDir.path + "/src/elfNxTest/resources/linker.ld"
@@ -76,7 +76,7 @@ model {
         elfExecHeapAArch64Test(NativeExecutableSpec) {
             targetPlatform "tinkerArmAArch64"
             binaries.all {
-                linker.args "-lgcc",
+                linker.args "-lclang_rt.builtins",
                      "-Wl,-z,max-page-size=4096",
                      "-T",
                      projectDir.path + "/src/elfNxTest/resources/linker.ld"
@@ -95,7 +95,7 @@ model {
         elfSharedPageAArch64Test(NativeExecutableSpec) {
             targetPlatform "tinkerArmAArch64"
             binaries.all {
-                linker.args "-lgcc",
+                linker.args "-lclang_rt.builtins",
                      "-Wl,-z,max-page-size=4096",
                      "-T",
                      projectDir.path + "/src/elfNxTest/resources/linker_shared_page.ld"

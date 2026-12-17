@@ -11,9 +11,6 @@
 
 #include "tgt_types.h"
 
-/* as in the 32-bit tgt_io.h: optimising these keeps the always_inline accessors inlined in debug builds */
-#pragma GCC push_options
-#pragma GCC optimize ("-Og")
 #define out_(N,T) \
 	static inline void out_##N(T * const addr, T value) __attribute__((always_inline)); \
 	static inline void out_##N(T * const addr, T value) \
@@ -46,7 +43,5 @@ in_(u32, uint32_t)
 in_(s32, int32_t)
 in_(u64, uint64_t)
 in_(s64, int64_t)
-
-#pragma GCC pop_options
 
 #endif /* TGT_IO_H_ */

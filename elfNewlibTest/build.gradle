@@ -48,9 +48,10 @@ model {
             targetPlatform "tinkerArmAArch64"
             binaries.all {
                 cCompiler.args "-march=armv8-a+fp+simd", "-DNEWLIB_FP_HARDWARE"
-                linker.args "-Wl,-z,max-page-size=4096",
+                linker.args "-march=armv8-a+fp+simd",
+                     "-Wl,-z,max-page-size=4096",
                      "-l:crt0.o",
-                     "-Wl,--start-group", "-lc", "-ltinker", "-lgcc", "-Wl,--end-group",
+                     "-lc", "-ltinker", "-lclang_rt.builtins",
                      "-T",
                      projectDir.path + "/src/elfNewlibTest/resources/linker.ld"
             }

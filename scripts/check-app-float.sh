@@ -33,8 +33,8 @@ if [ "$mode" = hardabi ]; then
     shift
 fi
 
-objdump=${OBJDUMP:-arm-eabi-objdump}
-readelf=${READELF:-arm-eabi-readelf}
+objdump=${OBJDUMP:-llvm-objdump}
+readelf=${READELF:-llvm-readelf}
 rules=$scripts/fpu-instructions.awk
 elf_machine_aarch64=183
 # the machine is byte 18 of the ELF header (a missing file is reported below)
@@ -43,8 +43,6 @@ if [ -f "$elf" ] && [ "$(od -An -tu1 -j18 -N1 "$elf" | tr -d ' ')" -eq $elf_mach
         echo "FAIL: $mode does not apply to an AArch64 ELF ($elf), only hard"
         exit 1
     fi
-    objdump=${AARCH64_OBJDUMP:-aarch64-elf-objdump}
-    readelf=${AARCH64_READELF:-aarch64-elf-readelf}
     rules=$scripts/fpu-instructions-aarch64.awk
 fi
 for tool in "$objdump" "$readelf"; do

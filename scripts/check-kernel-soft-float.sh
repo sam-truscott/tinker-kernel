@@ -8,12 +8,11 @@
 #
 #   scripts/check-kernel-soft-float.sh [kernel elf]...
 # With no arguments checks every Pi kernel that has been built (the Pi 1 and Pi 2 ones must be, the AArch64 ones are
-# checked when present). The architecture of each ELF decides which objdump and rules are used.
+# checked when present). The architecture of each ELF decides which rules are used; llvm-objdump reads both.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-arm_objdump=${OBJDUMP:-arm-eabi-objdump}
-aarch64_objdump=${AARCH64_OBJDUMP:-aarch64-elf-objdump}
+objdump=${OBJDUMP:-llvm-objdump}
 elf_machine_aarch64=183
 
 if [ $# -eq 0 ]; then
@@ -32,12 +31,10 @@ for elf in "$@"; do
     fi
     machine=$(od -An -tu1 -j18 -N1 "$elf" | tr -d ' ')
     if [ "$machine" -eq "$elf_machine_aarch64" ]; then
-        objdump=$aarch64_objdump
         rules=scripts/fpu-instructions-aarch64.awk
         allowed_symbols='^aarch64_fpu_'
         allowed_name='aarch64_fpu_*'
     else
-        objdump=$arm_objdump
         rules=scripts/fpu-instructions.awk
         allowed_symbols='^arm_fpu_'
         allowed_name='arm_fpu_*'

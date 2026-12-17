@@ -36,24 +36,21 @@ allprojects {
                     buildable = false
                 }
 	        all {
-	            /* https://gcc.gnu.org/onlinedocs/gcc/Warning-Options.html */
+	            /* https://clang.llvm.org/docs/DiagnosticsReference.html */
 		    cCompiler.args "-pedantic",   /* always be pedantic - see below */
 		        "-pedantic-errors",
 		        "-Wall",
 		        "-Wextra",
 		        "-Werror",
-		        "-Wshadow=global",
-		        "-Winline",
+		        "-Wshadow",
 		        "-Wundef",
 		        "-Wstrict-prototypes",
 		        "-Wwrite-strings",
 		        "-Wfloat-equal",
 		        "-Wpointer-arith",
 		        "-Wnull-dereference",
-		        "-Warray-bounds=2",
+		        "-Warray-bounds",
 		        "-Wcast-align",
-		        "-Waggregate-return",
-		        "-Wstrict-overflow=3",
 		        "-Wswitch-default",
 		        "-Wswitch-enum",
 		        "-Wformat=2",
@@ -77,13 +74,11 @@ allprojects {
 		        cCompiler.args "-O0",     /* no optimisation */
 		            "-g",
 		            "-g3",                /* lots of debugging */
-		            "-fverbose-asm",
 		            "-DKERNEL_SHELL",     /* enable internal shell */
                             "-DKERNEL_SHELL_DEBUG" /* enable shell debugging */
 		        assembler.args "-g"       /* line info for .S files */
 		    } else if (buildType == buildTypes.release) {
 		        cCompiler.args "-Oz",     /* aggressively optimize for size */
-		        	"-s",				  /* strip */
 		            "-g0",                /* no debugging */
 		            "-UKERNEL_DEBUGGING", /* no debugging */
 		            "-DKERNEL_SHELL",     /* enable shell */
@@ -228,18 +223,26 @@ allprojects {
 			    args << "-nostdlib"
 	                }
 	            }
-	            /* gcc for arm v8-a */
+	        }
+	        tinkerClang(Clang) {
+	            /* clang for arm v8-a: aarch64-none-elf, linked by lld (bin/aarch64-unknown-none-elf.cfg). The flags pick the
+	               runtime variants in lib/clang-runtimes (llvmToolchain/multilib.yaml); -Werror makes a missing one an error */
 	            target("tinkerArmAArch64") {
-	                File srcDir = new File("src")
-	                cppCompiler.executable = "aarch64-elf-gcc"
-	                cCompiler.executable = "aarch64-elf-gcc"
-	                assembler.executable = "aarch64-elf-gcc"
-	                linker.executable = "aarch64-elf-gcc"
-	                staticLibArchiver.executable = "aarch64-elf-ar"
+	                /* Gradle passes -nostdinc and the include directories it finds by running the compiler with these
+	                   arguments: without them they are the host's (glibc) rather than the variant's (newlib) */
+	                compilerProbeArgs "--target=aarch64-none-elf", "-march=armv8-a"
+	                cppCompiler.executable = "clang"
+	                cCompiler.executable = "clang"
+	                assembler.executable = "clang"
+	                linker.executable = "clang"
+	                staticLibArchiver.executable = "llvm-ar"
 	                assembler.withArguments { args ->
-                        args << "-march=armv8-a"
+	                    args << "--target=aarch64-none-elf"
+	                    args << "-march=armv8-a"
+	                    args << "-c"
 	                }
 	                cCompiler.withArguments { args ->
+	                    args << "--target=aarch64-none-elf"
 	                    args << "-I" + projectDir + "/../archAArch64/src/archAArch64/headers"
 		            args << "-march=armv8-a"
 	                    /* soft-float like the 32-bit kernel: only arch code may touch the FP/SIMD registers. User code that uses
@@ -251,11 +254,13 @@ allprojects {
 	                    args << "-fpic"
 	                    args << "-fno-builtin"
 		            args << "-ffreestanding"
-		            args << "-fanalyzer" /* https://gcc.gnu.org/onlinedocs/gcc-10.1.0/gcc/Static-Analyzer-Options.html */
 	                }
 	                linker.withArguments { args ->
+	                    args << "--target=aarch64-none-elf"
+	                    args << "-Werror"
 			    args << "-march=armv8-a"
-	                    args << "-fpic"
+	                    /* the same choice at link time, which picks the variant whose builtins (and libc) are linked */
+	                    if (!args.any { it == "-march=armv8-a+fp+simd" }) { args << "-mgeneral-regs-only" }
 	                    args << "-nostartfiles"
 			    args << "-nodefaultlibs"
 			    args << "-nostdlib"
