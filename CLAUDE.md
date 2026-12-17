@@ -9,6 +9,7 @@ Not loaded automatically. Read the one you need before working in that area (or 
 - [docs/arm32.md](docs/arm32.md) – Pi 1/Pi 2: `archArm`, boot files, 32-bit build and gotchas.
 - [docs/aarch64.md](docs/aarch64.md) – AArch64 port: status and real-hardware coverage, layout, boot, memory/MMU, exceptions, interrupts and timers, self-tests, userland apps.
 - [docs/floating-point.md](docs/floating-point.md) – lazy FP/SIMD switching, `fp_owner`, the kernel-never-uses-FP rule and its checks.
+- [docs/llvm.md](docs/llvm.md) – the LLVM toolchain image (layout, variants, upgrading) and what moving the builds from gcc to clang changes.
 
 ## Instruction
 - You are here to review code (i.e. security, correctness) first, and recommend changes (via edits/commits on a branch). This is my hobby.
