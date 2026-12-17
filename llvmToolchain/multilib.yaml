@@ -1,0 +1,27 @@
+# Picks the runtime variants (llvm/variants.sh) under lib/clang-runtimes from a program's compiler
+# flags, the way gcc picks a multilib: see https://clang.llvm.org/docs/Multilib.html.
+# clang -print-multi-flags-experimental <flags> shows the flags matched against, and
+# clang -print-multi-directory <flags> the variant selected. Every matching variant is used, the
+# later ones searched first, so the AArch64 general-registers-only builds find aarch64_nofp's
+# builtins and aarch64's newlib headers.
+MultilibVersion: 1.0
+
+Variants:
+- Dir: arm-none-eabi/armv6_soft
+  Flags: [--target=armv6kz-unknown-none-eabi, -mfloat-abi=soft]
+- Dir: arm-none-eabi/armv7a_soft
+  Flags: [--target=armv7-unknown-none-eabi, -mfloat-abi=soft]
+- Dir: arm-none-eabi/armv7a_hard_neon
+  Flags: [--target=armv7-unknown-none-eabihf, -mfloat-abi=hard, -mfpu=neon-vfpv4]
+- Dir: aarch64-none-elf/aarch64
+  Flags: [--target=aarch64-unknown-none-elf]
+- Dir: aarch64-none-elf/aarch64_nofp
+  Flags: [--target=aarch64-unknown-none-elf, -mgeneral-regs-only]
+
+Mappings:
+# softfp passes floating point arguments in integer registers, so it links the soft-float variant
+- Match: -mfloat-abi=softfp
+  Flags: [-mfloat-abi=soft]
+# -mgeneral-regs-only reaches the multilib flags as +nofp in -march
+- Match: -march=armv8[^+]*(\+[a-z0-9.]+)*\+nofp(\+[a-z0-9.]+)*
+  Flags: [-mgeneral-regs-only]

@@ -1,0 +1,92 @@
+apply plugin: 'c'
+
+/*
+ * The LLVM toolchain (README "LLVM toolchain", Dockerfile.llvm), installed in <toolchainDir>/llvm:
+ *  - installLlvm: clang, lld and the LLVM binutils from the prebuilt LLVM release for the build machine
+ *  - makeInstallCompilerRt: compiler-rt's builtins (the -lgcc of clang), built with that clang for each
+ *    runtime variant in variants.sh, and multilib.yaml, which picks a variant from a program's flags
+ * newlib/build.gradle builds newlib for the same variants (makeInstallNewlibLlvm). Run in that order.
+ */
+
+def llvmVersion = '23.1.8'
+/* The release tarball for each build machine (os.arch), with its SHA-512. GitHub publishes SHA-256 only (the asset
+   digest and the build provenance in <tarball>.jsonl); the SHA-512 was computed from a download matching both. */
+def llvmReleases = [
+    aarch64: [name: "LLVM-${llvmVersion}-Linux-ARM64",
+              sha512: 'b35032d3348f8e780e68170d8194e27ac68b60d86e4417ac24c1285cbb104b8c4296794605783551a784560a08fdb2cd49402f51b3da9a446f9f4823b5373dda'],
+    amd64:   [name: "LLVM-${llvmVersion}-Linux-X64",
+              sha512: '5f03937efcfcf8b854e92e7c2e0481ac1fc2164b48fce8b6eb5f46e3da1c6f83533fe467b0d9915830e2e3f14bb1f7b4cb9823fc3b92a505c1d7e360fdce49a9'],
+]
+def hostArch = System.getProperty('os.arch') == 'x86_64' ? 'amd64' : System.getProperty('os.arch')
+def llvmRelease = llvmReleases[hostArch]
+def llvmSource = "llvm-project-${llvmVersion}.src"
+def llvmDir = rootProject.ext.toolchainRoot + '/llvm'
+def releaseUrl = "https://github.com/llvm/llvm-project/releases/download/llvmorg-${llvmVersion}"
+
+task downloadLlvm(type: Downloader) {
+    def name = llvmRelease?.name ?: "LLVM-${llvmVersion}-Linux-${hostArch}"
+    sourceUrl = "${releaseUrl}/${name}.tar.zst"
+    target = file("${name}.tar.zst")
+    sha512 = llvmRelease?.sha512 ?: ''
+    doFirst {
+        if (llvmRelease == null) {
+            throw new GradleException("No LLVM ${llvmVersion} Linux release for a ${hostArch} build machine")
+        }
+    }
+}
+
+task installLlvm(type: Exec, dependsOn: downloadLlvm) {
+    workingDir projectDir
+    commandLine 'bash', 'install-llvm.sh', downloadLlvm.target.absolutePath, llvmDir
+}
+
+/* compiler-rt's source comes from the llvm-project source release (GPG signed as well as attested) */
+task downloadLlvmSource(type: Downloader) {
+    sourceUrl = "${releaseUrl}/${llvmSource}.tar.xz"
+    target = file("${llvmSource}.tar.xz")
+    sha512 = '373ab6cede3e9a41aed94eb49fb67ab9baf7d800ef911a78a71e81bad8baffa17f1606f3f7acacf9f2bf3d0a977d04b999530e8124527757e22356953be9ecbe'
+}
+
+/* only what the builtins build reads: compiler-rt, the shared CMake modules and SipHash (pointer authentication) */
+task untarCompilerRt(type: Exec, dependsOn: downloadLlvmSource) {
+    workingDir projectDir
+    commandLine 'bash', '-c', "rm -rf src && mkdir src && tar -xJf ${llvmSource}.tar.xz -C src " +
+        "${llvmSource}/compiler-rt ${llvmSource}/cmake ${llvmSource}/llvm/cmake ${llvmSource}/third-party/siphash"
+}
+
+task makeInstallCompilerRt(type: Exec, dependsOn: untarCompilerRt) {
+    workingDir projectDir
+    commandLine 'bash', 'install-compiler-rt.sh', "src/${llvmSource}", 'build-compiler-rt', llvmDir
+}
+
+task cleanLlvm(type: Exec) {
+    workingDir projectDir
+    commandLine 'bash', '-c', 'rm -rf src build-compiler-rt *.tar.*'
+}
+
+cleanLlvm.outputs.upToDateWhen {false}
+clean.finalizedBy(cleanLlvm)
+
+// Downloads sourceUrl and checks it against the given SHA-512
+class Downloader extends DefaultTask {
+    @Input
+    String sourceUrl
+
+    @Input
+    String sha512
+
+    @OutputFile
+    File target
+
+    @TaskAction
+    void download() {
+        ant.get(src: sourceUrl, dest: target)
+        def digest = java.security.MessageDigest.getInstance('SHA-512')
+        target.eachByte(65536) { buffer, length -> digest.update(buffer, 0, length) }
+        def actual = digest.digest().encodeHex().toString()
+        if (actual != sha512.toLowerCase()) {
+            target.delete()
+            throw new GradleException("${target.name} doesn't match its SHA-512: expected ${sha512}, got ${actual}")
+        }
+    }
+}

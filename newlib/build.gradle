@@ -88,6 +88,22 @@ task makeInstallNewlibAArch64 (type:Exec) {
 
 makeInstallNewlibAArch64.dependsOn makeNewlibAArch64
 
+/* -------------------------------- llvm --------------------------- */
+
+/* newlib for each runtime variant of the LLVM toolchain (llvmToolchain/variants.sh), built with its clang: run
+   after llvmToolchain's installLlvm and makeInstallCompilerRt */
+task makeInstallNewlibLlvm (type:Exec) {
+    workingDir getProjectDir().getAbsolutePath()
+    commandLine 'bash',
+        'install-newlib-llvm.sh',
+        'src/newlib-4.6.0.20260123',
+        'build-llvm',
+        rootProject.ext.toolchainRoot + '/llvm',
+        project.getProperties().get("CONBUILDS")
+}
+
+makeInstallNewlibLlvm.dependsOn untarNewlib
+
 /* -------------------------------- clean --------------------------- */
 
 task cleanNewLib(type:Exec) {
@@ -95,6 +111,7 @@ task cleanNewLib(type:Exec) {
 		'-c',
 		'rm -rf build-arm-eabi;\
 		 rm -rf build-aarch64-elf;\
+		 rm -rf build-llvm;\
 		 rm -rf src//newlib-*;\
          rm -rf *.tar.gz'
 }
