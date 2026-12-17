@@ -41,8 +41,8 @@ model {
     }
 }
 
-/* Installs the runtime into the toolchain, replacing nothing in newlib. Lives here rather than in
-   gcc/build.gradle so changing it doesn't rebuild the toolchain layers of the Dockerfile. */
+/* Installs the runtime (libtinker, crt0, headers) into the armv6_soft and armv7a_hard_neon runtime variants of the
+   toolchain, replacing nothing in newlib. */
 task installTinkerArm (type:Exec, dependsOn: [
     ':api:apiTinkerArm6DebugStaticLibrary',
     ':archArm:archArmTinkerArm6DebugStaticLibrary',
@@ -57,8 +57,8 @@ task installTinkerArm (type:Exec, dependsOn: [
         rootProject.ext.toolchainRoot
 }
 
-/* The same for the aarch64-elf toolchain (one platform, no multilibs). The runtime is what elfNewlibAArch64Test links
-   and what the Docker image's aarch64-elf stage installs. */
+/* The same for AArch64, into the aarch64 variant (the FP/SIMD one the apps use). The runtime is what
+   elfNewlibAArch64Test links. */
 task installTinkerAArch64 (type:Exec, dependsOn: [
     ':api:apiTinkerArmAArch64DebugStaticLibrary',
     ':archAArch64:archAArch64DebugStaticLibrary',

@@ -68,12 +68,12 @@ int _kill(int pid, int signal) { (void)pid; (void)signal; return -1; }
 void _exit(int status) { (void)status; for (;;) { } }
 EOF
 
-# fpu_count <elf or archive> <variant>: FP/SIMD instructions in it, by the rules of scripts/check-kernel-soft-float.sh. Those
-# read GNU objdump's "addr:<tab>encoding <tab>mnemonic", llvm-objdump writes "addr: encoding <spaces><tab>mnemonic"
+# fpu_count <elf or archive> <variant>: FP/SIMD instructions in it, by the rules of scripts/check-kernel-soft-float.sh.
+# llvm-objdump decodes only what the ELF's attributes allow, and a soft-float ARM ELF's say there is no FPU
 fpu_count() {
-	local rule=$rules/fpu-instructions.awk analysis
-	[[ $2 == aarch64* ]] && rule=$rules/fpu-instructions-aarch64.awk
-	analysis=$(llvm-objdump -d "$1" | sed -E 's/^( *[0-9a-f]+:) ([0-9a-f]+( [0-9a-f]+)?) +\t/\1\t\2 \t/' | awk -f "$rule")
+	local rule=$rules/fpu-instructions.awk analysis decode=(--mattr=+vfp4,+neon)
+	[[ $2 == aarch64* ]] && rule=$rules/fpu-instructions-aarch64.awk && decode=()
+	analysis=$(llvm-objdump -d ${decode[@]+"${decode[@]}"} "$1" | awk -f "$rule")
 	# an empty disassembly would pass any check
 	grep -q '^INSTRUCTIONS [1-9]' <<< "$analysis" || { echo "FAIL: no instructions seen in $1" >&2; exit 1; }
 	grep -c '^FPU ' <<< "$analysis" || true
