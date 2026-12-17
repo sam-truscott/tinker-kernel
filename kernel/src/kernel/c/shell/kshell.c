@@ -41,7 +41,7 @@ typedef struct kshell_t
 
 static kshell_t * kshell;
 
-static char kshell_dev_name[MAX_SHARED_OBJECT_NAME_LENGTH];
+static char kshell_dev_name[MAX_SHARED_OBJECT_NAME_SIZE];
 
 static tinker_pipe_t kshell_input_pipe = 0;
 
@@ -139,7 +139,7 @@ void kshell_setup(
 
 void kshell_set_input_device(const char * const dev)
 {
-	util_memset(kshell_dev_name, 0, MAX_SHARED_OBJECT_NAME_LENGTH);
+	util_memset(kshell_dev_name, 0, sizeof(kshell_dev_name));
 	util_memcpy(kshell_dev_name, dev, util_strlen(dev, MAX_SHARED_OBJECT_NAME_LENGTH));
 }
 

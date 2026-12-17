@@ -27,7 +27,7 @@ typedef struct object_shm_t
 	uint32_t size;
 	list_t * client_list;
 	struct object_shm_t * parent_shm;
-	char name[MAX_SHARED_OBJECT_NAME_LENGTH];
+	char name[MAX_SHARED_OBJECT_NAME_SIZE];
 } object_shm_internal_t;
 
 static return_t obj_shm_find_owner(

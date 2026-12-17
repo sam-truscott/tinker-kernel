@@ -88,7 +88,7 @@ static bool_t test_registry_wait_waits_on_nothing(const object_thread_t * const 
 	return thread_get_waiting_on(obj_get_thread(thread_obj)) == NULL;
 }
 
-/* fills the whole key with no terminator, only the last character varies */
+/* the longest name there can be, only its last character varies */
 static void test_registry_wait_long_name(
 		char * const name,
 		const char last)
@@ -98,6 +98,7 @@ static void test_registry_wait_long_name(
 		name[index] = 'k';
 	}
 	name[MAX_SHARED_OBJECT_NAME_LENGTH - 1] = last;
+	name[MAX_SHARED_OBJECT_NAME_LENGTH] = 0;
 }
 
 static void test_registry_wait_exit_unqueues(const registry_wait_fixture_t * const fixture);
@@ -431,10 +432,10 @@ static void test_registry_wait_alloc_failure(const registry_wait_fixture_t * con
 	kernel_assert("everything should be freed", mem_get_allocd_size(fixture->pool) == pool_used);
 }
 
-/* a key that fills the whole buffer with no terminator works end to end */
+/* a name of the longest length works end to end */
 static void test_registry_wait_long_name_cycle(const registry_wait_fixture_t * const fixture)
 {
-	char name[MAX_SHARED_OBJECT_NAME_LENGTH];
+	char name[MAX_SHARED_OBJECT_NAME_SIZE];
 	test_registry_wait_long_name(name, 'a');
 	const mem_t pool_used = mem_get_allocd_size(fixture->pool);
 
@@ -456,8 +457,8 @@ static void test_registry_wait_long_name_cycle(const registry_wait_fixture_t * c
 /* names that differ only in the final character of the key are different names */
 static void test_registry_wait_long_name_collision(const registry_wait_fixture_t * const fixture)
 {
-	char name_a[MAX_SHARED_OBJECT_NAME_LENGTH];
-	char name_b[MAX_SHARED_OBJECT_NAME_LENGTH];
+	char name_a[MAX_SHARED_OBJECT_NAME_SIZE];
+	char name_b[MAX_SHARED_OBJECT_NAME_SIZE];
 	test_registry_wait_long_name(name_a, 'a');
 	test_registry_wait_long_name(name_b, 'b');
 	const mem_t pool_used = mem_get_allocd_size(fixture->pool);

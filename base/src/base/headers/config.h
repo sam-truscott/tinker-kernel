@@ -143,6 +143,11 @@
 #define MAX_SHARED_OBJECT_NAME_LENGTH 64
 
 /**
+ * The room for a shared object's name: its characters and the terminator
+ */
+#define MAX_SHARED_OBJECT_NAME_SIZE (MAX_SHARED_OBJECT_NAME_LENGTH + 1)
+
+/**
  * The maximum number of pipes a pipe may send to, and the same for the
  * number it may receive from
  */

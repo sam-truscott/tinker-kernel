@@ -400,7 +400,6 @@ These are the things I need to address in a rough order:
 
 ## Smaller follow-ups
 
-* Kernel: the registry's debug prints (`registry.c`, `%s` of `name`) read a 64 character name that fills `MAX_SHARED_OBJECT_NAME_LENGTH` without a terminator past its end, and `print_out_print_string` has no bound; AddressSanitizer reports it in `test_registry_wait_long_name_cycle`, so the host unit tests fail until it is fixed (only with the `REGISTRY` debug flag on a target)
 * Tests: `./gradlew staticAnalysis` (the clang analyzer, after a build; replaces gcc's `-fanalyzer`) is not blocking in CI yet. About 16 of its findings are one pattern: `kernel_assert`/`kernel_assert_cond` panic in another translation unit, so the analyzer assumes the pointer may still be null afterwards (`thread.c`, `process.c`, `mem_pool.c`, `mem_section.c`, `object_table.c`). Making them `static inline` in the header with a `noreturn` `kernel_panic` would teach it, then the step can block
 * Driver: `arm_generic_ticks_to_ns` (`arm_generic_timer_ticks.h`) divides by `frequency` without a zero guard (analyzer: `core.DivideZero`)
 * Tests: the `elfFpTest` apps need `-fno-vectorize -fno-slp-vectorize` so clang's vectorisers don't put FP/SIMD code between the inline asm that fills and checks the registers. Move the register fill/check helpers into `.S` files (in `elfFpTest`, as the arm and AArch64 variants differ) so the test no longer depends on what the compiler does, then drop the flags

@@ -21,7 +21,7 @@ typedef struct object_thread_t object_thread_t;
 typedef struct registry_t registry_t;
 typedef struct thread_wait_link_t thread_wait_link_t;
 
-typedef char registry_key_t[MAX_SHARED_OBJECT_NAME_LENGTH];
+typedef char registry_key_t[MAX_SHARED_OBJECT_NAME_SIZE];
 
 return_t obj_create_thread(
 		mem_pool_info_t * const pool,
