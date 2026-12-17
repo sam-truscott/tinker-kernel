@@ -5,11 +5,12 @@
 # operands, and a register is one or two digits.
 # Instruction lines are "   80034: d5033fdf     <tab>isb" or "   80004: d53800a0     <tab>mrs<tab>x0, MPIDR_EL1".
 # With -v exempt='<regex>' instructions inside symbols matching it are counted as EXEMPT instead of reported.
-# Output lines: "INSTRUCTIONS <n>", "EXEMPT <n>" and one "FPU <symbol>: <instruction line>" per non-exempt instruction.
+# Output lines: "INSTRUCTIONS <n>", "EXEMPT <n>", "UNKNOWN <n>" (what llvm-objdump could not decode) and one "FPU <symbol>: <instruction line>" per non-exempt instruction.
 BEGIN {
     FS = "\t"
     instructions = 0
     exempt_count = 0
+    unknown_count = 0
 }
 
 /^Disassembly of section/ {
@@ -26,6 +27,9 @@ BEGIN {
 
 $1 ~ /^ *[0-9a-f]+: [0-9a-f]+( [0-9a-f]+)* *$/ {
     instructions++
+    if ($2 == "<unknown>") {
+        unknown_count++
+    }
     mnemonic = $2
     operands = tolower($3)
     sub(/ *\/\/.*$/, "", operands)
@@ -49,4 +53,5 @@ $1 ~ /^ *[0-9a-f]+: [0-9a-f]+( [0-9a-f]+)* *$/ {
 END {
     print "INSTRUCTIONS " instructions
     print "EXEMPT " exempt_count
+    print "UNKNOWN " unknown_count
 }

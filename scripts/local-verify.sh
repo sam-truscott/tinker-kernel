@@ -77,7 +77,7 @@ boot() {
             'fp-trap-test: passed d0-d31' 'fp-trap-test: timer preemption passed d0-d31' 
             'fp-trap-test: process early passed d0-d31' 'fp-trap-test: process late passed d0-d31')
     fi
-    java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
+    java -jar "$UTIL_BUILDER" kernel.img llvm small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
     BOOT_FAIL_REGEX=$fail scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
         ': hello world$' 'hello world from newlib' 'malloc test passed' "$newlib_fp_line" \
         'nx-test: shared page ok' \
@@ -99,7 +99,7 @@ boot_exit_test() {
         app=$FP_EXIT_NEON_APP
         registers=d0-d31
     fi
-    java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "$app"
+    java -jar "$UTIL_BUILDER" kernel.img llvm small "bspRaspberryPi/build/exe/$kernel" "$app"
     BOOT_FAIL_REGEX='FAILED' scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
         "fp-trap-test: thread exit while owner passed $registers"
 }
