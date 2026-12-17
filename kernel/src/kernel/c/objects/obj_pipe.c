@@ -62,7 +62,7 @@ typedef struct object_pipe_t
 	tx_data_t tx_data;
 	registry_t * reg;
 	const process_t * process;
-	char name[MAX_SHARED_OBJECT_NAME_LENGTH];
+	char name[MAX_SHARED_OBJECT_NAME_SIZE];
 } object_pipe_internal_t;
 
 static return_t obj_pipe_received_message(object_pipe_t * const pipe);

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Installs the AArch64 runtime (libtinker, crt0) into the toolchain, builds the AArch64 apps in debug and release and checks
 # that the apps that use floating point do. Run by the CI workflow, scripts/boot-aarch64-kernels.sh and scripts/local-verify.sh.
-# The runtime is installed here rather than assumed because the published toolchain image only has it once it has been
-# rebuilt from a Dockerfile that runs installTinkerAArch64; reinstalling it into an image that has it changes nothing.
+# The runtime is installed here because the toolchain image has none (and it must be this checkout's).
 #   GRADLE_ARGS="--no-daemon" scripts/build-aarch64-apps.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."

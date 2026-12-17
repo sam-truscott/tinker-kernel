@@ -7,7 +7,7 @@ model {
             targetPlatform "tinkerArm7"
             targetPlatform "tinkerArmAArch64"
             binaries.all {
-                linker.args "-lgcc",
+                linker.args "-lclang_rt.builtins",
                      "-T",
                      projectDir.path + "/src/elfLoaderTest/resources/linker.ld"
                 /* the arch library of the target's architecture, after the API that calls into it (link order) */

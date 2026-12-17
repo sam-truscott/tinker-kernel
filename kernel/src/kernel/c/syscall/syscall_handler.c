@@ -24,6 +24,7 @@
 #include "objects/obj_timer.h"
 #include "time/time_manager.h"
 #include "console/print_out.h"
+#include "utils/util_strlen.h"
 
 #define MAX_SYSCALL_ARGS 7
 
@@ -121,6 +122,16 @@ static const char * user_str(
 		const uint32_t max_length)
 {
 	return (const char*)process_user_string(process, tgt_get_syscall_param(context, param), max_length);
+}
+
+/* a shared object's name must end within MAX_SHARED_OBJECT_NAME_LENGTH characters, so the kernel always has a terminated string */
+static const char * user_name(
+		const process_t * const process,
+		tgt_context_t * const context,
+		const uint8_t param)
+{
+	const char * const name = user_str(process, context, param, MAX_SHARED_OBJECT_NAME_SIZE);
+	return (name && util_strlen(name, MAX_SHARED_OBJECT_NAME_SIZE) < MAX_SHARED_OBJECT_NAME_SIZE) ? name : NULL;
 }
 
 static return_t syscall_tst(tgt_context_t * const context) {
@@ -292,7 +303,7 @@ static return_t syscall_create_sema(
 {
 	process_t * const proc = thread_get_parent(this_thread);
 	object_number_t * const oid = user_ptr(proc, context, 1, sizeof(object_number_t), true);
-	const char * const name = user_str(proc, context, 2, MAX_SHARED_OBJECT_NAME_LENGTH);
+	const char * const name = user_name(proc, context, 2);
 	if (!oid || !name)
 	{
 		return PARAMETERS_INVALID;
@@ -313,7 +324,7 @@ static return_t syscall_open_sema(
 {
 	process_t * const proc = thread_get_parent(this_thread);
 	object_number_t * const oid = user_ptr(proc, context, 1, sizeof(object_number_t), true);
-	const char * const name = user_str(proc, context, 2, MAX_SHARED_OBJECT_NAME_LENGTH);
+	const char * const name = user_name(proc, context, 2);
 	if (!oid || !name)
 	{
 		return PARAMETERS_INVALID;
@@ -391,7 +402,7 @@ static return_t syscall_create_pipe(
 {
 	process_t* const process = thread_get_parent(this_thread);
 	object_number_t * const oid = user_ptr(process, context, 1, sizeof(object_number_t), true);
-	const char * const name = user_str(process, context, 2, MAX_SHARED_OBJECT_NAME_LENGTH);
+	const char * const name = user_name(process, context, 2);
 	if (!oid || !name)
 	{
 		return PARAMETERS_INVALID;
@@ -430,7 +441,7 @@ static return_t syscall_open_pipe(
 {
 	process_t* const process = thread_get_parent(this_thread);
 	object_number_t * const oid = user_ptr(process, context, 1, sizeof(object_number_t), true);
-	const char * const name = user_str(process, context, 2, MAX_SHARED_OBJECT_NAME_LENGTH);
+	const char * const name = user_name(process, context, 2);
 	if (!oid || !name)
 	{
 		return PARAMETERS_INVALID;
@@ -518,7 +529,7 @@ static return_t syscall_create_shm(
 {
 	process_t* const process = thread_get_parent(this_thread);
 	object_number_t * const oid = user_ptr(process, context, 1, sizeof(object_number_t), true);
-	const char * const name = user_str(process, context, 2, MAX_SHARED_OBJECT_NAME_LENGTH);
+	const char * const name = user_name(process, context, 2);
 	void ** const address = user_ptr(process, context, 4, sizeof(void*), true);
 	if (!oid || !name || !address)
 	{
@@ -537,7 +548,7 @@ static return_t syscall_open_shm(
 {
 	process_t* const process = thread_get_parent(this_thread);
 	object_number_t * const oid = user_ptr(process, context, 1, sizeof(object_number_t), true);
-	const char * const name = user_str(process, context, 2, MAX_SHARED_OBJECT_NAME_LENGTH);
+	const char * const name = user_name(process, context, 2);
 	void ** const address = user_ptr(process, context, 4, sizeof(void*), true);
 	if (!oid || !name || !address)
 	{

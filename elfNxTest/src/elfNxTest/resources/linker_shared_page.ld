@@ -22,6 +22,7 @@ SECTIONS{
 
     .data : {
         *(.data*)
+        *(.got .got.plt)
         *(.bss*)
         *(COMMON)
     } :data

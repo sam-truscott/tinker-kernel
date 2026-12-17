@@ -16,6 +16,8 @@
  * generic coprocessor encodings (p10). Every function that touches them is named arm_fpu_* so
  * scripts/check-kernel-soft-float.sh can tell them apart from stray FP code.
  */
+/* clang warns that ARMv7 reserves cp10 and cp11 for VFP and NEON, which is what these accesses are */
+#pragma clang diagnostic ignored "-Winline-asm"
 #define CPACR_CP10_CP11_FULL_ACCESS 0x00F00000u
 #define CPACR_D32DIS (1u << 30)
 #define CPACR_ASEDIS (1u << 31)
@@ -37,23 +39,23 @@ static uint32_t fpu_double_registers = 0;
 static void arm_instruction_barrier(void)
 {
 #if __ARM_ARCH >= 7
-	asm volatile("isb" : : : "memory");
+	__asm__ volatile("isb" : : : "memory");
 #else
 	/* ARMv6 has no ISB: flush the prefetch buffer */
-	asm volatile("mcr p15, 0, %[zero], c7, c5, 4" : : [zero]"r" (0) : "memory");
+	__asm__ volatile("mcr p15, 0, %[zero], c7, c5, 4" : : [zero]"r" (0) : "memory");
 #endif
 }
 
 static uint32_t arm_get_cpacr(void)
 {
 	uint32_t value;
-	asm volatile("mrc p15, 0, %[val], c1, c0, 2" : [val]"=r" (value));
+	__asm__ volatile("mrc p15, 0, %[val], c1, c0, 2" : [val]"=r" (value));
 	return value;
 }
 
 static void arm_set_cpacr(const uint32_t value)
 {
-	asm volatile("mcr p15, 0, %[val], c1, c0, 2" : : [val]"r" (value) : "memory");
+	__asm__ volatile("mcr p15, 0, %[val], c1, c0, 2" : : [val]"r" (value) : "memory");
 	arm_instruction_barrier();
 }
 
@@ -70,63 +72,63 @@ static uint32_t arm_fpu_cpacr_with_fpu_access(const uint32_t original)
 static uint32_t arm_fpu_read_fpsid(void)
 {
 	uint32_t value;
-	asm volatile("mrc p10, 7, %[val], c0, c0, 0" : [val]"=r" (value));
+	__asm__ volatile("mrc p10, 7, %[val], c0, c0, 0" : [val]"=r" (value));
 	return value;
 }
 
 static uint32_t arm_fpu_read_mvfr0(void)
 {
 	uint32_t value;
-	asm volatile("mrc p10, 7, %[val], c7, c0, 0" : [val]"=r" (value));
+	__asm__ volatile("mrc p10, 7, %[val], c7, c0, 0" : [val]"=r" (value));
 	return value;
 }
 
 static void arm_fpu_write_fpexc(const uint32_t value)
 {
-	asm volatile("mcr p10, 7, %[val], c8, c0, 0" : : [val]"r" (value) : "memory");
+	__asm__ volatile("mcr p10, 7, %[val], c8, c0, 0" : : [val]"r" (value) : "memory");
 }
 
 static uint32_t arm_fpu_read_fpexc(void)
 {
 	uint32_t value;
-	asm volatile("mrc p10, 7, %[val], c8, c0, 0" : [val]"=r" (value));
+	__asm__ volatile("mrc p10, 7, %[val], c8, c0, 0" : [val]"=r" (value));
 	return value;
 }
 
 static uint32_t arm_fpu_read_fpscr(void)
 {
 	uint32_t value;
-	asm volatile("mrc p10, 7, %[val], c1, c0, 0" : [val]"=r" (value));
+	__asm__ volatile("mrc p10, 7, %[val], c1, c0, 0" : [val]"=r" (value));
 	return value;
 }
 
 static void arm_fpu_write_fpscr(const uint32_t value)
 {
-	asm volatile("mcr p10, 7, %[val], c1, c0, 0" : : [val]"r" (value) : "memory");
+	__asm__ volatile("mcr p10, 7, %[val], c1, c0, 0" : : [val]"r" (value) : "memory");
 }
 
 static uint32_t arm_fpu_read_fpinst(void)
 {
 	uint32_t value;
-	asm volatile("mrc p10, 7, %[val], c9, c0, 0" : [val]"=r" (value));
+	__asm__ volatile("mrc p10, 7, %[val], c9, c0, 0" : [val]"=r" (value));
 	return value;
 }
 
 static uint32_t arm_fpu_read_fpinst2(void)
 {
 	uint32_t value;
-	asm volatile("mrc p10, 7, %[val], c10, c0, 0" : [val]"=r" (value));
+	__asm__ volatile("mrc p10, 7, %[val], c10, c0, 0" : [val]"=r" (value));
 	return value;
 }
 
 static void arm_fpu_write_fpinst(const uint32_t value)
 {
-	asm volatile("mcr p10, 7, %[val], c9, c0, 0" : : [val]"r" (value) : "memory");
+	__asm__ volatile("mcr p10, 7, %[val], c9, c0, 0" : : [val]"r" (value) : "memory");
 }
 
 static void arm_fpu_write_fpinst2(const uint32_t value)
 {
-	asm volatile("mcr p10, 7, %[val], c10, c0, 0" : : [val]"r" (value) : "memory");
+	__asm__ volatile("mcr p10, 7, %[val], c10, c0, 0" : : [val]"r" (value) : "memory");
 }
 
 /* FPEXC.EX (a pending exception, which bounces the next VFP instruction) and FP2V are cleared, only the enable bit is set */
@@ -139,19 +141,19 @@ static void arm_fpu_set_clean_enabled(void)
 /* vstm/vldm of d0-d15, and of d16-d31 on a NEON FPU, as generic coprocessor transfers like the registers above */
 static void arm_fpu_store_registers(uint32_t * words)
 {
-	asm volatile("stc p11, c0, [%[ptr]], #128" : [ptr]"+r" (words) : : "memory");
+	__asm__ volatile("stc p11, c0, [%[ptr]], #128" : [ptr]"+r" (words) : : "memory");
 	if (fpu_double_registers == FPU_DOUBLE_REGISTERS_32)
 	{
-		asm volatile("stcl p11, c0, [%[ptr]], #128" : [ptr]"+r" (words) : : "memory");
+		__asm__ volatile("stcl p11, c0, [%[ptr]], #128" : [ptr]"+r" (words) : : "memory");
 	}
 }
 
 static void arm_fpu_load_registers(const uint32_t * words)
 {
-	asm volatile("ldc p11, c0, [%[ptr]], #128" : [ptr]"+r" (words) : : "memory");
+	__asm__ volatile("ldc p11, c0, [%[ptr]], #128" : [ptr]"+r" (words) : : "memory");
 	if (fpu_double_registers == FPU_DOUBLE_REGISTERS_32)
 	{
-		asm volatile("ldcl p11, c0, [%[ptr]], #128" : [ptr]"+r" (words) : : "memory");
+		__asm__ volatile("ldcl p11, c0, [%[ptr]], #128" : [ptr]"+r" (words) : : "memory");
 	}
 }
 

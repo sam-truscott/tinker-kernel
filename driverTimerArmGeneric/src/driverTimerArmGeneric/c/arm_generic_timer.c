@@ -46,7 +46,7 @@ static return_t arm_generic_timer_isr(
 static uint64_t arm_generic_frequency(void)
 {
 	uint64_t frequency;
-	asm volatile("mrs %[frequency], cntfrq_el0" : [frequency]"=r" (frequency));
+	__asm__ volatile("mrs %[frequency], cntfrq_el0" : [frequency]"=r" (frequency));
 	kernel_assert("The generic timer has no frequency", frequency != 0 && frequency <= ARM_GENERIC_TIMER_MAX_FREQUENCY);
 	return frequency;
 }
@@ -55,7 +55,7 @@ static uint64_t arm_generic_frequency(void)
 static uint64_t arm_generic_count(void)
 {
 	uint64_t count;
-	asm volatile("isb\n\tmrs %[count], cntpct_el0" : [count]"=r" (count) : : "memory");
+	__asm__ volatile("isb\n\tmrs %[count], cntpct_el0" : [count]"=r" (count) : : "memory");
 	return count;
 }
 
@@ -128,10 +128,10 @@ static void arm_generic_write_control(
 	switch (instance)
 	{
 	case ARM_GENERIC_TIMER_PHYSICAL:
-		asm volatile("msr cntp_ctl_el0, %[control]\n\tisb" : : [control]"r" (control) : "memory");
+		__asm__ volatile("msr cntp_ctl_el0, %[control]\n\tisb" : : [control]"r" (control) : "memory");
 		break;
 	case ARM_GENERIC_TIMER_VIRTUAL:
-		asm volatile("msr cntv_ctl_el0, %[control]\n\tisb" : : [control]"r" (control) : "memory");
+		__asm__ volatile("msr cntv_ctl_el0, %[control]\n\tisb" : : [control]"r" (control) : "memory");
 		break;
 	default:
 		kernel_panic();
@@ -146,10 +146,10 @@ static void arm_generic_write_compare(
 	switch (instance)
 	{
 	case ARM_GENERIC_TIMER_PHYSICAL:
-		asm volatile("msr cntp_cval_el0, %[compare]" : : [compare]"r" (compare) : "memory");
+		__asm__ volatile("msr cntp_cval_el0, %[compare]" : : [compare]"r" (compare) : "memory");
 		break;
 	case ARM_GENERIC_TIMER_VIRTUAL:
-		asm volatile("msr cntv_cval_el0, %[compare]" : : [compare]"r" (compare) : "memory");
+		__asm__ volatile("msr cntv_cval_el0, %[compare]" : : [compare]"r" (compare) : "memory");
 		break;
 	default:
 		kernel_panic();

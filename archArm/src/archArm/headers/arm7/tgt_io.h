@@ -11,21 +11,19 @@
 
 #include "tgt_types.h"
 
-#pragma GCC push_options
-#pragma GCC optimize ("-Og")
 #define out_(N,T) \
 	static inline void out_##N(T * const addr, T value) __attribute__((always_inline)); \
 	static inline void out_##N(T * const addr, T value) \
 	{ \
 		*((volatile T *)(addr)) = value; \
-		asm volatile ("DMB"); \
+		__asm__ volatile ("DMB"); \
 	}
 
 #define in_(N,T) \
 	static inline T in_##N(const T * const addr) __attribute__((always_inline));\
 	static inline T in_##N(const T * const addr) \
 	{ \
-		asm volatile ("DMB"); \
+		__asm__ volatile ("DMB"); \
 		return *((const volatile T*)(addr)); \
 	}
 
@@ -42,6 +40,5 @@ in_(s16, int16_t)
 in_(u32, uint32_t)
 in_(s32, int32_t)
 
-#pragma GCC pop_options
 
 #endif /* TGT_IO_H_ */

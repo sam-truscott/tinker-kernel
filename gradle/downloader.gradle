@@ -1,0 +1,28 @@
+// The Downloader task type for the toolchain projects (llvmToolchain, newlib): apply from rootProject.file('gradle/downloader.gradle')
+
+// Downloads sourceUrl and checks it against the given SHA-512
+class Downloader extends DefaultTask {
+    @Input
+    String sourceUrl
+
+    @Input
+    String sha512
+
+    @OutputFile
+    File target
+
+    @TaskAction
+    void download() {
+        ant.get(src: sourceUrl, dest: target)
+        def digest = java.security.MessageDigest.getInstance('SHA-512')
+        target.eachByte(65536) { buffer, length -> digest.update(buffer, 0, length) }
+        def actual = digest.digest().encodeHex().toString()
+        if (actual != sha512.toLowerCase()) {
+            target.delete()
+            throw new GradleException("${target.name} doesn't match its SHA-512: expected ${sha512}, got ${actual}")
+        }
+    }
+}
+
+// a class declared in an applied script is not visible to the script applying it by name, so it is passed as a property
+ext.Downloader = Downloader

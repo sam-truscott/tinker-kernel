@@ -1,0 +1,79 @@
+// compile_commands.json (for clangd) from the C compile tasks of one platform and build type: each source file with the
+// arguments Gradle last passed for it (build/tmp/<task>/options.txt, so build first). A file built by more than one
+// component is listed once. staticAnalysis runs the clang static analyzer over the same files.
+//   ./gradlew armRaspPi4DebugExecutable compileCommands                      (tinkerArmAArch64, debug: the default)
+//   ./gradlew armRaspPi2DebugExecutable compileCommands -PcompileCommandsPlatform=tinkerArm7
+//   ./gradlew armRaspPi4DebugExecutable staticAnalysis
+import groovy.json.JsonOutput
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+
+ext.collectCompileCommands = {
+    def platform = (findProperty('compileCommandsPlatform') ?: 'tinkerArmAArch64').toString()
+    def buildType = (findProperty('compileCommandsBuildType') ?: 'debug').toString()
+    // compile<Component>[<Platform>]<BuildType><StaticLibrary|Executable><SourceSet> (shared libraries are never built)
+    def ofBuildType = ~/(?i).*${buildType}(StaticLibrary|Executable).*/
+    def entries = [:]
+    def notBuilt = []
+    allprojects.each { project ->
+        project.tasks.withType(CCompile).each { task ->
+            if (task.targetPlatform.get().name != platform || !(task.name ==~ ofBuildType)) {
+                return
+            }
+            def options = new File(task.temporaryDir, 'options.txt')
+            if (!options.exists()) {
+                notBuilt << task.path
+                return
+            }
+            def arguments = ['clang'] + options.readLines().findAll { it }.collect { it.replaceAll(/^"(.*)"$/, '$1') }
+            task.source.files.sort().each { file ->
+                entries.putIfAbsent(file.absolutePath, [directory: task.temporaryDir.absolutePath, file: file.absolutePath,
+                                                        arguments: arguments + [file.absolutePath]])
+            }
+        }
+    }
+    if (entries.isEmpty()) {
+        throw new GradleException("compileCommands: nothing has been built for ${platform} ${buildType}")
+    }
+    notBuilt.each { logger.info("compileCommands: ${it} has not run") }
+    [platform: platform, buildType: buildType, entries: entries.values().toList(), notBuilt: notBuilt]
+}
+
+tasks.register('compileCommands') {
+    group = 'IDE'
+    description = 'Writes compile_commands.json for one platform (-PcompileCommandsPlatform) and build type (-PcompileCommandsBuildType)'
+    doLast {
+        def commands = collectCompileCommands()
+        file('compile_commands.json').text = JsonOutput.prettyPrint(JsonOutput.toJson(commands.entries)) + '\n'
+        logger.lifecycle("compileCommands: ${commands.entries.size()} files for ${commands.platform} ${commands.buildType}" +
+                (commands.notBuilt ? ", ${commands.notBuilt.size()} compile tasks not built yet (--info lists them)" : ''))
+    }
+}
+
+// The analyzer is given each file's compile arguments (-Werror included, so a finding fails the task) and reports as text.
+tasks.register('staticAnalysis') {
+    group = 'verification'
+    description = 'Runs the clang static analyzer over the sources built for one platform (-PcompileCommandsPlatform) and build type'
+    doLast {
+        def commands = collectCompileCommands()
+        def pool = Executors.newFixedThreadPool(Runtime.runtime.availableProcessors())
+        // third-party code is not ours to fix
+        def results = commands.entries.findAll { !(it.file =~ /\/(libelf|dlmalloc)\/|mem_dlmalloc\.c$/) }.collect { entry ->
+            pool.submit({
+                def arguments = entry.arguments.findAll { it != '-c' }
+                def process = new ProcessBuilder(arguments + ['--analyze', '-Xclang', '-analyzer-output=text'])
+                        .directory(new File(entry.directory)).redirectErrorStream(true).start()
+                def output = process.inputStream.text
+                [file: entry.file, failed: process.waitFor() != 0 || !output.trim().isEmpty(), output: output]
+            } as Callable)
+        }.collect { it.get() }
+        pool.shutdown()
+        def failed = results.findAll { it.failed }
+        failed.each { logger.error(it.output.trim()) }
+        if (failed) {
+            throw new GradleException("staticAnalysis: ${failed.size()} of ${results.size()} files have findings" +
+                    " (${commands.platform} ${commands.buildType})")
+        }
+        logger.lifecycle("staticAnalysis: ${results.size()} files clean for ${commands.platform} ${commands.buildType}")
+    }
+}

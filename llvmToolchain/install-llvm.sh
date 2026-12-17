@@ -1,9 +1,9 @@
 #!/bin/bash
 # Installs the parts of an LLVM release tarball (LLVM-<version>-Linux-<arch>.tar.zst) that Tinker uses:
-# clang (with its resource directory: headers and the host's sanitizer runtimes), lld and the binutils
-# replacements. The rest of the release (flang, mlir, lldb, the static libraries, ...) is most of its
-# 11GB and is never extracted. The bare-metal runtimes are built afterwards (install-compiler-rt.sh,
-# newlib/install-newlib-llvm.sh).
+# clang (with its resource directory: headers and the host's sanitizer runtimes), lld, the binutils
+# replacements and clangd (for editors). The rest of the release (flang, mlir, lldb, the static
+# libraries, ...) is most of its 11GB and is never extracted. The bare-metal runtimes are built
+# afterwards (install-compiler-rt.sh, newlib/install-newlib.sh).
 #
 # usage: install-llvm.sh <release tarball> <install dir>
 set -euo pipefail
@@ -12,7 +12,7 @@ tarball=$1
 prefix=$2
 top=$(basename "$tarball" .tar.zst)
 
-tools=(clang clang++ 'clang-[0-9]*' lld ld.lld llvm-ar llvm-ranlib llvm-nm llvm-objcopy llvm-strip llvm-objdump
+tools=(clang clang++ 'clang-[0-9]*' clangd lld ld.lld llvm-ar llvm-ranlib llvm-nm llvm-objcopy llvm-strip llvm-objdump
 	llvm-readobj llvm-readelf llvm-size llvm-symbolizer llvm-addr2line llvm-cxxfilt llvm-strings)
 members=("$top/lib/clang/")
 for tool in "${tools[@]}"; do
@@ -34,6 +34,6 @@ for triple in arm-unknown-none-eabi aarch64-unknown-none-elf "$("$prefix/bin/cla
 	echo '-fuse-ld=lld' > "$prefix/bin/$triple.cfg"
 done
 
-for tool in clang ld.lld llvm-ar llvm-objcopy llvm-objdump llvm-readelf llvm-size; do
+for tool in clang clangd ld.lld llvm-ar llvm-objcopy llvm-objdump llvm-readelf llvm-size; do
 	"$prefix/bin/$tool" --version > /dev/null
 done

@@ -1,7 +1,6 @@
 {
   "name": "Tinker Kernel",
-  // Published by .github/workflows/toolchain-image.yml. To use a local build instead (about an
-  // hour for the toolchain), replace "image" with:
+  // Published by .github/workflows/toolchain-image.yml. To use a local build instead, replace "image" with:
   //   "build": { "dockerfile": "../Dockerfile", "context": ".." },
   "image": "ghcr.io/sam-truscott/tinker-kernel-toolchain:latest",
   "features": {
@@ -22,9 +21,16 @@
   ],
   "customizations": {
     "vscode": {
+      // clangd for the editor, reading compile_commands.json (./gradlew <a build> compileCommands); cpptools for the
+      // debugger (launch.json) only, its IntelliSense off so the two don't both report
       "extensions": [
+        "llvm-vs-code-extensions.vscode-clangd",
         "ms-vscode.cpptools"
-      ]
+      ],
+      "settings": {
+        "clangd.path": "/opt/tinker/llvm/bin/clangd",
+        "C_Cpp.intelliSenseEngine": "disabled"
+      }
     }
   }
 }

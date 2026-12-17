@@ -49,12 +49,12 @@ bool_t tgt_fpu_is_access_trap(const tgt_context_t * const)
 /* the isb makes the new access apply to the next instruction, here and in tgt_fpu_disable */
 void tgt_fpu_enable(void)
 {
-	asm volatile("msr cpacr_el1, %[fpen]\n\tisb" : : [fpen]"r" (AARCH64_CPACR_FPEN_ENABLED) : "memory");
+	__asm__ volatile("msr cpacr_el1, %[fpen]\n\tisb" : : [fpen]"r" (AARCH64_CPACR_FPEN_ENABLED) : "memory");
 }
 
 void tgt_fpu_disable(void)
 {
-	asm volatile("msr cpacr_el1, xzr\n\tisb" : : : "memory");
+	__asm__ volatile("msr cpacr_el1, xzr\n\tisb" : : : "memory");
 }
 
 /* the FP/SIMD access must be enabled */

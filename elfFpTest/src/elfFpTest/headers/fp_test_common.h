@@ -16,9 +16,6 @@
  * app covers v0-v31 whole (128 bits), and FPCR and FPSR stand in for FPSCR (the rounding mode is in the same bits).
  */
 
-/* a release build (-Oz) leaves the larger helpers as calls, which -Winline (an error here) reports for an inline function */
-#pragma GCC diagnostic ignored "-Winline"
-
 #include <stdint.h>
 #include "tinker_api_process.h"
 #include "tinker_api_time.h"
@@ -119,20 +116,20 @@ static inline uint32_t now_microseconds(void)
 /* FPCR holds what the 32-bit FPSCR does for the apps: the rounding mode, in the same bits */
 static inline void write_fpscr(const uint32_t value)
 {
-	asm volatile("msr fpcr, %[value]" : : [value]"r" ((uint64_t)value));
+	__asm__ volatile("msr fpcr, %[value]" : : [value]"r" ((uint64_t)value));
 }
 
 static inline uint32_t read_fpscr(void)
 {
 	uint64_t value;
-	asm volatile("mrs %[value], fpcr" : [value]"=r" (value));
+	__asm__ volatile("mrs %[value], fpcr" : [value]"=r" (value));
 	return (uint32_t)value;
 }
 
 static inline uint32_t read_fpsr(void)
 {
 	uint64_t value;
-	asm volatile("mrs %[value], fpsr" : [value]"=r" (value));
+	__asm__ volatile("mrs %[value], fpsr" : [value]"=r" (value));
 	return (uint32_t)value;
 }
 
@@ -142,7 +139,7 @@ static inline uint32_t read_all_registers_or(void)
 	uint64_t low;
 	uint64_t high;
 #define READ_REGISTER(number) \
-	asm volatile("fmov %[low], d" #number "\n\tmov %[high], v" #number ".d[1]" : [low]"=r" (low), [high]"=r" (high)); \
+	__asm__ volatile("fmov %[low], d" #number "\n\tmov %[high], v" #number ".d[1]" : [low]"=r" (low), [high]"=r" (high)); \
 	bits |= low | high;
 	FOR_EACH_REGISTER(READ_REGISTER)
 #undef READ_REGISTER
@@ -152,7 +149,7 @@ static inline uint32_t read_all_registers_or(void)
 /*
  * A register's low half holds pattern + its number in its low word and the complement of that in its high word, and
  * its high half the complement of the low half. There is no clobber list: v8-v15 are callee-saved, so naming them
- * would make gcc restore them when it returns from here.
+ * would make the compiler restore them when it returns from here.
  */
 static inline void fill_all_registers(const uint32_t pattern)
 {
@@ -161,7 +158,7 @@ static inline void fill_all_registers(const uint32_t pattern)
 #define FILL_REGISTER(number) \
 	low = ((uint64_t)~(pattern + number) << 32) | (pattern + number); \
 	high = ~low; \
-	asm volatile("fmov d" #number ", %[low]\n\tmov v" #number ".d[1], %[high]" : : [low]"r" (low), [high]"r" (high));
+	__asm__ volatile("fmov d" #number ", %[low]\n\tmov v" #number ".d[1], %[high]" : : [low]"r" (low), [high]"r" (high));
 	FOR_EACH_REGISTER(FILL_REGISTER)
 #undef FILL_REGISTER
 }
@@ -173,7 +170,7 @@ static inline uint32_t count_wrong_registers(const uint32_t pattern)
 	uint64_t high;
 	uint64_t expected;
 #define CHECK_REGISTER(number) \
-	asm volatile("fmov %[low], d" #number "\n\tmov %[high], v" #number ".d[1]" : [low]"=r" (low), [high]"=r" (high)); \
+	__asm__ volatile("fmov %[low], d" #number "\n\tmov %[high], v" #number ".d[1]" : [low]"=r" (low), [high]"=r" (high)); \
 	expected = ((uint64_t)~(pattern + number) << 32) | (pattern + number); \
 	wrong += (low != expected || high != ~expected) ? 1u : 0u;
 	FOR_EACH_REGISTER(CHECK_REGISTER)
@@ -191,13 +188,13 @@ static inline uint32_t check_registers_are_zero(void)
 
 static inline void write_fpscr(const uint32_t value)
 {
-	asm volatile("vmsr fpscr, %[value]" : : [value]"r" (value));
+	__asm__ volatile("vmsr fpscr, %[value]" : : [value]"r" (value));
 }
 
 static inline uint32_t read_fpscr(void)
 {
 	uint32_t value;
-	asm volatile("vmrs %[value], fpscr" : [value]"=r" (value));
+	__asm__ volatile("vmrs %[value], fpscr" : [value]"=r" (value));
 	return value;
 }
 
@@ -207,7 +204,7 @@ static inline uint32_t read_all_registers_or(void)
 	uint32_t low;
 	uint32_t high;
 #define READ_REGISTER(number) \
-	asm volatile("vmov %[low], %[high], d" #number : [low]"=r" (low), [high]"=r" (high)); \
+	__asm__ volatile("vmov %[low], %[high], d" #number : [low]"=r" (low), [high]"=r" (high)); \
 	bits |= low | high;
 	FOR_EACH_REGISTER(READ_REGISTER)
 #undef READ_REGISTER
@@ -222,7 +219,7 @@ static inline void fill_all_registers(const uint32_t pattern)
 #define FILL_REGISTER(number) \
 	low = pattern + number; \
 	high = ~low; \
-	asm volatile("vmov d" #number ", %[low], %[high]" : : [low]"r" (low), [high]"r" (high));
+	__asm__ volatile("vmov d" #number ", %[low], %[high]" : : [low]"r" (low), [high]"r" (high));
 	FOR_EACH_REGISTER(FILL_REGISTER)
 #undef FILL_REGISTER
 }
@@ -233,7 +230,7 @@ static inline uint32_t count_wrong_registers(const uint32_t pattern)
 	uint32_t low;
 	uint32_t high;
 #define CHECK_REGISTER(number) \
-	asm volatile("vmov %[low], %[high], d" #number : [low]"=r" (low), [high]"=r" (high)); \
+	__asm__ volatile("vmov %[low], %[high], d" #number : [low]"=r" (low), [high]"=r" (high)); \
 	wrong += (low != (pattern + number) || high != ~(pattern + number)) ? 1u : 0u;
 	FOR_EACH_REGISTER(CHECK_REGISTER)
 #undef CHECK_REGISTER

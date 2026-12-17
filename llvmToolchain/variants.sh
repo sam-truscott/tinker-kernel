@@ -1,4 +1,4 @@
-# The runtime variants (sourced by install-compiler-rt.sh and newlib/install-newlib-llvm.sh), one per
+# The runtime variants (sourced by install-compiler-rt.sh and newlib/install-newlib.sh), one per
 # line: <directory under lib/clang-runtimes>|<target triple>|<compiler flags>|<what is built>|<extra
 # compiler-rt CMake options>. multilib.yaml maps a program's flags to these directories, so keep the
 # two in step.

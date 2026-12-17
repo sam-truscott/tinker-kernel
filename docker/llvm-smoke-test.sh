@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks the LLVM toolchain image (Dockerfile.llvm) works before it's published: for each runtime variant,
+# Checks the toolchain image (Dockerfile) works before it's published: for each runtime variant,
 # with the flags the Tinker builds use, clang selects the variant, links compiler-rt's builtins into a
 # freestanding program and newlib into a hosted one, and the soft-float variants contain no FP/SIMD
 # instruction while the hard-float one uses VFP registers for arguments. Then host clang with the
@@ -68,12 +68,12 @@ int _kill(int pid, int signal) { (void)pid; (void)signal; return -1; }
 void _exit(int status) { (void)status; for (;;) { } }
 EOF
 
-# fpu_count <elf or archive> <variant>: FP/SIMD instructions in it, by the rules of scripts/check-kernel-soft-float.sh. Those
-# read GNU objdump's "addr:<tab>encoding <tab>mnemonic", llvm-objdump writes "addr: encoding <spaces><tab>mnemonic"
+# fpu_count <elf or archive> <variant>: FP/SIMD instructions in it, by the rules of scripts/check-kernel-soft-float.sh.
+# llvm-objdump decodes only what the ELF's attributes allow, and a soft-float ARM ELF's say there is no FPU
 fpu_count() {
-	local rule=$rules/fpu-instructions.awk analysis
-	[[ $2 == aarch64* ]] && rule=$rules/fpu-instructions-aarch64.awk
-	analysis=$(llvm-objdump -d "$1" | sed -E 's/^( *[0-9a-f]+:) ([0-9a-f]+( [0-9a-f]+)?) +\t/\1\t\2 \t/' | awk -f "$rule")
+	local rule=$rules/fpu-instructions.awk analysis decode=(--mattr=+vfp4,+neon)
+	[[ $2 == aarch64* ]] && rule=$rules/fpu-instructions-aarch64.awk && decode=()
+	analysis=$(llvm-objdump -d ${decode[@]+"${decode[@]}"} "$1" | awk -f "$rule")
 	# an empty disassembly would pass any check
 	grep -q '^INSTRUCTIONS [1-9]' <<< "$analysis" || { echo "FAIL: no instructions seen in $1" >&2; exit 1; }
 	grep -c '^FPU ' <<< "$analysis" || true
@@ -95,8 +95,8 @@ for test_case in "${cases[@]}"; do
 		clang "${flag_list[@]}" -Os -nostartfiles -Wl,-e,main "$work/newlib.c" "$work/stubs.c" -o "$work/newlib.elf"
 		checked+=("$work/newlib.elf")
 	else
-		# the general-registers-only AArch64 builds have aarch64's newlib (FP/SIMD) on their path, as gcc's single
-		# AArch64 multilib does: it links, but isn't free of FP/SIMD
+		# the general-registers-only AArch64 builds have aarch64's newlib (FP/SIMD) on their path: it links, but
+		# isn't free of FP/SIMD
 		clang "${flag_list[@]}" -Os -nostartfiles -Wl,-e,main -DNO_FLOAT "$work/newlib.c" "$work/stubs.c" -o "$work/newlib.elf"
 	fi
 	llvm-size "$work/newlib.elf" | tail -1

@@ -63,9 +63,6 @@ return_t tgt_initialise_process(process_t * const process)
     return ok;
 }
 
-#pragma GCC push_options
-#pragma GCC optimize ("-O0")
-
 static void __attribute__((naked)) arm_bootstrap(
 		thread_entry_point * const entry,
 		uint32_t exit_function,
@@ -84,38 +81,33 @@ static void __attribute__((naked)) arm_bootstrap(
 		 /* R1 */ uint32_t exit_function,
 		 /* R2 */ const uint32_t sp)
 {
-	asm volatile("push {fp, lr}");			/* move the new stack on the stack for the first frame */
-	asm volatile("add fp, sp, #4");
-	asm volatile("sub sp, sp, #16");
-	asm volatile("str r0, [fp, #-8]");		/* these two wrong? */
-	asm volatile("str r1, [fp, #-12]");		/* and this? */
-	asm volatile("str r2, [fp, #-16]");
+	__asm__ volatile("push {fp, lr}");			/* move the new stack on the stack for the first frame */
+	__asm__ volatile("add fp, sp, #4");
+	__asm__ volatile("sub sp, sp, #16");
+	__asm__ volatile("str r0, [fp, #-8]");		/* these two wrong? */
+	__asm__ volatile("str r1, [fp, #-12]");		/* and this? */
+	__asm__ volatile("str r2, [fp, #-16]");
 
-	asm volatile("mrs %r7, cpsr");			/* get cpsr */
-	asm volatile("mov r8, #0xFFFFFF60");	/* blat out the mode and enable IRQ, keeping F (FIQ masked) */
-	asm volatile("and r7, r7, r8");			/* and cpsr and mode wipe */
-	asm volatile("orr r7, r7, #0x10");		/* set the mode */
-	asm volatile("msr cpsr, r7");			/* move the mode into cpsr */
+	__asm__ volatile("mrs r7, cpsr");			/* get cpsr */
+	__asm__ volatile("mov r8, #0xFFFFFF60");	/* blat out the mode and enable IRQ, keeping F (FIQ masked) */
+	__asm__ volatile("and r7, r7, r8");			/* and cpsr and mode wipe */
+	__asm__ volatile("orr r7, r7, #0x10");		/* set the mode */
+	__asm__ volatile("msr cpsr, r7");			/* move the mode into cpsr */
 
-	asm volatile("ldr r0, [fp, #-8]");
-	asm volatile("ldr r1, [fp, #-12]");
-	asm volatile("ldr r2, [fp, #-16]");
+	__asm__ volatile("ldr r0, [fp, #-8]");
+	__asm__ volatile("ldr r1, [fp, #-12]");
+	__asm__ volatile("ldr r2, [fp, #-16]");
 
-	asm volatile("ldr r3, [fp, #-8]");
+	__asm__ volatile("ldr r3, [fp, #-8]");
 
-	asm volatile("blx r3");					/* call entry 	-> r0 (-8) -> r0 */
+	__asm__ volatile("blx r3");					/* call entry 	-> r0 (-8) -> r0 */
 
-	asm volatile("ldr r3, [fp, #-12]");
-	asm volatile("blx r3");					/* call exit	-> r1 (-12) -> r3 */
+	__asm__ volatile("ldr r3, [fp, #-12]");
+	__asm__ volatile("blx r3");					/* call exit	-> r1 (-12) -> r3 */
 
-	asm volatile("sub sp, fp, #4");
-	asm volatile("pop {fp, lr}");
-	(void)sp;
-	(void)entry;
-	(void)exit_function;
+	__asm__ volatile("sub sp, fp, #4");
+	__asm__ volatile("pop {fp, lr}");
 }
-
-#pragma GCC pop_options
 
 return_t tgt_initialise_context(
         const thread_t * thread,
@@ -355,14 +347,14 @@ mem_t tgt_get_pc(const tgt_context_t * const context)
 mem_t tgt_get_frame_pointer(void)
 {
 	uint32_t sp;
-	asm volatile("mov %[ps], fp" : [ps]"=r" (sp));
+	__asm__ volatile("mov %[ps], fp" : [ps]"=r" (sp));
 	return sp;
 }
 
 mem_t tgt_get_stack_pointer(void)
 {
 	uint32_t sp;
-	asm volatile("mov %[ps], sp" : [ps]"=r" (sp));
+	__asm__ volatile("mov %[ps], sp" : [ps]"=r" (sp));
 	return sp;
 }
 

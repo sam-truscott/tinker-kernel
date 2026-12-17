@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Local equivalent of .github/workflows/build.yml: builds the kernels and apps, runs the host unit tests,
 # packages kernel.img and boots every kernel in QEMU. Keep it in step with build.yml (same apps, same patterns).
-# Run from a login shell so the cross-compilers are on PATH:  wsl -d Debian -- bash -lc 'cd ~/git/tinker-kernel-fp && scripts/local-verify.sh'
+# Run in the toolchain image, from the checkout:  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/work \
+#   ghcr.io/sam-truscott/tinker-kernel-toolchain:latest bash -lc scripts/local-verify.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -77,7 +78,7 @@ boot() {
             'fp-trap-test: passed d0-d31' 'fp-trap-test: timer preemption passed d0-d31' 
             'fp-trap-test: process early passed d0-d31' 'fp-trap-test: process late passed d0-d31')
     fi
-    java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
+    java -jar "$UTIL_BUILDER" kernel.img llvm small "bspRaspberryPi/build/exe/$kernel" "${apps[@]}"
     BOOT_FAIL_REGEX=$fail scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
         ': hello world$' 'hello world from newlib' 'malloc test passed' "$newlib_fp_line" \
         'nx-test: shared page ok' \
@@ -99,7 +100,7 @@ boot_exit_test() {
         app=$FP_EXIT_NEON_APP
         registers=d0-d31
     fi
-    java -jar "$UTIL_BUILDER" kernel.img arm-eabi small "bspRaspberryPi/build/exe/$kernel" "$app"
+    java -jar "$UTIL_BUILDER" kernel.img llvm small "bspRaspberryPi/build/exe/$kernel" "$app"
     BOOT_FAIL_REGEX='FAILED' scripts/qemu-boot-test.sh kernel.img "$machine" 60 \
         "fp-trap-test: thread exit while owner passed $registers"
 }

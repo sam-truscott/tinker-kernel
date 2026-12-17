@@ -412,16 +412,16 @@ static bool_t bsp_aarch64_selftest_handled(
 static void bsp_aarch64_selftest(void)
 {
 	bsp_aarch64_selftest_expect(AARCH64_ESR_CLASS_SVC_A64);
-	asm volatile("svc #0" : : : "memory");
+	__asm__ volatile("svc #0" : : : "memory");
 	bsp_aarch64_selftest_check();
 
 	bsp_aarch64_selftest_expect(AARCH64_ESR_CLASS_UNKNOWN);
-	asm volatile("udf #0" : : : "memory");
+	__asm__ volatile("udf #0" : : : "memory");
 	bsp_aarch64_selftest_check();
 
 	/* nothing is mapped below the kernel, so a null pointer is a translation fault */
 	bsp_aarch64_selftest_expect(AARCH64_ESR_CLASS_DATA_ABORT_SAME);
-	asm volatile("ldr x0, [%[address]]" : : [address]"r" (0ull) : "x0", "memory");
+	__asm__ volatile("ldr x0, [%[address]]" : : [address]"r" (0ull) : "x0", "memory");
 	bsp_aarch64_selftest_check();
 
 	/* the kernel never uses FP/SIMD, so it is trapped at EL1 too whenever no thread has been given the registers */

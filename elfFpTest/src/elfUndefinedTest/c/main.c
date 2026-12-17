@@ -25,6 +25,6 @@
 void main(void)
 {
 	SAY("undef-test: executing an undefined instruction\n");
-	asm volatile(".word %c0" : : "i" (UNDEFINED_INSTRUCTION));
+	__asm__ volatile(".word %c0" : : "i" (UNDEFINED_INSTRUCTION));
 	SAY("undef-test: FAILED, survived an undefined instruction\n");
 }

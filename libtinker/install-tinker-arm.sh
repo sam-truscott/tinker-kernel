@@ -1,30 +1,20 @@
 #!/bin/bash
-# Installs the Tinker C runtime into the arm-eabi toolchain, beside (not inside) newlib's libc.a:
+# Installs the Tinker C runtime into the LLVM toolchain's 32-bit ARM runtime variants, beside (not inside) newlib's libc.a:
 #   lib/libtinker.a  the Tinker API, arch glue and newlib's system call stubs
-#   lib/crt0.o       program entry point (gcc links crt0.o by default)
+#   lib/crt0.o       program entry point (the apps link it with -l:crt0.o)
 #   include/*.h      the Tinker API headers
-#   <gcc install dir>/specs  appends -ltinker to the default link so programs need no extra flags
 # newlib itself is stock, so this is all that has to be redone when the Tinker API changes.
 #
-# newlib is built for every multilib of gcc (see newlib/build.gradle), so libc.a exists once per
-# floating point ABI/architecture. The soft-float copy in lib/ is what the Pi 1 links and what every
-# multilib without its own copy falls back to (gcc searches the multilib directory first, then lib/).
-# ld rejects mixing the soft-float and hard-float ABIs, so the hard-float multilibs that the Pi 2
-# (Cortex-A7, VFPv4/NEON) can select get a hard-float build of libtinker.a and crt0.o beside their
-# libc.a. A multilib directory that doesn't exist (a toolchain built before newlib was multilib) is
-# skipped, so this still succeeds against an older toolchain.
+# clang picks the variant from the program's flags (llvmToolchain/multilib.yaml), and lld rejects mixing the soft-float
+# and hard-float ABIs, so each variant whose newlib an app links gets a runtime built for it: armv6_soft (the Pi 1 newlib
+# app, soft-float) and armv7a_hard_neon (the Pi 2 one, hard-float ABI with VFPv4/NEON).
 #
 # usage: install-tinker-arm.sh <repo root> <toolchain dir>
 set -euo pipefail
 
 root=$1
-toolchain=$2/arm-eabi
-sysroot=$toolchain/arm-eabi
-ar=$toolchain/bin/arm-eabi-ar
-gcc=$toolchain/bin/arm-eabi-gcc
-
-# multilib directories (see arm-eabi-gcc -print-multi-lib) that take the hard-float build
-hard_float_multilibs=(thumb/v7-a+fp/hard thumb/v7-a+simd/hard thumb/v7ve+simd/hard)
+runtimes=$2/llvm/lib/clang-runtimes/arm-none-eabi
+ar=$2/llvm/bin/llvm-ar
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -46,31 +36,20 @@ package_runtime() {
 	)
 }
 
-# install_runtime <platform> <lib directory>
+# install_runtime <platform> <variant>
 install_runtime() {
-	install -D -m 644 "$work/$1/libtinker.a" "$2/libtinker.a"
-	install -D -m 644 "$work/$1/tinker_crt0.o" "$2/crt0.o"
+	local variant=$runtimes/$2
+	install -D -m 644 "$work/$1/libtinker.a" "$variant/lib/libtinker.a"
+	install -D -m 644 "$work/$1/tinker_crt0.o" "$variant/lib/crt0.o"
+	install -m 644 "$root"/api/src/api/headers/*.h "$variant/include/"
+	install -m 644 "$root"/base/src/base/headers/*.h "$variant/include/"
+	install -m 644 "$root"/archArm/src/archArm/headers/tgt_mem.h "$variant/include/"
+	install -m 644 "$root"/archArm/src/archArm/headers/arm5/tgt_io.h "$variant/include/"
+	echo "installed the $1 runtime in $2"
 }
 
 package_runtime tinkerArm6
-install_runtime tinkerArm6 "$sysroot/lib"
+install_runtime tinkerArm6 armv6_soft
 
 package_runtime tinkerArm7Hard
-for multilib in "${hard_float_multilibs[@]}"; do
-	if [ -f "$sysroot/lib/$multilib/libc.a" ]; then
-		install_runtime tinkerArm7Hard "$sysroot/lib/$multilib"
-		echo "installed the hard-float runtime in lib/$multilib"
-	else
-		echo "no lib/$multilib/libc.a, skipping its runtime (toolchain without the newlib multilibs)"
-	fi
-done
-
-install -m 644 "$root"/api/src/api/headers/*.h "$sysroot/include/"
-install -m 644 "$root"/base/src/base/headers/*.h "$sysroot/include/"
-install -m 644 "$root"/archArm/src/archArm/headers/tgt_mem.h "$sysroot/include/"
-install -m 644 "$root"/archArm/src/archArm/headers/arm5/tgt_io.h "$sysroot/include/"
-
-# gcc reads a file called specs from its install directory; + appends to the default libraries,
-# and -nostdlib (the kernel and its tests) skips them
-gcc_dir=$("$gcc" -print-search-dirs | sed -n 's/^install: //p')
-printf '*lib:\n+ -ltinker -lc\n' > "$gcc_dir/specs"
+install_runtime tinkerArm7Hard armv7a_hard_neon

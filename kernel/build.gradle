@@ -10,6 +10,11 @@ model {
 	        targetPlatform "tinkerLocal"
 	        sources {
 		    c {
+		        source {
+		            srcDir "src/kernel/c"
+		            /* compiled through memory/mem_dlmalloc.c */
+		            exclude "memory/dlmalloc/malloc.c"
+		        }
 		        lib project: ':base', library: 'base', linkage: 'static'
 		        lib project: ':libelf', library: 'libelf', linkage: 'static'
 		    }

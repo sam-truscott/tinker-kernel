@@ -23,6 +23,7 @@ ELF_LOADER          0x00020000
 */
 
 apply from: 'gradle/toolchain-root.gradle'
+apply from: 'gradle/compile-commands.gradle'
 
 allprojects {
 	model {
@@ -36,24 +37,21 @@ allprojects {
                     buildable = false
                 }
 	        all {
-	            /* https://gcc.gnu.org/onlinedocs/gcc/Warning-Options.html */
+	            /* https://clang.llvm.org/docs/DiagnosticsReference.html */
 		    cCompiler.args "-pedantic",   /* always be pedantic - see below */
 		        "-pedantic-errors",
 		        "-Wall",
 		        "-Wextra",
 		        "-Werror",
-		        "-Wshadow=global",
-		        "-Winline",
+		        "-Wshadow",
 		        "-Wundef",
 		        "-Wstrict-prototypes",
 		        "-Wwrite-strings",
 		        "-Wfloat-equal",
 		        "-Wpointer-arith",
 		        "-Wnull-dereference",
-		        "-Warray-bounds=2",
+		        "-Warray-bounds",
 		        "-Wcast-align",
-		        "-Waggregate-return",
-		        "-Wstrict-overflow=3",
 		        "-Wswitch-default",
 		        "-Wswitch-enum",
 		        "-Wformat=2",
@@ -68,7 +66,11 @@ allprojects {
 		        "-DKERNEL_DEBUGGING",     /* enable debugging */
                         "-DDEBUG_VALUE=0x0"
                         //"-DDEBUG_VALUE=0xFFFFFFFFu"
-		    linker.args  "-static"        /* always static - no linking */
+		    /* a third-party project's own warning flags (libelf), after the common ones: clang takes the last */
+		    cCompiler.args(*(project.findProperty("thirdPartyWarnings") ?: []))
+		    if (targetPlatform.name != "tinkerLocal") {
+		        linker.args  "-static"    /* always static - no linking (the host sanitizer runtimes can't be) */
+		    }
 		    /* the AArch64 exception self-test (bsp_aarch64.c) is on in debug builds, and in release builds given -PexceptionSelfTest */
 		    if (targetPlatform.name == "tinkerArmAArch64" && (buildType == buildTypes.debug || (project.hasProperty("exceptionSelfTest") && project.findProperty("exceptionSelfTest") != "false"))) {
 		        cCompiler.args "-DAARCH64_EXCEPTION_SELFTEST"
@@ -77,13 +79,11 @@ allprojects {
 		        cCompiler.args "-O0",     /* no optimisation */
 		            "-g",
 		            "-g3",                /* lots of debugging */
-		            "-fverbose-asm",
 		            "-DKERNEL_SHELL",     /* enable internal shell */
                             "-DKERNEL_SHELL_DEBUG" /* enable shell debugging */
 		        assembler.args "-g"       /* line info for .S files */
 		    } else if (buildType == buildTypes.release) {
 		        cCompiler.args "-Oz",     /* aggressively optimize for size */
-		        	"-s",				  /* strip */
 		            "-g0",                /* no debugging */
 		            "-UKERNEL_DEBUGGING", /* no debugging */
 		            "-DKERNEL_SHELL",     /* enable shell */
@@ -93,50 +93,27 @@ allprojects {
 	    }
 	    /* native and cross toolchains */
 	    toolChains {
-	        /* Cross compilers */
-	        xgcc(Gcc) {
-	            /* local gcc */
-	            target("tinkerLocal") {
-	                File srcDir = new File("src")
-	                cppCompiler.executable = "gcc"
-	                cCompiler.executable = "gcc"
-	                assembler.executable = "gcc"
-	                linker.executable = "gcc"
-	                staticLibArchiver.executable = "ar"
-	                assembler.withArguments { args ->
-                            args << "-march=native"
-	                }
-	                cCompiler.withArguments { args ->
-	                    args << "-I" + projectDir + "/../hostTestDriver/src/hostTestDriver/headers"
-                            args << "-w"
-                            args << "-march=native"
-                            args << "-DUNIT_TESTS"
-                            args << "-DIS_HOST_UNIT_TEST"
-                            args << "-UKERNEL_SHELL"
-                            args << "-UKERNEL_SHELL_DEBUG"
-                            args << "-DUSE_DL_PREFIX"
-                            args << "-DDEBUG_VALUE=0xFFFFFFEFu"
-                            args << "-fanalyzer" /* https://gcc.gnu.org/onlinedocs/gcc-10.1.0/gcc/Static-Analyzer-Options.html */
-	                }
-                    linker.withArguments { args ->
-                        args << "-fpic"
-                        args << "-fno-use-cxa-atexit"
-                    }
-	            }
-	            /* gcc for arm v6 (Pi 1) - soft-float */
+	        /* The flags pick the runtime variants in lib/clang-runtimes (llvmToolchain/multilib.yaml); -Werror makes a missing
+	           one an error. Gradle passes -nostdinc and the include directories it finds by running the compiler with
+	           compilerProbeArgs: without them they are the host's (glibc) rather than the variant's (newlib) */
+	        tinkerClang(Clang) {
+	            /* clang for arm v6 (Pi 1, ARM1176) - soft-float, arm-none-eabi linked by lld (bin/arm-unknown-none-eabi.cfg) */
 	            target("tinkerArm6") {
-	                File srcDir = new File("src")
-	                cppCompiler.executable = "arm-eabi-gcc"
-	                cCompiler.executable = "arm-eabi-gcc"
-	                assembler.executable = "arm-eabi-gcc"
-	                linker.executable = "arm-eabi-gcc"
-	                staticLibArchiver.executable = "arm-eabi-ar"
+	                compilerProbeArgs "--target=arm-none-eabi", "-mcpu=arm1176jzf-s", "-mfloat-abi=soft"
+	                cppCompiler.executable = "clang"
+	                cCompiler.executable = "clang"
+	                assembler.executable = "clang"
+	                linker.executable = "clang"
+	                staticLibArchiver.executable = "llvm-ar"
 	                assembler.withArguments { args ->
+	                    args << "--target=arm-none-eabi"
 	                    args << "-marm"
                             args << "-mcpu=arm1176jzf-s"
                             args << "-mfloat-abi=soft"
+	                    args << "-c"
 	                }
 	                cCompiler.withArguments { args ->
+	                    args << "--target=arm-none-eabi"
                             args << "-I" + projectDir + "/../archArm/src/archArm/headers"
 	                    args << "-I" + projectDir + "/../archArm/src/archArm/headers/arm5"
 	                    args << "-marm"
@@ -144,12 +121,15 @@ allprojects {
                             args << "-mcpu=arm1176jzf-s"
                             /* soft-float unless the component asks otherwise (elfFpTest uses softfp) */
                             if (!args.any { it.startsWith("-mfloat-abi=") }) { args << "-mfloat-abi=soft" }
+	                    /* clang's ARMv6 default (gcc's was to allow unaligned accesses), said here so it is not a surprise */
+	                    args << "-mno-unaligned-access"
 	                    args << "-fpic"
 	                    args << "-fno-builtin"
 		            args << "-ffreestanding"
-		            args << "-fanalyzer" /* https://gcc.gnu.org/onlinedocs/gcc-10.1.0/gcc/Static-Analyzer-Options.html */
 	                }
 	                linker.withArguments { args ->
+	                    args << "--target=arm-none-eabi"
+	                    args << "-Werror"
                             args << "-mfloat-abi=soft"
                             args << "-mcpu=arm1176jzf-s"
 	                    args << "-nostartfiles"
@@ -157,22 +137,26 @@ allprojects {
 			    args << "-nostdlib"
 	                }
 	            }
-	            /* gcc for arm v7 - soft-float */
+	            /* clang for arm v7 - soft-float */
 	            target("tinkerArm7") {
-	                File srcDir = new File("src")
-	                cppCompiler.executable = "arm-eabi-gcc"
-	                cCompiler.executable = "arm-eabi-gcc"
-	                assembler.executable = "arm-eabi-gcc"
-	                linker.executable = "arm-eabi-gcc"
-	                staticLibArchiver.executable = "arm-eabi-ar"
+	                compilerProbeArgs "--target=arm-none-eabi", "-march=armv7-a", "-mfloat-abi=soft"
+	                cppCompiler.executable = "clang"
+	                cCompiler.executable = "clang"
+	                assembler.executable = "clang"
+	                linker.executable = "clang"
+	                staticLibArchiver.executable = "llvm-ar"
 	                assembler.withArguments { args ->
+	                    args << "--target=arm-none-eabi"
 	                    args << "-marm"
                         args << "-march=armv7-a"
                         args << "-mfloat-abi=soft"
+	                    args << "-c"
 	                }
 	                cCompiler.withArguments { args ->
+	                    args << "--target=arm-none-eabi"
 	                    args << "-I" + projectDir + "/../archArm/src/archArm/headers"
 	                    args << "-I" + projectDir + "/../archArm/src/archArm/headers/arm7"
+	                    args << "-marm"
                             args << "-D__arm__"
                             /* soft-float unless the component asks otherwise (elfFpTest uses softfp) */
                             if (!args.any { it.startsWith("-mfloat-abi=") }) { args << "-mfloat-abi=soft" }
@@ -180,35 +164,40 @@ allprojects {
 	                    args << "-fpic"
 	                    args << "-fno-builtin"
 		            args << "-ffreestanding"
-		            args << "-fanalyzer" /* https://gcc.gnu.org/onlinedocs/gcc-10.1.0/gcc/Static-Analyzer-Options.html */
 	                }
 	                linker.withArguments { args ->
+	                    args << "--target=arm-none-eabi"
+	                    args << "-Werror"
 	                    args << "-mfloat-abi=soft"
 			    args << "-march=armv7-a"
-	                    args << "-fpic"
 	                    args << "-nostartfiles"
 			    args << "-nodefaultlibs"
 			    args << "-nostdlib"
 	                }
 	            }
-	            /* gcc for arm v7 - hard-float ABI (VFPv4/NEON, arguments in VFP registers). Only for user space that links
-	               the toolchain's hard-float multilib of newlib (see libtinker, elfNewlibHwFpTest); the kernel stays soft-float */
+	            /* clang for arm v7 - hard-float ABI (VFPv4/NEON, arguments in VFP registers). Only for user space that links
+	               the hard-float variant of newlib (see libtinker, elfNewlibHwFpTest); the kernel stays soft-float. The flags
+	               must be exactly these for multilib.yaml to find that variant */
 	            target("tinkerArm7Hard") {
-	                File srcDir = new File("src")
-	                cppCompiler.executable = "arm-eabi-gcc"
-	                cCompiler.executable = "arm-eabi-gcc"
-	                assembler.executable = "arm-eabi-gcc"
-	                linker.executable = "arm-eabi-gcc"
-	                staticLibArchiver.executable = "arm-eabi-ar"
+	                compilerProbeArgs "--target=arm-none-eabi", "-march=armv7-a", "-mfpu=neon-vfpv4", "-mfloat-abi=hard"
+	                cppCompiler.executable = "clang"
+	                cCompiler.executable = "clang"
+	                assembler.executable = "clang"
+	                linker.executable = "clang"
+	                staticLibArchiver.executable = "llvm-ar"
 	                assembler.withArguments { args ->
+	                    args << "--target=arm-none-eabi"
 	                    args << "-marm"
                         args << "-march=armv7-a"
                         args << "-mfpu=neon-vfpv4"
                         args << "-mfloat-abi=hard"
+	                    args << "-c"
 	                }
 	                cCompiler.withArguments { args ->
+	                    args << "--target=arm-none-eabi"
 	                    args << "-I" + projectDir + "/../archArm/src/archArm/headers"
 	                    args << "-I" + projectDir + "/../archArm/src/archArm/headers/arm7"
+	                    args << "-marm"
                             args << "-D__arm__"
 		            args << "-march=armv7-a"
 		            args << "-mfpu=neon-vfpv4"
@@ -216,30 +205,33 @@ allprojects {
 	                    args << "-fpic"
 	                    args << "-fno-builtin"
 		            args << "-ffreestanding"
-		            args << "-fanalyzer" /* https://gcc.gnu.org/onlinedocs/gcc-10.1.0/gcc/Static-Analyzer-Options.html */
 	                }
 	                linker.withArguments { args ->
+	                    args << "--target=arm-none-eabi"
+	                    args << "-Werror"
 	                    args << "-mfpu=neon-vfpv4"
 	                    args << "-mfloat-abi=hard"
 			    args << "-march=armv7-a"
-	                    args << "-fpic"
 	                    args << "-nostartfiles"
 			    args << "-nodefaultlibs"
 			    args << "-nostdlib"
 	                }
 	            }
-	            /* gcc for arm v8-a */
+	            /* clang for arm v8-a: aarch64-none-elf, linked by lld (bin/aarch64-unknown-none-elf.cfg) */
 	            target("tinkerArmAArch64") {
-	                File srcDir = new File("src")
-	                cppCompiler.executable = "aarch64-elf-gcc"
-	                cCompiler.executable = "aarch64-elf-gcc"
-	                assembler.executable = "aarch64-elf-gcc"
-	                linker.executable = "aarch64-elf-gcc"
-	                staticLibArchiver.executable = "aarch64-elf-ar"
+	                compilerProbeArgs "--target=aarch64-none-elf", "-march=armv8-a"
+	                cppCompiler.executable = "clang"
+	                cCompiler.executable = "clang"
+	                assembler.executable = "clang"
+	                linker.executable = "clang"
+	                staticLibArchiver.executable = "llvm-ar"
 	                assembler.withArguments { args ->
-                        args << "-march=armv8-a"
+	                    args << "--target=aarch64-none-elf"
+	                    args << "-march=armv8-a"
+	                    args << "-c"
 	                }
 	                cCompiler.withArguments { args ->
+	                    args << "--target=aarch64-none-elf"
 	                    args << "-I" + projectDir + "/../archAArch64/src/archAArch64/headers"
 		            args << "-march=armv8-a"
 	                    /* soft-float like the 32-bit kernel: only arch code may touch the FP/SIMD registers. User code that uses
@@ -251,14 +243,40 @@ allprojects {
 	                    args << "-fpic"
 	                    args << "-fno-builtin"
 		            args << "-ffreestanding"
-		            args << "-fanalyzer" /* https://gcc.gnu.org/onlinedocs/gcc-10.1.0/gcc/Static-Analyzer-Options.html */
 	                }
 	                linker.withArguments { args ->
+	                    args << "--target=aarch64-none-elf"
+	                    args << "-Werror"
 			    args << "-march=armv8-a"
-	                    args << "-fpic"
+	                    /* the same choice at link time, which picks the variant whose builtins (and libc) are linked */
+	                    if (!args.any { it == "-march=armv8-a+fp+simd" }) { args << "-mgeneral-regs-only" }
 	                    args << "-nostartfiles"
 			    args << "-nodefaultlibs"
 			    args << "-nostdlib"
+	                }
+	            }
+	            /* host clang for the unit tests (hostTestDriver), with the address and undefined behaviour sanitizers */
+	            target("tinkerLocal") {
+	                cppCompiler.executable = "clang"
+	                cCompiler.executable = "clang"
+	                assembler.executable = "clang"
+	                linker.executable = "clang"
+	                staticLibArchiver.executable = "llvm-ar"
+	                cCompiler.withArguments { args ->
+	                    args << "-I" + projectDir + "/../hostTestDriver/src/hostTestDriver/headers"
+	                    args << "-w"
+	                    args << "-DUNIT_TESTS"
+	                    args << "-DIS_HOST_UNIT_TEST"
+	                    args << "-UKERNEL_SHELL"
+	                    args << "-UKERNEL_SHELL_DEBUG"
+	                    args << "-DUSE_DL_PREFIX"
+	                    args << "-DDEBUG_VALUE=0xFFFFFFEFu"
+	                    args << "-fsanitize=address,undefined"
+	                    args << "-fno-omit-frame-pointer"
+	                    args << "-fno-sanitize-recover=all" /* a finding fails the run */
+	                }
+	                linker.withArguments { args ->
+	                    args << "-fsanitize=address,undefined"
 	                }
 	            }
 	        }

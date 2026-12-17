@@ -80,10 +80,10 @@ static uint32_t hold_registers(
 }
 
 /*
- * Optimised so the accumulators stay in (callee saved) FPU registers across the pauses, which is what must be
- * preserved. All the values are small whole numbers, so the sums are exact.
+ * Optimised (release builds) the accumulators stay in (callee saved) FPU registers across the pauses, which is what
+ * must be preserved. All the values are small whole numbers, so the sums are exact.
  */
-static uint32_t __attribute__((noinline, optimize("O2"))) accumulate(const uint32_t id)
+static uint32_t __attribute__((noinline)) accumulate(const uint32_t id)
 {
 	const double step_a = (double)(id + 1u);
 	const double step_b = (double)(id + 3u);
@@ -191,7 +191,7 @@ static uint32_t busy_hold(
 }
 
 /* the sums are in FPU registers while the tick switches threads in the middle of the loop */
-static uint32_t __attribute__((noinline, optimize("O2"))) busy_arithmetic(const uint32_t id)
+static uint32_t __attribute__((noinline)) busy_arithmetic(const uint32_t id)
 {
 	const double step_a = (double)(id + 1u);
 	const double step_b = (double)(id + 3u);

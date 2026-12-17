@@ -10,8 +10,6 @@
 #include "tgt_types.h"
 #include "tgt.h"
 
-#pragma GCC optimize ("-Og") // easier to debug release build
-
 void kernel_idle(void)
 {
 #if defined(IDLE_DEBUGGING)

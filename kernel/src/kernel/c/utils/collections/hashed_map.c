@@ -9,6 +9,7 @@
 
 #include "utils/collections/hashed_map.h"
 
+#include "config.h"
 #include "console/print_out.h"
 #include "utils/hash/basic_hashes.h"
 #include "utils/util_memset.h"
@@ -19,7 +20,7 @@
 #define MAP_BUCKET_SIZE 32
 #define MAP_CAPACITY 65536
 #define MAP_BUCKET_COUNT (MAP_CAPACITY/MAP_BUCKET_SIZE)
-#define MAP_MAX_KEY_LENGTH 64
+#define MAP_MAX_KEY_LENGTH MAX_SHARED_OBJECT_NAME_SIZE
 
 /* the bucket index is the hash masked with MAP_BUCKET_COUNT - 1, so only a power of 2 reaches every bucket */
 static_assert((MAP_BUCKET_COUNT & (MAP_BUCKET_COUNT - 1)) == 0, "MAP_BUCKET_COUNT must be a power of 2");
@@ -154,7 +155,7 @@ void map_initialise(
 	map->hashing_algorithm = hashing_algorithm;
 	map->pool = pool;
 	map->key_size = key_size;
-	kernel_assert("Map still has buckets", key_size <= MAP_MAX_KEY_LENGTH);
+	kernel_assert("Map key is too long", key_size <= MAP_MAX_KEY_LENGTH);
 	HASH_MAP_DEBUG("hashed_map: Creating %d buckets\n", MAP_BUCKET_COUNT);
 }
 

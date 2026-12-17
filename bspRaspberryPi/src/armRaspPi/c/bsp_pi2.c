@@ -423,5 +423,5 @@ void tgt_code_loaded(
 
 void tgt_wait_for_interrupt(void)
 {
-	asm volatile("wfi");
+	__asm__ volatile("wfi");
 }

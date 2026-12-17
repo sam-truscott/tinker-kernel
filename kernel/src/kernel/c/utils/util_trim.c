@@ -15,7 +15,7 @@ uint32_t util_trim(char * const string, const uint32_t length)
 	{
 		char * ptr = string + length - 1;
 		new_length = length;
-		while(*ptr == '0')
+		while(new_length > 0 && *ptr == '0')
 		{
 			*ptr-- = '\0';
 			new_length--;

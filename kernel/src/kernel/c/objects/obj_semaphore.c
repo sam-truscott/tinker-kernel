@@ -48,7 +48,7 @@ typedef struct object_sema_t
 			object_thread_t ** holders;
 			uint32_t holder_count;
 			priority_t highest_priority;
-			char name[MAX_SHARED_OBJECT_NAME_LENGTH];
+			char name[MAX_SHARED_OBJECT_NAME_SIZE];
 		} owner;
 		struct
 		{

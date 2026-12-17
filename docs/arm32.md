@@ -18,10 +18,12 @@ Moved out of `CLAUDE.md`; read it when working on `archArm`, the Pi 1/Pi 2 BSPs 
 ./gradlew elfNewlibTestDebugExecutable                            # userland hello world (newlib)
 ```
 
-Needs `arm-eabi-gcc` on `PATH`. After a change to the Tinker API (`api`, `base`, `archArm`, `libtinker`), rerun `installTinkerArm`. CI and `scripts/local-verify.sh` build the 32-bit apps in debug only.
+Built by clang for `arm-none-eabi` (the toolchain image, `docs/llvm.md`). After a change to the Tinker API (`api`, `base`, `archArm`, `libtinker`), rerun `installTinkerArm`, which installs the runtime into the `armv6_soft` and `armv7a_hard_neon` variants. CI and `scripts/local-verify.sh` build the 32-bit apps in debug only.
 
 ## Gotchas
 
+- The exception stubs are in `archArm/.../asm/arm_vec_stubs.S` (they save the context and call `arm_vec_dispatch`); the handlers stay in `arm_vec.c`.
+- The Pi 1 (ARMv6) builds are `-mno-unaligned-access`; gcc's were not, so a misaligned access that used to work is now split into byte accesses by the compiler, or faults if it is hidden from it.
 - `mem_t` is `uint32_t` here (64-bit on AArch64), so it's still the type for addresses, sizes and syscall parameters.
 - Device memory is shared device memory (TEX 0, C 0, B 1) in `archArm/.../mmu/arm_mmu_memory.h`. QEMU ignores memory types, and the 32-bit caches are still off at startup.
 - The Pi 1 has no PXN and QEMU's ARM1176 ignores XN, so execute-never is untested there.

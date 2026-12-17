@@ -3,7 +3,7 @@
 # installs its headers and libraries as <llvm>/lib/clang-runtimes/<variant>/{include,lib}. Each
 # variant is its own build (clang has no gcc-style multilib build), configured like the gcc one.
 #
-# usage: install-newlib-llvm.sh <newlib source> <build dir> <llvm install dir> <make jobs, e.g. j8>
+# usage: install-newlib.sh <newlib source> <build dir> <llvm install dir> <make jobs, e.g. j8>
 set -euo pipefail
 
 src=$(realpath "$1")

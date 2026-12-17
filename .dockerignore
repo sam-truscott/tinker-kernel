@@ -6,15 +6,9 @@
 .cproject
 **/build
 **/build-*
-arm-eabi
-aarch64-elf
 llvm
 llvmToolchain/src
-binutils/src
 newlib/src/newlib-*
-gcc/src
-gcc/tmp
-gdb/src
 **/*.tar.*
 *.img
 utilBuilder/*.img
