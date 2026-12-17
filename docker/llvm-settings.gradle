@@ -1,0 +1,4 @@
+// settings.gradle for Dockerfile.llvm's toolchain stage: only the toolchain projects, so adding a
+// kernel subproject doesn't rebuild the toolchain.
+include 'llvmToolchain'
+include 'newlib'

@@ -1,0 +1,18 @@
+Tinker Kernel build environment (LLVM)
+--------------------------------------
+  clang/lld      /opt/tinker/llvm/bin/{clang,ld.lld} (LLVM 23.1.8): clang --target=arm-none-eabi or --target=aarch64-none-elf,
+                 linking with lld (/opt/tinker/llvm/bin/<triple>.cfg); clang is the host compiler too, with the sanitizers
+  binutils       /opt/tinker/llvm/bin/llvm-{ar,ranlib,nm,objcopy,objdump,readelf,size,strip,addr2line}
+  runtimes       /opt/tinker/llvm/lib/clang-runtimes/<variant>/{include,lib}: compiler-rt builtins (libclang_rt.builtins.a,
+                 for -lgcc) and newlib, per variant: arm-none-eabi/{armv6_soft,armv7a_soft,armv7a_hard_neon},
+                 aarch64-none-elf/{aarch64,aarch64_nofp}. clang picks them from the compiler flags (multilib.yaml there);
+                 clang <flags> -print-multi-directory shows which
+  gdb            /usr/bin/gdb-multiarch (ARM and AArch64)
+  qemu           /usr/bin/qemu-system-arm, /usr/bin/qemu-system-aarch64
+  gradle         ./gradlew in the repo (or /usr/local/bin/gradle), GRADLE_USER_HOME=/opt/gradle
+  java           /usr/bin/java (OpenJDK 21)
+  gh             /usr/bin/gh (GitHub CLI; run `gh auth login` or set GH_TOKEN)
+
+  The kernel and app builds still use gcc until they move to clang; this image is for that work.
+
+  This message: cat /opt/tinker/README
